@@ -1,0 +1,155 @@
+#!/usr/bin/env python3
+"""Refresh offsets.json from a2x/cs2-dumper.
+
+Downloads the dumper's offsets.json and client_dll.json, keeps only the
+fields cs2-wraith reads, and writes a flat offsets.json next to the exe.
+
+Usage:
+    python tools/update_offsets.py [--out offsets.json]
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import sys
+import urllib.request
+from pathlib import Path
+
+BASE = "https://raw.githubusercontent.com/a2x/cs2-dumper/main/output"
+
+CLIENT_OFFSETS = (
+    "dwEntityList",
+    "dwLocalPlayerPawn",
+    "dwLocalPlayerController",
+    "dwViewMatrix",
+    "dwPlantedC4",
+    "dwGlobalVars",
+)
+
+# class -> fields the cheat reads. Every one must exist in the dump.
+SCHEMA_FIELDS = {
+    "C_CSPlayerPawn": (
+        "m_pGameSceneNode",
+        "m_iHealth",
+        "m_iTeamNum",
+        "m_lifeState",
+        "m_ArmorValue",
+        "m_entitySpottedState",
+        "m_pWeaponServices",
+        "m_vecViewOffset",
+        "m_bIsDefusing",
+    ),
+    "CBasePlayerController": ("m_hPawn", "m_iszPlayerName"),
+    "CCSPlayerController": (
+        "m_iPing",
+        "m_pInGameMoneyServices",
+        "m_sSanitizedPlayerName",
+    ),
+    "CCSPlayerController_InGameMoneyServices": ("m_iAccount",),
+    "CPlayer_WeaponServices": ("m_hActiveWeapon",),
+    "C_BasePlayerWeapon": ("m_iClip1",),
+    "CGameSceneNode": ("m_vecAbsOrigin",),
+    "CSkeletonInstance": ("m_modelState",),
+    "EntitySpottedState_t": ("m_bSpotted", "m_bSpottedByMask"),
+    "C_EconEntity": ("m_AttributeManager",),
+    "C_AttributeContainer": ("m_Item",),
+    "C_EconItemView": ("m_iItemDefinitionIndex",),
+    "C_PlantedC4": (
+        "m_bBombTicking",
+        "m_nBombSite",
+        "m_flC4Blow",
+        "m_bBeingDefused",
+        "m_flDefuseCountDown",
+    ),
+}
+
+# Values that are pointers inside a sub-object, not schema fields. The bone
+# array pointer lives at CSkeletonInstance::m_modelState + 0x80 (CModelState
+# does not expose it as a netvar, so the dumper cannot list it).
+RELATIVE = {
+    "model_state_bones": 0x80,
+    "globalvars_curtime": 0x10,
+    "controller_list_start": 0x10,
+    "controller_stride": 0x70,
+    "entity_chunk_shift": 9,
+    "entity_chunk_stride": 0x8,
+}
+
+
+def fetch_json(url: str) -> dict:
+    req = urllib.request.Request(url, headers={"User-Agent": "cs2-wraith-offsets"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.load(resp)
+
+
+def resolve_field(classes: dict, cls: str, field: str) -> int:
+    """Walk the parent chain like the game does, child overrides parent."""
+    seen = set()
+    cur = cls
+    while cur:
+        if cur in seen:
+            raise KeyError(f"inheritance cycle at {cur}")
+        seen.add(cur)
+        node = classes.get(cur)
+        if node is None:
+            break
+        fields = node.get("fields", {})
+        if field in fields:
+            return int(fields[field])
+        cur = node.get("parent")
+    raise KeyError(f"{cls}.{field} missing from dump")
+
+
+def build(offsets_raw: dict, client_raw: dict) -> dict:
+    client = offsets_raw["client.dll"]
+    classes = client_raw["client.dll"]["classes"]
+
+    client_out = {}
+    for key in CLIENT_OFFSETS:
+        if key not in client:
+            raise KeyError(f"client.dll.{key} missing from dump")
+        client_out[key] = int(client[key])
+
+    fields = {}
+    for cls, names in SCHEMA_FIELDS.items():
+        for name in names:
+            fields[f"{cls}.{name}"] = resolve_field(classes, cls, name)
+
+    return {
+        "source": "https://github.com/a2x/cs2-dumper",
+        "generated_utc": dt.datetime.now(dt.timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M:%SZ"
+        ),
+        "client": client_out,
+        "fields": fields,
+        "relative": RELATIVE,
+    }
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument(
+        "--out", default=str(Path(__file__).resolve().parent.parent / "offsets.json")
+    )
+    args = ap.parse_args()
+
+    try:
+        offsets_raw = fetch_json(f"{BASE}/offsets.json")
+        client_raw = fetch_json(f"{BASE}/client_dll.json")
+        data = build(offsets_raw, client_raw)
+    except Exception as exc:  # noqa: BLE001 - report and fail closed
+        print(f"[update_offsets] failed: {exc}", file=sys.stderr)
+        return 1
+
+    out = Path(args.out)
+    out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"[update_offsets] wrote {out} ({len(data['fields'])} fields, {len(data['client'])} globals)"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,51 @@
+{
+  "source": "https://github.com/a2x/cs2-dumper",
+  "generated_utc": "2026-12-22T04:37:53Z",
+  "client": {
+    "dwEntityList": 40977840,
+    "dwLocalPlayerPawn": 39185080,
+    "dwLocalPlayerController": 39019264,
+    "dwViewMatrix": 39207888,
+    "dwPlantedC4": 38555496,
+    "dwGlobalVars": 35826384
+  },
+  "fields": {
+    "C_CSPlayerPawn.m_pGameSceneNode": 816,
+    "C_CSPlayerPawn.m_iHealth": 844,
+    "C_CSPlayerPawn.m_iTeamNum": 999,
+    "C_CSPlayerPawn.m_lifeState": 852,
+    "C_CSPlayerPawn.m_ArmorValue": 7936,
+    "C_CSPlayerPawn.m_entitySpottedState": 7864,
+    "C_CSPlayerPawn.m_pWeaponServices": 4848,
+    "C_CSPlayerPawn.m_vecViewOffset": 3936,
+    "C_CSPlayerPawn.m_bIsDefusing": 7890,
+    "CBasePlayerController.m_hPawn": 1724,
+    "CBasePlayerController.m_iszPlayerName": 1788,
+    "CCSPlayerController.m_iPing": 2104,
+    "CCSPlayerController.m_pInGameMoneyServices": 2072,
+    "CCSPlayerController.m_sSanitizedPlayerName": 2168,
+    "CCSPlayerController_InGameMoneyServices.m_iAccount": 64,
+    "CPlayer_WeaponServices.m_hActiveWeapon": 96,
+    "C_BasePlayerWeapon.m_iClip1": 6440,
+    "CGameSceneNode.m_vecAbsOrigin": 200,
+    "CSkeletonInstance.m_modelState": 320,
+    "EntitySpottedState_t.m_bSpotted": 8,
+    "EntitySpottedState_t.m_bSpottedByMask": 12,
+    "C_EconEntity.m_AttributeManager": 4752,
+    "C_AttributeContainer.m_Item": 80,
+    "C_EconItemView.m_iItemDefinitionIndex": 442,
+    "C_PlantedC4.m_bBombTicking": 4744,
+    "C_PlantedC4.m_nBombSite": 4748,
+    "C_PlantedC4.m_flC4Blow": 4792,
+    "C_PlantedC4.m_bBeingDefused": 4804,
+    "C_PlantedC4.m_flDefuseCountDown": 4824
+  },
+  "relative": {
+    "model_state_bones": 128,
+    "globalvars_curtime": 16,
+    "controller_list_start": 16,
+    "controller_stride": 112,
+    "entity_chunk_shift": 9,
+    "entity_chunk_stride": 8
+  }
+}

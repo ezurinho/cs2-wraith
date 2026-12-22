@@ -1,0 +1,8 @@
+build/
+out/
+*.exe
+*.pdb
+*.ilk
+*.obj
+config.json
+config.json.tmp

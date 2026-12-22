@@ -1,0 +1,246 @@
+#include "config.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <vector>
+
+namespace wraith {
+namespace {
+
+using json = nlohmann::json;
+
+struct KeyName {
+    const char* name;
+    uint32_t vk;
+};
+
+constexpr KeyName kKeys[] = {
+    {"F1", 0x70},   {"F2", 0x71},   {"F3", 0x72},   {"F4", 0x73},
+    {"F5", 0x74},   {"F6", 0x75},   {"F7", 0x76},   {"F8", 0x77},
+    {"F9", 0x78},   {"F10", 0x79},  {"F11", 0x7A},  {"F12", 0x7B},
+    {"INSERT", 0x2D}, {"DELETE", 0x2E}, {"HOME", 0x24}, {"END", 0x23},
+    {"PGUP", 0x21}, {"PGDN", 0x22}, {"PAUSE", 0x13}, {"SCROLL", 0x91},
+    {"TAB", 0x09},  {"CAPSLOCK", 0x14},
+};
+
+std::string upper(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    return out;
+}
+
+int hex_digit(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+std::string color_to_hex(const Rgba& c) {
+    char buf[10]{};
+    if (c.a == 255) {
+        std::snprintf(buf, sizeof(buf), "#%02X%02X%02X", c.r, c.g, c.b);
+    } else {
+        std::snprintf(buf, sizeof(buf), "#%02X%02X%02X%02X", c.r, c.g, c.b, c.a);
+    }
+    return buf;
+}
+
+bool read_bool(const json& j, const char* key, bool& out) {
+    const auto it = j.find(key);
+    if (it == j.end()) return true;
+    if (!it->is_boolean()) return false;
+    out = it->get<bool>();
+    return true;
+}
+
+bool read_color(const json& j, const char* key, Rgba& out) {
+    const auto it = j.find(key);
+    if (it == j.end()) return true;
+    if (!it->is_string()) return false;
+    return parse_color(it->get<std::string>(), out);
+}
+
+bool read_key(const json& j, const char* key, std::string& out) {
+    const auto it = j.find(key);
+    if (it == j.end()) return true;
+    if (!it->is_string()) return false;
+    const std::string name = upper(it->get<std::string>());
+    if (vk_from_name(name) == 0) return false;
+    out = name;
+    return true;
+}
+
+bool read_int(const json& j, const char* key, int lo, int hi, int& out) {
+    const auto it = j.find(key);
+    if (it == j.end()) return true;
+    if (!it->is_number_integer()) return false;
+    const long long v = it->get<long long>();
+    if (v < lo || v > hi) return false;
+    out = static_cast<int>(v);
+    return true;
+}
+
+}  // namespace
+
+uint32_t vk_from_name(std::string_view name) {
+    const std::string key = upper(name);
+    for (const auto& k : kKeys) {
+        if (key == k.name) return k.vk;
+    }
+    return 0;
+}
+
+bool parse_color(std::string_view text, Rgba& out) {
+    if (text.empty() || text.front() != '#') return false;
+    const std::string_view body = text.substr(1);
+    if (body.size() != 6 && body.size() != 8) return false;
+    int digits[8]{};
+    for (size_t i = 0; i < body.size(); ++i) {
+        digits[i] = hex_digit(body[i]);
+        if (digits[i] < 0) return false;
+    }
+    out.r = static_cast<uint8_t>(digits[0] * 16 + digits[1]);
+    out.g = static_cast<uint8_t>(digits[2] * 16 + digits[3]);
+    out.b = static_cast<uint8_t>(digits[4] * 16 + digits[5]);
+    out.a = body.size() == 8 ? static_cast<uint8_t>(digits[6] * 16 + digits[7]) : 255;
+    return true;
+}
+
+bool Config::load(const std::filesystem::path& file, std::string& err) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        err = "cannot open " + file.string();
+        return false;
+    }
+    json j;
+    try {
+        in >> j;
+    } catch (const std::exception& e) {
+        err = std::string("config.json parse error: ") + e.what();
+        return false;
+    }
+    if (!j.is_object()) {
+        err = "config.json: root must be an object";
+        return false;
+    }
+
+    Config next = *this;
+    const bool ok =
+        read_bool(j, "enabled", next.enabled) &&
+        read_bool(j, "show_enemies", next.show_enemies) &&
+        read_bool(j, "show_team", next.show_team) &&
+        read_bool(j, "box", next.box) &&
+        read_bool(j, "corner_box", next.corner_box) &&
+        read_bool(j, "skeleton", next.skeleton) &&
+        read_bool(j, "health_bar", next.health_bar) &&
+        read_bool(j, "armor_bar", next.armor_bar) &&
+        read_bool(j, "name", next.name) &&
+        read_bool(j, "weapon", next.weapon) &&
+        read_bool(j, "distance", next.distance) &&
+        read_bool(j, "money", next.money) &&
+        read_bool(j, "ping", next.ping) &&
+        read_bool(j, "snapline", next.snapline) &&
+        read_bool(j, "spotted_color", next.spotted_color) &&
+        read_bool(j, "bomb", next.bomb) &&
+        read_int(j, "reader_hz", 30, 1000, next.reader_hz) &&
+        read_int(j, "render_fps", 30, 360, next.render_fps) &&
+        read_key(j, "toggle_key", next.toggle_key) &&
+        read_key(j, "reload_key", next.reload_key) &&
+        read_key(j, "exit_key", next.exit_key) &&
+        read_color(j, "enemy_color", next.enemy_color) &&
+        read_color(j, "team_color", next.team_color) &&
+        read_color(j, "visible_color", next.visible_color) &&
+        read_color(j, "text_color", next.text_color);
+
+    if (!ok) {
+        err = "config.json: malformed or out-of-range value";
+        return false;
+    }
+    if (j.contains("max_distance")) {
+        const auto& md = j["max_distance"];
+        if (!md.is_number()) {
+            err = "config.json: max_distance must be a number";
+            return false;
+        }
+        const float v = md.get<float>();
+        if (!(v >= 100.0f && v <= 10000.0f)) {
+            err = "config.json: max_distance out of range (100..10000)";
+            return false;
+        }
+        next.max_distance = v;
+    }
+    *this = next;
+    return true;
+}
+
+bool Config::save(const std::filesystem::path& file, std::string& err) const {
+    json j = {
+        {"enabled", enabled},
+        {"show_enemies", show_enemies},
+        {"show_team", show_team},
+        {"box", box},
+        {"corner_box", corner_box},
+        {"skeleton", skeleton},
+        {"health_bar", health_bar},
+        {"armor_bar", armor_bar},
+        {"name", name},
+        {"weapon", weapon},
+        {"distance", distance},
+        {"money", money},
+        {"ping", ping},
+        {"snapline", snapline},
+        {"spotted_color", spotted_color},
+        {"bomb", bomb},
+        {"max_distance", max_distance},
+        {"reader_hz", reader_hz},
+        {"render_fps", render_fps},
+        {"toggle_key", toggle_key},
+        {"reload_key", reload_key},
+        {"exit_key", exit_key},
+        {"enemy_color", color_to_hex(enemy_color)},
+        {"team_color", color_to_hex(team_color)},
+        {"visible_color", color_to_hex(visible_color)},
+        {"text_color", color_to_hex(text_color)},
+    };
+
+    std::error_code ec;
+    const auto tmp = file.parent_path() / (file.filename().string() + ".tmp");
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            err = "cannot write " + tmp.string();
+            return false;
+        }
+        out << j.dump(2) << '\n';
+        if (!out.good()) {
+            err = "write failed for " + tmp.string();
+            return false;
+        }
+    }
+    std::filesystem::rename(tmp, file, ec);
+    if (ec) {
+        std::filesystem::remove(file, ec);
+        std::filesystem::rename(tmp, file, ec);
+    }
+    if (ec) {
+        err = "cannot replace " + file.string() + ": " + ec.message();
+        return false;
+    }
+    return true;
+}
+
+bool Config::load_or_create(const std::filesystem::path& file, std::string& err) {
+    std::error_code ec;
+    if (!std::filesystem::exists(file, ec)) {
+        return save(file, err);
+    }
+    return load(file, err);
+}
+
+}  // namespace wraith

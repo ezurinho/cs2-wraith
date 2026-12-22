@@ -1,0 +1,65 @@
+#pragma once
+
+#include <windows.h>
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <string>
+
+#include "config.hpp"
+#include "entities.hpp"
+
+namespace wraith {
+
+// Layered, click-through overlay covering the virtual screen. GDI+ draws
+// into a 32-bit premultiplied DIB and UpdateLayeredWindow presents it.
+class Overlay {
+public:
+    Overlay() = default;
+    ~Overlay();
+    Overlay(const Overlay&) = delete;
+    Overlay& operator=(const Overlay&) = delete;
+
+    bool create(HINSTANCE instance, const Config& cfg, std::string& err);
+    void destroy();
+
+    // Thread-safe: called by the reader thread for each captured frame.
+    void submit(const Snapshot& frame);
+    void set_status(const std::wstring& text, Rgba color);
+
+    // For the UI thread: processes pending messages; false means WM_QUIT.
+    bool pump();
+    void request_quit();
+    void toggle_enabled();
+    Config config() const;
+    void set_config(const Config& cfg);
+    bool enabled() const;
+
+    HWND hwnd() const { return hwnd_; }
+
+private:
+    bool ensure_surface(int width, int height);
+    void release_surface();
+    void render();
+    static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    LRESULT handle_message(UINT msg, WPARAM wp, LPARAM lp);
+
+    HWND hwnd_ = nullptr;
+    HDC mem_dc_ = nullptr;
+    HBITMAP dib_ = nullptr;
+    HGDIOBJ old_bmp_ = nullptr;
+    void* dib_bits_ = nullptr;
+    int surface_w_ = 0;
+    int surface_h_ = 0;
+    bool gdiplus_ready_ = false;
+    ULONG_PTR token_ = 0;
+
+    mutable std::mutex mu_;
+    Snapshot frame_{};
+    std::wstring status_;
+    Rgba status_color_{255, 255, 255, 200};
+    Config cfg_{};
+};
+
+}  // namespace wraith
