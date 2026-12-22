@@ -8,6 +8,8 @@ code caves, no thread creation in the game, no writes to game memory.
 > No cheat is "undetected" forever; this one is built to leave the smallest
 > possible footprint and to fail safe when the game updates.
 
+[![Download cs2-wraith.exe](https://img.shields.io/badge/Download-v1.1.0-4aa8ff?style=for-the-badge&logo=github)](https://github.com/ezurinho/cs2-wraith/releases/latest)
+
 ## Features
 
 - Enemy (and optional team) boxes: corner brackets or full rectangle
@@ -132,6 +134,15 @@ src/math.hpp          world-to-screen
 tools/update_offsets.py
 tests/selftest.cpp
 ```
+
+## Tested and not tested
+
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **40 checks, 0 failures** at 1.1.0.
+  It covers offsets loading, config ranges, math and the status flag paths.
+- **Not tested against a live CS2 match or a live anti-cheat.** No game process was
+  opened in this environment. The offsets come from a public dump; check them with
+  the selftest and test on an account you can lose.
+- The release exe was not launched on the user's PC; the selftest and build ran headless.
 
 ## License
 
