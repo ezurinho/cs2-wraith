@@ -22,6 +22,9 @@ struct RenderOptions {
     bool draw_header = true;
     std::wstring_view status;
     Rgba status_color{255, 205, 74, 220};
+    // 1.3.0: auto-update note and the install hotkey cap in the header.
+    std::wstring_view update_note;
+    bool update_ready = false;
 };
 
 // Draws the ESP scene (players, bomb card, header) into `g` and moves `anim`

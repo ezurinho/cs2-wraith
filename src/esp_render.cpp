@@ -488,6 +488,7 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     add_key(cfg.toggle_key, L"toggle");
     add_key(cfg.reload_key, L"reload");
     add_key(cfg.exit_key, L"exit");
+    if (opt.update_ready) add_key(cfg.update_key, L"install");
 
     std::wstring status(opt.status);
     Rgba status_c = opt.status_color;
@@ -503,6 +504,9 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
         status_c = cfg.enabled ? Rgba{120, 235, 160, 230} : Rgba{255, 205, 74, 230};
     }
     const SizeF status_sz = measure_text(g, status, fonts.small_font);
+    std::wstring note(opt.update_note);
+    const SizeF note_sz = measure_text(g, note, fonts.small_font);
+    float note_w = note_sz.Width;
 
     float w = pad_x + dot_r * 2.0f + gap + brand_sz.Width + gap + state_sz.Width;
     w += sep * 2.0f;
@@ -512,9 +516,20 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     }
     float status_w = status_sz.Width;
     if (!status.empty()) w += sep + status_w;
+    if (!note.empty()) w += sep + note_w;
     w += pad_x;
 
     const float max_w = std::max(120.0f, W - 28.0f);
+    if (w > max_w && !note.empty()) {
+        const float avail = max_w - (w - note_w);
+        if (avail < 24.0f) {
+            note.clear();
+            w -= sep + note_w;
+        } else {
+            note_w = avail;
+            w = max_w;
+        }
+    }
     if (w > max_w && !status.empty()) {
         const float avail = max_w - (w - status_w);
         if (avail < 24.0f) {
@@ -582,6 +597,13 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
         draw_text(g, status, fonts.small_font, rgba(status_c, 0.95f),
                   EspRect{cx, y, status_w + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter, true,
                   status_w < status_sz.Width - 0.5f);
+        cx += status_w;
+    }
+    if (!note.empty()) {
+        draw_sep();
+        draw_text(g, note, fonts.small_font, rgba(Rgba{111, 211, 255, 235}, 0.95f),
+                  EspRect{cx, y, note_w + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter, true,
+                  note_w < note_sz.Width - 0.5f);
     }
 }
 

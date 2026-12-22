@@ -5,6 +5,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <cwchar>
 #include <filesystem>
 #include <string>
 #include <thread>
@@ -14,6 +16,7 @@
 #include "offsets.hpp"
 #include "overlay.hpp"
 #include "process.hpp"
+#include "update.hpp"
 
 namespace {
 
@@ -22,6 +25,11 @@ using namespace wraith;
 struct Options {
     std::filesystem::path offsets;
     std::filesystem::path config;
+    bool show_version = false;
+    bool apply_update = false;
+    std::filesystem::path apply_dir;
+    unsigned long wait_pid = 0;
+    bool restart = false;
 };
 
 std::filesystem::path exe_dir() {
@@ -41,6 +49,16 @@ Options parse_args(int argc, wchar_t** argv) {
             opt.offsets = argv[++i];
         } else if (a == L"--config" && i + 1 < argc) {
             opt.config = argv[++i];
+        } else if (a == L"--version") {
+            opt.show_version = true;
+        } else if (a == L"--apply-update") {
+            opt.apply_update = true;
+        } else if (a == L"--exe-dir" && i + 1 < argc) {
+            opt.apply_dir = argv[++i];
+        } else if (a == L"--wait-pid" && i + 1 < argc) {
+            opt.wait_pid = static_cast<unsigned long>(wcstoul(argv[++i], nullptr, 10));
+        } else if (a == L"--restart") {
+            opt.restart = true;
         }
     }
     return opt;
@@ -137,10 +155,57 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
     proc.close();
 }
 
+// 1.3.0: check GitHub in the background, stage a verified update and show a
+// note in the header. Nothing blocks the overlay and nothing pops up.
+void update_thread(Shared* shared, Overlay* overlay, std::filesystem::path dir) {
+    auto wait_ms = [&](long long total_ms) {
+        for (long long waited = 0; waited < total_ms && shared->running.load(); waited += 250) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        }
+    };
+    wait_ms(5000);
+    while (shared->running.load()) {
+        UpdateOptions uopt;
+        uopt.exe_dir = dir;
+        const UpdateResult res = check_and_stage(uopt);
+        if (res.state == UpdateResult::State::Staged) {
+            append_update_log(dir, "staged " + res.version);
+            const std::wstring ver(res.version.begin(), res.version.end());
+            overlay->set_update_note(L"update " + ver + L" ready", true);
+            return;
+        }
+        if (res.state == UpdateResult::State::Failed) {
+            append_update_log(dir, "check failed: " + res.message);
+        }
+        wait_ms(6LL * 60 * 60 * 1000);
+    }
+}
+
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const Options opt = parse_args(__argc, __wargv);
+
+    if (opt.show_version) {
+        std::printf("cs2-wraith %s\n", kWraithVersion);
+        std::fflush(stdout);
+        return 0;
+    }
+    if (opt.apply_update) {
+        ApplyOptions apply;
+        apply.exe_dir = opt.apply_dir.empty() ? exe_dir() : opt.apply_dir;
+        apply.wait_pid = opt.wait_pid;
+        apply.restart = opt.restart;
+        return run_apply_update(apply);
+    }
+
+    const std::filesystem::path dir = exe_dir();
+    // A staged update installs itself before anything else starts.
+    if (staged_update_ready(dir)) {
+        std::string uerr;
+        if (spawn_apply_helper(dir, uerr)) return 0;
+        append_update_log(dir, "helper start failed: " + uerr);
+    }
 
     Config cfg;
     std::string err;
@@ -165,19 +230,26 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     Shared shared;
     timeBeginPeriod(1);
     std::thread reader(&reader_thread, &shared, &overlay, opt.offsets, cfg.reader_hz);
+    std::thread updater;
+    if (cfg.auto_update) {
+        updater = std::thread(&update_thread, &shared, &overlay, dir);
+    }
 
-    uint32_t toggle_vk = vk_from_name(cfg.toggle_key);
-    uint32_t reload_vk = vk_from_name(cfg.reload_key);
-    uint32_t exit_vk = vk_from_name(cfg.exit_key);
+    const uint32_t toggle_vk = vk_from_name(cfg.toggle_key);
+    const uint32_t reload_vk = vk_from_name(cfg.reload_key);
+    const uint32_t exit_vk = vk_from_name(cfg.exit_key);
+    const uint32_t update_vk = vk_from_name(cfg.update_key);
 
     bool prev_toggle = false;
     bool prev_reload = false;
     bool prev_exit = false;
+    bool prev_update = false;
 
     while (overlay.pump()) {
         const bool t_down = toggle_vk && (GetAsyncKeyState(static_cast<int>(toggle_vk)) & 0x8000) != 0;
         const bool r_down = reload_vk && (GetAsyncKeyState(static_cast<int>(reload_vk)) & 0x8000) != 0;
         const bool e_down = exit_vk && (GetAsyncKeyState(static_cast<int>(exit_vk)) & 0x8000) != 0;
+        const bool u_down = update_vk && (GetAsyncKeyState(static_cast<int>(update_vk)) & 0x8000) != 0;
 
         if (t_down && !prev_toggle) {
             overlay.toggle_enabled();
@@ -188,14 +260,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (e_down && !prev_exit) {
             overlay.request_quit();
         }
+        if (u_down && !prev_update && overlay.update_ready()) {
+            std::string uerr;
+            if (spawn_apply_helper(dir, uerr)) {
+                overlay.request_quit();
+            } else {
+                append_update_log(dir, "helper start failed: " + uerr);
+            }
+        }
         prev_toggle = t_down;
         prev_reload = r_down;
         prev_exit = e_down;
+        prev_update = u_down;
 
         Sleep(10);
     }
 
     shared.running.store(false);
+    if (updater.joinable()) updater.join();
     if (reader.joinable()) reader.join();
     timeEndPeriod(1);
     overlay.destroy();

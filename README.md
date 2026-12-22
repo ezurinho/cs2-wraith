@@ -25,9 +25,10 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Firing glow at the box corner while the player's shots counter keeps rising (config: `firing_dot`)
 - Planted C4 card: site, countdown and progress bar; pulses under 5 seconds and switches to cyan while defusing
 - Header bar with state, key caps for the active hotkeys and live status
+- Auto-update: checks GitHub releases, verifies SHA-256, stages the new exe and offsets, installs on the next start or with `F10` (config: `auto_update`)
 - Smooth fades, bar smoothing, chip slide and glow fade; `animations: false` jumps to the end value
 - Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps`
-- Everything tunable in `config.json`, hotkeys: `F8` toggle, `F9` reload offsets, `END` exit (configurable; the header shows the active keys)
+- Everything tunable in `config.json`, hotkeys: `F8` toggle, `F9` reload offsets, `F10` install update (when ready), `END` exit (configurable; the header shows the active keys)
 
 ## Build
 
@@ -39,6 +40,7 @@ cmake -S . -B build -A x64
 cmake --build build --config Release --parallel
 .\build\Release\cs2-wraith-tests.exe .        # selftest: offsets + config + math + ESP style
 .\build\Release\cs2-wraith-preview.exe preview.png   # draw a fake scene to a PNG (no game)
+.\build\Release\cs2-wraith.exe --version   # prints the app version
 .\build\Release\cs2-wraith.exe
 ```
 
@@ -46,6 +48,33 @@ The exe and `offsets.json` end up in `build\Release\`. `config.json` is created
 next to the exe on first run. `cs2-wraith-preview` takes `--alt` (full boxes,
 armor, money, ping, snaplines, team), `--idle` (waiting header) and `--no-bg`
 (transparent PNG).
+
+## Auto-update
+
+The app updates itself. No manual download.
+
+- On start (5 seconds in) and every 6 hours it asks GitHub for the latest
+  release: `https://api.github.com/repos/ezurinho/cs2-wraith/releases/latest`.
+- If the release is newer than the running version, it downloads
+  `cs2-wraith.exe` and (when the release has it) `offsets.json`, plus
+  `SHA256SUMS.txt`.
+- Every file is checked before staging: exact size, SHA-256 against GitHub's
+  asset digest, the same hash in `SHA256SUMS.txt`, and the new exe must print
+  the new version with `--version`.
+- Only https URLs on the GitHub hosts are allowed. Redirects are followed by
+  hand (max 5) and every hop is checked.
+- Fail closed: no digest, missing checksum file, hash or size mismatch, older
+  version, wrong host, bad JSON or a failed version check means no update. The
+  old exe stays.
+- Verified files wait in `update/` next to the exe. On the next start the app
+  runs a hidden helper that waits for exit, backs up the old files to
+  `update/backup/`, swaps the new files in and checks the new exe again. If
+  the check fails it rolls back to the backup. One helper runs at a time.
+- When an update is ready the header shows `update 1.3.0 ready` and the
+  `F10 install` key cap. Press `F10` (config: `update_key`) to install and
+  restart now. `update/update.log` keeps a short log.
+- An update never touches `config.json`.
+- Turn it off with `"auto_update": false` in `config.json`.
 
 ## Offsets
 
@@ -93,12 +122,14 @@ whole file; ranges are enforced on load.
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
+  "auto_update": true,
   "max_distance": 3000.0,
   "reader_hz": 120,
   "render_fps": 90,
   "toggle_key": "F8",
   "reload_key": "F9",
   "exit_key": "END",
+  "update_key": "F10",
   "enemy_color": "#FF4A4A",
   "team_color": "#4AA8FF",
   "visible_color": "#FFD84A",
@@ -110,7 +141,9 @@ whole file; ranges are enforced on load.
 caps how often the overlay redraws — frames read between redraws are coalesced
 into the latest snapshot. `animations` (default `true`) turns on fades, bar
 smoothing, the damage trail, the spotted color blend, chip slide and the firing
-glow; `false` draws every frame at its end value.
+glow; `false` draws every frame at its end value. `auto_update` (default
+`true`) turns the GitHub update check on; `update_key` (default `F10`) installs a
+ready update and restarts.
 
 ### Multi-monitor
 
@@ -167,6 +200,7 @@ src/overlay.*         layered window, surface and message pump
 src/firing.hpp        shots_fired delta -> firing dot state
 src/config.*          JSON config load/save/validate
 src/offsets.*         offsets.json loader
+src/update.*          auto-update: check, download, verify, stage and apply
 src/math.hpp          world-to-screen
 tools/update_offsets.py
 tests/selftest.cpp
@@ -175,9 +209,13 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **168 checks, 0 failures** at 1.2.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **278 checks, 0 failures** at 1.3.0.
   It covers offsets loading, config ranges, math, the status flag paths, box/bar
-  layout, info segments, chips, bomb text and the animation logic.
+  layout, info segments, chips, bomb text, the animation logic and the auto-update
+  flow: semver, SHA-256, URL allowlist, release JSON, a local HTTP mock server with
+  redirects, download, staging, apply, backup, rollback and every fail-closed path.
+- The auto-update flow is tested offline against a local HTTP mock server on
+  `127.0.0.1`. No real GitHub request runs during tests.
 - `cs2-wraith-preview.exe` draws the fake scene with the same `render_scene`
   code as the live overlay and writes a PNG; CI runs it on every push.
 - **Not tested against a live CS2 match or a live anti-cheat.** No game process was

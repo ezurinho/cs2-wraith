@@ -1,10 +1,19 @@
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+
 #include <array>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <iterator>
+#include <map>
+#include <mutex>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
@@ -14,6 +23,7 @@
 #include "firing.hpp"
 #include "math.hpp"
 #include "offsets.hpp"
+#include "update.hpp"
 
 namespace {
 
@@ -28,11 +38,117 @@ void check(bool cond, const char* what) {
     }
 }
 
+
+class MockServer {
+public:
+    struct Reply {
+        int status = 200;
+        std::string body;
+        std::string location;
+    };
+
+    ~MockServer() { stop(); }
+
+    void route(const std::string& path, Reply reply) {
+        std::lock_guard<std::mutex> lock(mu_);
+        routes_[path] = std::move(reply);
+    }
+
+    bool start() {
+        WSADATA wsa{};
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
+        wsa_started_ = true;
+        listen_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (listen_ == INVALID_SOCKET) return false;
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        if (bind(listen_, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) return false;
+        int len = sizeof(addr);
+        if (getsockname(listen_, reinterpret_cast<sockaddr*>(&addr), &len) != 0) return false;
+        port_ = ntohs(addr.sin_port);
+        if (listen(listen_, 16) != 0) return false;
+        thread_ = std::thread([this] { serve(); });
+        return true;
+    }
+
+    void stop() {
+        if (listen_ != INVALID_SOCKET) {
+            closesocket(listen_);
+            listen_ = INVALID_SOCKET;
+        }
+        if (thread_.joinable()) thread_.join();
+        if (wsa_started_) {
+            WSACleanup();
+            wsa_started_ = false;
+        }
+    }
+
+    int port() const { return port_; }
+    std::string base() const { return "http://127.0.0.1:" + std::to_string(port_); }
+
+private:
+    void serve() {
+        for (;;) {
+            SOCKET client = accept(listen_, nullptr, nullptr);
+            if (client == INVALID_SOCKET) break;
+            handle(client);
+            closesocket(client);
+        }
+    }
+
+    void handle(SOCKET client) {
+        std::string req;
+        char buf[2048];
+        while (req.find("\r\n\r\n") == std::string::npos) {
+            const int n = recv(client, buf, sizeof(buf), 0);
+            if (n <= 0) return;
+            req.append(buf, static_cast<size_t>(n));
+            if (req.size() > 65536) return;
+        }
+        const std::size_t sp1 = req.find(' ');
+        const std::size_t sp2 = sp1 == std::string::npos ? std::string::npos : req.find(' ', sp1 + 1);
+        const std::string path = (sp1 != std::string::npos && sp2 != std::string::npos)
+                                     ? req.substr(sp1 + 1, sp2 - sp1 - 1)
+                                     : std::string("/");
+        Reply reply;
+        bool found = false;
+        {
+            std::lock_guard<std::mutex> lock(mu_);
+            const auto it = routes_.find(path);
+            if (it != routes_.end()) {
+                reply = it->second;
+                found = true;
+            }
+        }
+        if (!found) reply = Reply{404, "not found", ""};
+        std::string head = "HTTP/1.1 " + std::to_string(reply.status) + " X\r\nContent-Length: " +
+                           std::to_string(reply.body.size()) + "\r\nConnection: close\r\n";
+        if (!reply.location.empty()) head += "Location: " + reply.location + "\r\n";
+        head += "\r\n";
+        send(client, head.data(), static_cast<int>(head.size()), 0);
+        if (!reply.body.empty()) send(client, reply.body.data(), static_cast<int>(reply.body.size()), 0);
+    }
+
+    SOCKET listen_ = INVALID_SOCKET;
+    int port_ = 0;
+    bool wsa_started_ = false;
+    std::thread thread_;
+    std::mutex mu_;
+    std::map<std::string, Reply> routes_;
+};
+
 }  // namespace
 
 int main(int argc, char** argv) {
     using namespace wraith;
 
+    if (argc > 1 && std::string_view(argv[1]) == "--version") {
+        std::printf("cs2-wraith %s\n", kWraithVersion);
+        std::fflush(stdout);
+        return 0;
+    }
     const std::filesystem::path arg = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::current_path();
     std::error_code ec;
     const auto offsets_path = std::filesystem::is_directory(arg, ec) ? arg / "offsets.json" : arg;
@@ -569,7 +685,9 @@ int main(int argc, char** argv) {
         cfg.status_flags = false;
         cfg.firing_dot = false;
         cfg.animations = false;
+        cfg.auto_update = false;
         cfg.toggle_key = "F7";
+        cfg.update_key = "F11";
         cfg.enemy_color = Rgba{1, 2, 3, 200};
         const auto cfg_path = tmp_dir / "config.json";
         std::string cerr;
@@ -587,7 +705,10 @@ int main(int argc, char** argv) {
               "reader_hz and render_fps round-trip");
         check(!loaded.status_flags && !loaded.firing_dot, "1.1.0 flags round-trip");
         check(!loaded.animations, "animations flag round-trips");
-        check(loaded.toggle_key == "F7", "key round-trips");
+        check(!loaded.auto_update, "auto_update flag round-trips");
+        check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
+        Config defaults;
+        check(defaults.auto_update && defaults.update_key == "F10", "auto_update defaults on with F10");
         check(loaded.enemy_color.r == 1 && loaded.enemy_color.g == 2 && loaded.enemy_color.b == 3 &&
                   loaded.enemy_color.a == 200,
               "color round-trips with alpha");
@@ -615,6 +736,10 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-config7.json", cerr), "integer for bool rejected");
         std::ofstream(tmp_dir / "bad-config7b.json") << "{\"animations\": \"yes\"}";
         check(!refused.load(tmp_dir / "bad-config7b.json", cerr), "non-bool animations rejected");
+        std::ofstream(tmp_dir / "bad-config7c.json") << "{\"auto_update\": 1}";
+        check(!refused.load(tmp_dir / "bad-config7c.json", cerr), "non-bool auto_update rejected");
+        std::ofstream(tmp_dir / "bad-config7d.json") << "{\"update_key\": \"NOPE\"}";
+        check(!refused.load(tmp_dir / "bad-config7d.json", cerr), "unknown update_key rejected");
         std::ofstream(tmp_dir / "bad-config8.json") << "{\"max_distance\": 10001}";
         check(!refused.load(tmp_dir / "bad-config8.json", cerr), "max_distance above 10000 rejected");
         {
@@ -635,6 +760,441 @@ int main(int argc, char** argv) {
         std::string nerr;
         check(fresh.save(nested_cfg, nerr) && std::filesystem::exists(nested_cfg),
               ("save creates missing parent directories: " + nerr).c_str());
+    }
+
+    // ---- auto-update (1.3.0) ----
+    {
+        Semver sv;
+        check(parse_semver("1.3.0", sv) && sv.major == 1 && sv.minor == 3 && sv.patch == 0, "semver plain");
+        check(parse_semver("v1.2.9", sv) && sv.major == 1 && sv.minor == 2 && sv.patch == 9, "semver with v");
+        check(!parse_semver("1.2", sv), "semver short rejected");
+        check(!parse_semver("1.2.3-beta", sv), "semver prerelease rejected");
+        check(!parse_semver("v01.2.3", sv), "semver leading zero rejected");
+        check(!parse_semver("", sv), "semver empty rejected");
+        check(compare_semver(Semver{1, 3, 0}, Semver{1, 2, 9}) > 0, "semver 1.3.0 > 1.2.9");
+        check(compare_semver(Semver{1, 2, 0}, Semver{1, 2, 0}) == 0, "semver equal");
+        check(compare_semver(Semver{1, 2, 0}, Semver{2, 0, 0}) < 0, "semver 1.2.0 < 2.0.0");
+
+        check(sha256_bytes_hex("abc", 3) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+              "sha256 vector abc");
+        check(sha256_bytes_hex("", 0) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "sha256 vector empty");
+        std::string hex;
+        check(parse_sha256("sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD", hex) &&
+                  hex == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+              "sha256 digest parsed and lowercased");
+        check(!parse_sha256("md5:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hex),
+              "non-sha256 digest rejected");
+        check(!parse_sha256("sha256:1234", hex), "short digest rejected");
+
+        const std::string sums_text =
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  cs2-wraith.exe\r\n"
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 *offsets.json\n";
+        check(find_sums_hash(sums_text, "cs2-wraith.exe", hex) &&
+                  hex == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+              "sums finds exe");
+        check(find_sums_hash(sums_text, "offsets.json", hex) &&
+                  hex == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "sums finds offsets with star");
+        check(!find_sums_hash(sums_text, "other.exe", hex), "sums missing name fails");
+        check(!find_sums_hash("nothex  cs2-wraith.exe\n", "cs2-wraith.exe", hex), "sums bad hash fails");
+
+        check(url_allowed("https://api.github.com/repos/ezurinho/cs2-wraith/releases/latest"), "api url allowed");
+        check(url_allowed("https://github.com/ezurinho/cs2-wraith/releases/download/v1.3.0/cs2-wraith.exe"),
+              "release url allowed");
+        check(url_allowed("https://objects.githubusercontent.com/github-production-release-asset-2e65be/1/2"),
+              "objects url allowed");
+        check(url_allowed("https://release-assets.githubusercontent.com/x"), "release-assets url allowed");
+        check(!url_allowed("http://api.github.com/repos/ezurinho/cs2-wraith/releases/latest"), "plain http refused");
+        check(!url_allowed("https://evil.example/repos/ezurinho/cs2-wraith/releases/latest"), "other host refused");
+        check(!url_allowed("https://api.github.com/repos/other/cs2-wraith/releases/latest"), "other repo refused");
+        check(!url_allowed("https://github.com/ezurinho/other/releases/download/v1/x.exe"), "other github repo refused");
+        check(!url_allowed("https://api.github.com@evil.example/x"), "userinfo host refused");
+        check(!url_allowed("https://api.github.com.evil.example/x"), "lookalike host refused");
+        check(!url_allowed("http://127.0.0.1:8080/x"), "local http refused by default");
+        check(url_allowed("http://127.0.0.1:8080/x", true), "local http allowed for tests");
+        check(!url_allowed("http://127.0.0.1.evil.example:8080/x", true), "local lookalike refused");
+        check(!url_allowed("http://127.0.0.1:0/x", true), "local port 0 refused");
+
+        auto asset_json = [](const std::string& name, const std::string& url, uint64_t size, const std::string& digest) {
+            nlohmann::json a = {{"name", name}, {"browser_download_url", url}, {"size", size}};
+            if (!digest.empty()) a["digest"] = digest;
+            return a;
+        };
+        const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        const std::string good_digest = "sha256:" + good_hex;
+        nlohmann::json rel = {
+            {"tag_name", "v1.3.0"},
+            {"draft", false},
+            {"prerelease", false},
+            {"body", "notes"},
+            {"assets", nlohmann::json::array({
+                asset_json("cs2-wraith.exe", "https://github.com/ezurinho/cs2-wraith/releases/download/v1.3.0/cs2-wraith.exe", 123, good_digest),
+                asset_json("SHA256SUMS.txt", "https://github.com/ezurinho/cs2-wraith/releases/download/v1.3.0/SHA256SUMS.txt", 90, ""),
+            })},
+        };
+        ReleaseInfo info;
+        std::string uerr;
+        check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
+        check(info.version == "1.3.0" && info.tag == "v1.3.0", "release version from tag");
+        check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
+              "release asset digest parsed");
+        check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
+              "asset without digest has empty hash");
+        {
+            nlohmann::json bad = rel;
+            bad["draft"] = true;
+            check(!parse_release_json(bad.dump(), info, uerr), "draft release rejected");
+            bad = rel;
+            bad["prerelease"] = true;
+            check(!parse_release_json(bad.dump(), info, uerr), "prerelease rejected");
+            bad = rel;
+            bad["tag_name"] = "nightly";
+            check(!parse_release_json(bad.dump(), info, uerr), "bad tag rejected");
+            bad = rel;
+            bad["assets"].push_back(asset_json("cs2-wraith.exe", "https://github.com/ezurinho/cs2-wraith/releases/download/v1.3.0/x.exe", 1, ""));
+            check(!parse_release_json(bad.dump(), info, uerr), "duplicate asset rejected");
+            bad = rel;
+            bad["assets"][0]["digest"] = "md5:abc";
+            check(!parse_release_json(bad.dump(), info, uerr), "bad digest format rejected");
+            check(!parse_release_json("{not json", info, uerr), "bad release json rejected");
+        }
+
+        wchar_t self_path_w[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, self_path_w, MAX_PATH);
+        const std::filesystem::path self_path(self_path_w);
+        std::string self_bytes;
+        {
+            std::ifstream in(self_path, std::ios::binary);
+            self_bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        const std::string self_hash = sha256_bytes_hex(self_bytes.data(), self_bytes.size());
+        check(self_hash.size() == 64, "test exe hash computed");
+        check(verify_exe_version(self_path, kWraithVersion), "verify_exe_version accepts the real version");
+        check(!verify_exe_version(self_path, "9.9.9"), "verify_exe_version rejects another version");
+
+        MockServer server;
+        check(server.start(), "mock server starts");
+        const std::string base = server.base();
+        const std::string offsets_body = "{\"test\":true}\n";
+        const std::string offsets_hash = sha256_bytes_hex(offsets_body.data(), offsets_body.size());
+        const std::string sums_body = self_hash + "  cs2-wraith.exe\n" + offsets_hash + "  offsets.json\n";
+        const std::string sums_hash = sha256_bytes_hex(sums_body.data(), sums_body.size());
+
+        auto build_release = [&](const std::string& tag, const std::string& exe_hash, uint64_t exe_size,
+                                 const std::string& sums_text, const std::string& offsets_hash_in,
+                                 bool include_sums, bool include_offsets, bool include_digest) {
+            nlohmann::json assets = nlohmann::json::array();
+            nlohmann::json exe = {{"name", "cs2-wraith.exe"},
+                                  {"browser_download_url", base + "/dl/cs2-wraith.exe"},
+                                  {"size", exe_size}};
+            if (include_digest) exe["digest"] = "sha256:" + exe_hash;
+            assets.push_back(exe);
+            if (include_sums) {
+                assets.push_back({{"name", "SHA256SUMS.txt"},
+                                  {"browser_download_url", base + "/dl/SHA256SUMS.txt"},
+                                  {"size", sums_text.size()},
+                                  {"digest", "sha256:" + sha256_bytes_hex(sums_text.data(), sums_text.size())}});
+            }
+            if (include_offsets) {
+                assets.push_back({{"name", "offsets.json"},
+                                  {"browser_download_url", base + "/dl/offsets.json"},
+                                  {"size", offsets_body.size()},
+                                  {"digest", "sha256:" + offsets_hash_in}});
+            }
+            nlohmann::json j = {{"tag_name", tag},
+                                {"draft", false},
+                                {"prerelease", false},
+                                {"body", "test release"},
+                                {"assets", assets}};
+            return j.dump();
+        };
+
+        server.route("/dl/cs2-wraith.exe", MockServer::Reply{200, self_bytes, ""});
+        server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
+        server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
+        server.route("/releases/latest",
+                     MockServer::Reply{200, build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+        server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
+        server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
+
+        {
+            std::string herr;
+            const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
+            check(r.status == 200 && r.body.find("v1.3.0") != std::string::npos, "http_get reads the mock release");
+            const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
+            check(rr.status == 200 && rr.body.find("v1.3.0") != std::string::npos, "http_get follows a local redirect");
+            const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
+            check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
+            const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
+            check(missing.status == 404, "http_get reports 404");
+            const HttpResult tiny = http_get(base + "/releases/latest", 16, true, herr);
+            check(tiny.status == 0 && herr.find("too large") != std::string::npos, "oversized response refused");
+            const HttpResult no_local = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, false, herr);
+            check(no_local.status == 0 && herr.find("not allowed") != std::string::npos,
+                  "local http refused without the test flag");
+            const auto dl_path = tmp_dir / "dl-test.bin";
+            check(http_download(base + "/dl/offsets.json", dl_path, kMaxOffsetsBytes, true, herr),
+                  "http_download writes the file");
+            std::string dl_body;
+            {
+                std::ifstream in(dl_path, std::ios::binary);
+                dl_body.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            check(dl_body == offsets_body, "http_download body matches");
+            check(!http_download(base + "/dl/offsets.json", dl_path, 4, true, herr), "http_download refuses too large");
+            check(!std::filesystem::exists(dl_path), "failed download leaves no file");
+        }
+
+        const auto stage_dir = tmp_dir / "update-stage";
+        std::filesystem::remove_all(stage_dir, ec);
+        std::filesystem::create_directories(stage_dir, ec);
+        {
+            UpdateOptions uopt;
+            uopt.exe_dir = stage_dir;
+            uopt.current_version = "1.2.0";
+            uopt.release_url = base + "/releases/latest";
+            uopt.allow_local_http = true;
+            const UpdateResult res = check_and_stage(uopt);
+            check(res.state == UpdateResult::State::Staged && res.version == "1.3.0",
+                  ("check_and_stage stages 1.3.0: " + res.message).c_str());
+            check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
+            check(staged_update_version(stage_dir) == "1.3.0", "staged_update_version reads 1.3.0");
+            PendingUpdate pend;
+            std::string perr;
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.3.0" &&
+                      pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
+                      pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
+                  "pending.json round-trips");
+            std::string staged_hash;
+            std::string herr;
+            check(sha256_file_hex(stage_dir / "update" / "cs2-wraith.exe.staged", staged_hash, herr) &&
+                      staged_hash == self_hash,
+                  "staged exe matches the release hash");
+            check(!std::filesystem::exists(stage_dir / "update" / "cs2-wraith.exe.download"),
+                  "download temp file is gone");
+        }
+
+        {
+            const auto apply_dir = tmp_dir / "update-apply";
+            std::filesystem::remove_all(apply_dir, ec);
+            std::filesystem::create_directories(apply_dir / "update", ec);
+            std::filesystem::copy_file(stage_dir / "update" / "cs2-wraith.exe.staged",
+                                       apply_dir / "update" / "cs2-wraith.exe.staged",
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::copy_file(stage_dir / "update" / "offsets.json.staged",
+                                       apply_dir / "update" / "offsets.json.staged",
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::copy_file(stage_dir / "update" / "pending.json", apply_dir / "update" / "pending.json",
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            const std::string old_exe = "old exe bytes";
+            const std::string old_offsets = "old offsets";
+            std::ofstream(apply_dir / "cs2-wraith.exe", std::ios::binary) << old_exe;
+            std::ofstream(apply_dir / "offsets.json", std::ios::binary) << old_offsets;
+
+            ApplyOptions aopt;
+            aopt.exe_dir = apply_dir;
+            aopt.current_version = "1.2.0";
+            aopt.restart = true;
+            bool launched = false;
+            aopt.launch_exe = [&](const std::filesystem::path& exe) { launched = exe.filename() == "cs2-wraith.exe"; };
+            const int rc = run_apply_update(aopt);
+            check(rc == 0, "run_apply_update succeeds");
+            check(launched, "run_apply_update asks to restart the app");
+            std::string new_hash;
+            std::string herr;
+            check(sha256_file_hex(apply_dir / "cs2-wraith.exe", new_hash, herr) && new_hash == self_hash,
+                  "new exe installed");
+            std::string new_offsets;
+            {
+                std::ifstream in(apply_dir / "offsets.json", std::ios::binary);
+                new_offsets.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            check(new_offsets == offsets_body, "new offsets installed");
+            std::string backup_exe;
+            {
+                std::ifstream in(apply_dir / "update" / "backup" / "cs2-wraith.exe", std::ios::binary);
+                backup_exe.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            check(backup_exe == old_exe, "old exe kept in backup");
+            std::string backup_offsets;
+            {
+                std::ifstream in(apply_dir / "update" / "backup" / "offsets.json", std::ios::binary);
+                backup_offsets.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            check(backup_offsets == old_offsets, "old offsets kept in backup");
+            check(!staged_update_ready(apply_dir), "pending.json removed after apply");
+            check(!std::filesystem::exists(apply_dir / "update" / "cs2-wraith.exe.staged"),
+                  "staged exe removed after apply");
+        }
+        {
+            const auto rb_dir = tmp_dir / "update-rollback";
+            std::filesystem::remove_all(rb_dir, ec);
+            std::filesystem::create_directories(rb_dir / "update", ec);
+            std::filesystem::copy_file(stage_dir / "update" / "cs2-wraith.exe.staged",
+                                       rb_dir / "update" / "cs2-wraith.exe.staged",
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::copy_file(stage_dir / "update" / "offsets.json.staged",
+                                       rb_dir / "update" / "offsets.json.staged",
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::copy_file(stage_dir / "update" / "pending.json", rb_dir / "update" / "pending.json",
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            const std::string old_exe = "old exe bytes";
+            const std::string old_offsets = "old offsets";
+            std::ofstream(rb_dir / "cs2-wraith.exe", std::ios::binary) << old_exe;
+            std::ofstream(rb_dir / "offsets.json", std::ios::binary) << old_offsets;
+            ApplyOptions aopt;
+            aopt.exe_dir = rb_dir;
+            aopt.current_version = "1.2.0";
+            int calls = 0;
+            aopt.verify_exe = [&](const std::filesystem::path&, const std::string&) {
+                ++calls;
+                return calls == 1;
+            };
+            const int rc = run_apply_update(aopt);
+            check(rc == 1, "run_apply_update fails when the new exe check fails");
+            std::string now_exe;
+            {
+                std::ifstream in(rb_dir / "cs2-wraith.exe", std::ios::binary);
+                now_exe.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            check(now_exe == old_exe, "rollback restores the old exe");
+            std::string now_offsets;
+            {
+                std::ifstream in(rb_dir / "offsets.json", std::ios::binary);
+                now_offsets.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            check(now_offsets == old_offsets, "rollback keeps the old offsets");
+            check(!staged_update_ready(rb_dir), "failed apply clears pending.json");
+        }
+        {
+            const auto bad_dir = tmp_dir / "update-tampered";
+            std::filesystem::remove_all(bad_dir, ec);
+            std::filesystem::create_directories(bad_dir / "update", ec);
+            std::filesystem::copy_file(stage_dir / "update" / "cs2-wraith.exe.staged",
+                                       bad_dir / "update" / "cs2-wraith.exe.staged",
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::copy_file(stage_dir / "update" / "pending.json", bad_dir / "update" / "pending.json",
+                                       std::filesystem::copy_options::overwrite_existing, ec);
+            {
+                std::ofstream out(bad_dir / "update" / "cs2-wraith.exe.staged", std::ios::binary | std::ios::app);
+                out << "x";
+            }
+            std::ofstream(bad_dir / "cs2-wraith.exe", std::ios::binary) << "old exe bytes";
+            ApplyOptions aopt;
+            aopt.exe_dir = bad_dir;
+            aopt.current_version = "1.2.0";
+            aopt.verify_exe = [](const std::filesystem::path&, const std::string&) { return true; };
+            const int rc = run_apply_update(aopt);
+            check(rc == 1, "tampered staged exe is refused");
+            std::string now_exe;
+            {
+                std::ifstream in(bad_dir / "cs2-wraith.exe", std::ios::binary);
+                now_exe.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            check(now_exe == "old exe bytes", "tampered update leaves the old exe");
+            check(!staged_update_ready(bad_dir), "tampered update clears pending.json");
+        }
+
+        auto fail_case = [&](const std::string& name, const std::string& release_path) {
+            UpdateOptions uopt;
+            uopt.exe_dir = tmp_dir / ("update-" + name);
+            std::filesystem::remove_all(uopt.exe_dir, ec);
+            std::filesystem::create_directories(uopt.exe_dir, ec);
+            uopt.current_version = "1.2.0";
+            uopt.release_url = base + release_path;
+            uopt.allow_local_http = true;
+            const UpdateResult res = check_and_stage(uopt);
+            check(res.state == UpdateResult::State::Failed, ("check_and_stage fails: " + name).c_str());
+            check(!staged_update_ready(uopt.exe_dir), ("failed check stages nothing: " + name).c_str());
+            check(!std::filesystem::exists(uopt.exe_dir / "update" / "cs2-wraith.exe.staged"),
+                  ("failed check leaves no staged exe: " + name).c_str());
+            return res;
+        };
+        {
+            UpdateOptions uopt;
+            uopt.exe_dir = tmp_dir / "update-uptodate";
+            std::filesystem::remove_all(uopt.exe_dir, ec);
+            std::filesystem::create_directories(uopt.exe_dir, ec);
+            uopt.current_version = "1.3.0";
+            uopt.release_url = base + "/releases/latest";
+            uopt.allow_local_http = true;
+            const UpdateResult res = check_and_stage(uopt);
+            check(res.state == UpdateResult::State::UpToDate, "same version is up to date");
+            check(!staged_update_ready(uopt.exe_dir), "up to date stages nothing");
+        }
+        {
+            UpdateOptions uopt;
+            uopt.exe_dir = tmp_dir / "update-newer";
+            std::filesystem::remove_all(uopt.exe_dir, ec);
+            std::filesystem::create_directories(uopt.exe_dir, ec);
+            uopt.current_version = "1.4.0";
+            uopt.release_url = base + "/releases/latest";
+            uopt.allow_local_http = true;
+            const UpdateResult res = check_and_stage(uopt);
+            check(res.state == UpdateResult::State::UpToDate, "older release is refused (no rollback)");
+        }
+        {
+            UpdateOptions uopt;
+            uopt.exe_dir = tmp_dir / "update-badurl";
+            uopt.current_version = "1.2.0";
+            uopt.release_url = "http://evil.example/releases/latest";
+            const UpdateResult res = check_and_stage(uopt);
+            check(res.state == UpdateResult::State::Failed && res.message.find("not allowed") != std::string::npos,
+                  "release url outside allowlist fails");
+        }
+        {
+            server.route("/releases/bad-digest",
+                         MockServer::Reply{200, build_release("v1.3.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+            fail_case("bad-digest", "/releases/bad-digest");
+        }
+        {
+            const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
+            server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
+            j["assets"][1]["size"] = wrong_sums.size();
+            j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
+            server.route("/releases/bad-sums", MockServer::Reply{200, j.dump(), ""});
+            fail_case("bad-sums", "/releases/bad-sums");
+        }
+        {
+            server.route("/releases/no-digest",
+                         MockServer::Reply{200, build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+            fail_case("no-digest", "/releases/no-digest");
+        }
+        {
+            server.route("/releases/no-sums",
+                         MockServer::Reply{200, build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+            fail_case("no-sums", "/releases/no-sums");
+        }
+        {
+            server.route("/releases/wrong-version",
+                         MockServer::Reply{200, build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+            fail_case("wrong-version", "/releases/wrong-version");
+        }
+        {
+            server.route("/releases/bad-offsets",
+                         MockServer::Reply{200, build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+            fail_case("bad-offsets", "/releases/bad-offsets");
+        }
+        {
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
+            server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
+            fail_case("bad-sums-digest", "/releases/bad-sums-digest");
+        }
+        {
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
+            server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
+            fail_case("bad-asset-url", "/releases/bad-asset-url");
+        }
+        {
+            std::string serr;
+            check(!spawn_apply_helper(tmp_dir / "update-empty", serr), "spawn_apply_helper refuses without a staged update");
+        }
+        server.stop();
     }
 
     std::filesystem::remove_all(tmp_dir, ec);
