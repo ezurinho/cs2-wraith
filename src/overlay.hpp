@@ -6,13 +6,16 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 
 #include "config.hpp"
 #include "entities.hpp"
+#include "esp_render.hpp"
 #include "esp_style.hpp"
 #include "firing.hpp"
+#include "frame_pace.hpp"
 
 namespace wraith {
 
@@ -68,10 +71,12 @@ private:
     Snapshot frame_{};
     // 1.1.0: shots_fired delta + latched firing transitions (consumed on render).
     FiringTracker firing_;
-    // render_fps throttle: earliest next PostMessage(kMsgFrame) is last_post_ + interval.
-    std::chrono::steady_clock::time_point last_post_{};
+    // 1.5.0: render_fps pacing with a deadline, so frames between posts coalesce.
+    FramePacer pacer_;
     // UI thread visual state: fades, bar smoothing, firing glow, bomb card.
     EspAnimator anim_;
+    // 1.5.0: GDI+ fonts built once in create() and reused on every frame.
+    std::unique_ptr<RenderFonts> fonts_;
     std::chrono::steady_clock::time_point last_render_{};
     std::wstring status_;
     Rgba status_color_{255, 255, 255, 200};

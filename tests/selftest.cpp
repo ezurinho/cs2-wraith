@@ -22,6 +22,7 @@
 #include "entities.hpp"
 #include "esp_style.hpp"
 #include "firing.hpp"
+#include "frame_pace.hpp"
 #include "game_window.hpp"
 #include "math.hpp"
 #include "offsets.hpp"
@@ -460,6 +461,44 @@ int main(int argc, char** argv) {
         check(c.players[0].firing, "rendered frame still shows latched firing");
         c = cstep({player(7, 3)}, true);             // next frame after render
         check(!c.players[0].firing, "firing clears after render consumes the latch");
+    }
+
+    // ---- frame pacer (1.5.0) ----
+    {
+        auto count_posts = [](int reader_hz, int fps, int frames) {
+            FramePacer pacer;
+            int posts = 0;
+            const int64_t step = 1000000 / reader_hz;
+            for (int i = 0; i < frames; ++i) {
+                if (pacer.due(static_cast<int64_t>(i) * step, fps)) ++posts;
+            }
+            return posts;
+        };
+        // A 120 Hz reader with render_fps 90 posts about 90 frames a second,
+        // not 60 (every other frame).
+        const int p90 = count_posts(120, 90, 120);
+        check(p90 >= 89 && p90 <= 91, "120 Hz reader with 90 fps posts about 90 frames");
+        const int p60 = count_posts(120, 60, 120);
+        check(p60 >= 59 && p60 <= 61, "120 Hz reader with 60 fps posts about 60 frames");
+        const int p30 = count_posts(120, 30, 120);
+        check(p30 >= 29 && p30 <= 31, "120 Hz reader with 30 fps posts about 30 frames");
+        check(count_posts(30, 90, 30) == 30, "30 Hz reader posts every frame at 90 fps");
+        check(count_posts(240, 144, 240) >= 143 && count_posts(240, 144, 240) <= 145,
+              "240 Hz reader with 144 fps posts about 144 frames");
+
+        // A long stall posts once and resyncs, no burst.
+        FramePacer stall;
+        check(stall.due(0, 90), "first frame posts");
+        check(!stall.due(1000, 90), "frame before the interval waits");
+        check(stall.due(1000000, 90), "frame after a long stall posts");
+        check(!stall.due(1001000, 90), "no burst after a long stall");
+        check(stall.due(1011111, 90), "pacing resumes after the stall");
+
+        // fps is clamped to a sane range.
+        FramePacer low;
+        check(low.due(0, 0), "zero fps still posts the first frame");
+        check(!low.due(500000, 0), "zero fps clamps to 1 fps");
+        check(low.due(1000000, 0), "1 fps posts after one second");
     }
 
     // ---- ESP style, layout and animation (1.2.0) ----
@@ -994,7 +1033,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.4.0"},
+            {"tag_name", "v1.5.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -1006,7 +1045,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.4.0" && info.tag == "v1.4.0", "release version from tag");
+        check(info.version == "1.5.0" && info.tag == "v1.5.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -1084,16 +1123,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.5.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.4.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.5.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.4.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.5.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -1122,17 +1161,17 @@ int main(int argc, char** argv) {
         {
             UpdateOptions uopt;
             uopt.exe_dir = stage_dir;
-            uopt.current_version = "1.3.0";
+            uopt.current_version = "1.4.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.4.0",
-                  ("check_and_stage stages 1.4.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.5.0",
+                  ("check_and_stage stages 1.5.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.4.0", "staged_update_version reads 1.4.0");
+            check(staged_update_version(stage_dir) == "1.5.0", "staged_update_version reads 1.5.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.4.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.5.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -1164,7 +1203,7 @@ int main(int argc, char** argv) {
 
             ApplyOptions aopt;
             aopt.exe_dir = apply_dir;
-            aopt.current_version = "1.3.0";
+            aopt.current_version = "1.4.0";
             aopt.restart = true;
             bool launched = false;
             aopt.launch_exe = [&](const std::filesystem::path& exe) { launched = exe.filename() == "cs2-wraith.exe"; };
@@ -1215,7 +1254,7 @@ int main(int argc, char** argv) {
             std::ofstream(rb_dir / "offsets.json", std::ios::binary) << old_offsets;
             ApplyOptions aopt;
             aopt.exe_dir = rb_dir;
-            aopt.current_version = "1.3.0";
+            aopt.current_version = "1.4.0";
             int calls = 0;
             aopt.verify_exe = [&](const std::filesystem::path&, const std::string&) {
                 ++calls;
@@ -1253,7 +1292,7 @@ int main(int argc, char** argv) {
             std::ofstream(bad_dir / "cs2-wraith.exe", std::ios::binary) << "old exe bytes";
             ApplyOptions aopt;
             aopt.exe_dir = bad_dir;
-            aopt.current_version = "1.3.0";
+            aopt.current_version = "1.4.0";
             aopt.verify_exe = [](const std::filesystem::path&, const std::string&) { return true; };
             const int rc = run_apply_update(aopt);
             check(rc == 1, "tampered staged exe is refused");
@@ -1271,7 +1310,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / ("update-" + name);
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.3.0";
+            uopt.current_version = "1.4.0";
             uopt.release_url = base + release_path;
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1286,7 +1325,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.4.0";
+            uopt.current_version = "1.5.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1298,7 +1337,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.5.0";
+            uopt.current_version = "1.6.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1307,7 +1346,7 @@ int main(int argc, char** argv) {
         {
             UpdateOptions uopt;
             uopt.exe_dir = tmp_dir / "update-badurl";
-            uopt.current_version = "1.3.0";
+            uopt.current_version = "1.4.0";
             uopt.release_url = "http://evil.example/releases/latest";
             const UpdateResult res = check_and_stage(uopt);
             check(res.state == UpdateResult::State::Failed && res.message.find("not allowed") != std::string::npos,
@@ -1315,13 +1354,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.4.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.5.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.5.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -1330,32 +1369,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.5.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.5.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
+            // 1.5.0: the checksum file itself must carry a GitHub digest.
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.5.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            j["assets"][1].erase("digest");
+            server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
+            fail_case("no-sums-digest", "/releases/no-sums-digest");
+        }
+        {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.5.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.6.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.5.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.5.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.5.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

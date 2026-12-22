@@ -4,6 +4,10 @@
 Downloads the dumper's offsets.json and client_dll.json, keeps only the
 fields cs2-wraith reads, and writes a flat offsets.json next to the exe.
 
+Required fields must exist in the dump or the tool fails and writes nothing.
+Optional fields (the ones the app can turn off) are skipped with a warning
+when the dump does not have them, so a stale dump still refreshes the rest.
+
 Usage:
     python tools/update_offsets.py [--out offsets.json]
 """
@@ -18,6 +22,7 @@ import urllib.request
 from pathlib import Path
 
 BASE = "https://raw.githubusercontent.com/a2x/cs2-dumper/main/output"
+MAX_DUMP_BYTES = 16 << 20
 
 CLIENT_OFFSETS = (
     "dwEntityList",
@@ -29,7 +34,7 @@ CLIENT_OFFSETS = (
 )
 
 # class -> fields the cheat reads. Every one must exist in the dump.
-SCHEMA_FIELDS = {
+REQUIRED_FIELDS = {
     "C_CSPlayerPawn": (
         "m_pGameSceneNode",
         "m_iHealth",
@@ -40,9 +45,6 @@ SCHEMA_FIELDS = {
         "m_pWeaponServices",
         "m_vecViewOffset",
         "m_bIsDefusing",
-        "m_flFlashDuration",
-        "m_bIsScoped",
-        "m_iShotsFired",
     ),
     "CBasePlayerController": ("m_hPawn", "m_iszPlayerName"),
     "CCSPlayerController": (
@@ -53,10 +55,9 @@ SCHEMA_FIELDS = {
     "CCSPlayerController_InGameMoneyServices": ("m_iAccount",),
     "CPlayer_WeaponServices": ("m_hActiveWeapon",),
     "C_BasePlayerWeapon": ("m_iClip1",),
-    "C_CSWeaponBase": ("m_bInReload",),
     "CGameSceneNode": ("m_vecAbsOrigin",),
     "CSkeletonInstance": ("m_modelState",),
-    "EntitySpottedState_t": ("m_bSpotted", "m_bSpottedByMask"),
+    "EntitySpottedState_t": ("m_bSpotted",),
     "C_EconEntity": ("m_AttributeManager",),
     "C_AttributeContainer": ("m_Item",),
     "C_EconItemView": ("m_iItemDefinitionIndex",),
@@ -66,10 +67,15 @@ SCHEMA_FIELDS = {
         "m_flC4Blow",
         "m_bBeingDefused",
         "m_flDefuseCountDown",
-        "m_flDefuseLength",
-        "m_flTimerLength",
-        "m_bBombDefused",
     ),
+}
+
+# Fields the app treats as optional: a dump without them turns the feature
+# off instead of refusing to start (see src/offsets.cpp).
+OPTIONAL_FIELDS = {
+    "C_CSPlayerPawn": ("m_flFlashDuration", "m_bIsScoped", "m_iShotsFired"),
+    "C_CSWeaponBase": ("m_bInReload",),
+    "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused"),
 }
 
 # Values that are pointers inside a sub-object, not schema fields. The bone
@@ -88,7 +94,10 @@ RELATIVE = {
 def fetch_json(url: str) -> dict:
     req = urllib.request.Request(url, headers={"User-Agent": "cs2-wraith-offsets"})
     with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.load(resp)
+        raw = resp.read(MAX_DUMP_BYTES + 1)
+    if len(raw) > MAX_DUMP_BYTES:
+        raise ValueError(f"{url} is larger than {MAX_DUMP_BYTES} bytes")
+    return json.loads(raw)
 
 
 def resolve_field(classes: dict, cls: str, field: str) -> int:
@@ -109,7 +118,7 @@ def resolve_field(classes: dict, cls: str, field: str) -> int:
     raise KeyError(f"{cls}.{field} missing from dump")
 
 
-def build(offsets_raw: dict, client_raw: dict) -> dict:
+def build(offsets_raw: dict, client_raw: dict, warnings: list[str] | None = None) -> dict:
     client = offsets_raw["client.dll"]
     classes = client_raw["client.dll"]["classes"]
 
@@ -120,9 +129,17 @@ def build(offsets_raw: dict, client_raw: dict) -> dict:
         client_out[key] = int(client[key])
 
     fields = {}
-    for cls, names in SCHEMA_FIELDS.items():
+    for cls, names in REQUIRED_FIELDS.items():
         for name in names:
             fields[f"{cls}.{name}"] = resolve_field(classes, cls, name)
+    for cls, names in OPTIONAL_FIELDS.items():
+        for name in names:
+            key = f"{cls}.{name}"
+            try:
+                fields[key] = resolve_field(classes, cls, name)
+            except KeyError:
+                if warnings is not None:
+                    warnings.append(f"optional field {key} missing from dump, feature off")
 
     return {
         "source": "https://github.com/a2x/cs2-dumper",
@@ -142,16 +159,20 @@ def main() -> int:
     )
     args = ap.parse_args()
 
+    warnings: list[str] = []
     try:
         offsets_raw = fetch_json(f"{BASE}/offsets.json")
         client_raw = fetch_json(f"{BASE}/client_dll.json")
-        data = build(offsets_raw, client_raw)
+        data = build(offsets_raw, client_raw, warnings)
     except Exception as exc:  # noqa: BLE001 - report and fail closed
         print(f"[update_offsets] failed: {exc}", file=sys.stderr)
         return 1
 
+    for warning in warnings:
+        print(f"[update_offsets] warning: {warning}", file=sys.stderr)
+
     out = Path(args.out)
-    out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    out.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
     print(
         f"[update_offsets] wrote {out} ({len(data['fields'])} fields, {len(data['client'])} globals)"
     )

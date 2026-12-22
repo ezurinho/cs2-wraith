@@ -212,6 +212,8 @@ int main(int argc, char** argv) {
 
     int rc = 0;
     {
+        // Fonts live in this block so they are destroyed before GdiplusShutdown.
+        RenderFonts fonts;
         Bitmap canvas(static_cast<INT>(kW), static_cast<INT>(kH), PixelFormat32bppPARGB);
         Graphics g(&canvas);
         g.Clear(Color(0, 0, 0, 0));
@@ -225,10 +227,10 @@ int main(int argc, char** argv) {
         opt.status = idle ? L"waiting for cs2.exe" : L"";
         opt.status_color = Rgba{255, 205, 74, 220};
         if (update) {
-            opt.update_note = L"update 1.3.0 ready";
+            opt.update_note = L"update 1.5.0 ready";
             opt.update_ready = true;
         }
-        render_scene(g, snap, cfg, anim, opt);
+        render_scene(g, snap, cfg, anim, opt, fonts);
 
         CLSID png{};
         if (get_encoder_clsid(L"image/png", &png) < 0) {

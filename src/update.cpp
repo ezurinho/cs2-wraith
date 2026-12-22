@@ -758,6 +758,7 @@ UpdateResult check_and_stage(const UpdateOptions& opt) {
 
     const UpdateAsset* sums = info.find_asset(kSumsAssetName);
     if (!sums) return fail(std::string("release has no ") + kSumsAssetName);
+    if (sums->sha256.empty()) return fail("checksum file has no sha256 digest");
     if (sums->size == 0 || sums->size > kMaxSumsBytes) return fail("checksum file size out of range");
     if (!url_allowed(sums->url, opt.allow_local_http)) return fail("checksum file url not allowed");
 
@@ -778,12 +779,10 @@ UpdateResult check_and_stage(const UpdateOptions& opt) {
         cleanup_staging(update_dir);
         return fail("checksum download failed: " + err);
     }
-    if (!sums->sha256.empty()) {
-        const std::string sums_bytes_hash = sha256_bytes_hex(sums_res.body.data(), sums_res.body.size());
-        if (sums_bytes_hash != sums->sha256) {
-            cleanup_staging(update_dir);
-            return fail("checksum file does not match its release digest");
-        }
+    const std::string sums_bytes_hash = sha256_bytes_hex(sums_res.body.data(), sums_res.body.size());
+    if (sums_bytes_hash != sums->sha256) {
+        cleanup_staging(update_dir);
+        return fail("checksum file does not match its release digest");
     }
     std::string sums_exe;
     if (!find_sums_hash(sums_res.body, kExeAssetName, sums_exe)) {
