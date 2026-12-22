@@ -164,6 +164,23 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         uint8_t defusing = 0;
         proc.read(pawn + off.pawnDefusing, defusing);
         p.defusing = defusing != 0;
+        // 1.1.0: the optional flags; the offsets carry a have* flag for each,
+        // an absent field just leaves the default and the chip never draws.
+        if (off.havePawnFlash) {
+            float flash = 0.0f;
+            proc.read(pawn + off.pawnFlashDuration, flash);
+            p.flashed = flash > 0.0f;
+        }
+        if (off.havePawnScoped) {
+            uint8_t scoped = 0;
+            proc.read(pawn + off.pawnScoped, scoped);
+            p.scoped = scoped != 0;
+        }
+        if (off.havePawnShots) {
+            int shots = 0;
+            proc.read(pawn + off.pawnShotsFired, shots);
+            p.shots_fired = shots;  // kept raw: the delta is the firing state
+        }
 
         char raw_name[33]{};
         proc.read_raw(controller + off.controllerSanitizedName, raw_name, 32);

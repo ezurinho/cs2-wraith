@@ -16,6 +16,10 @@ struct PlayerEsp {
     bool teammate = false;
     bool spotted = false;
     bool defusing = false;
+    bool flashed = false;   // 1.1.0: flash duration above 0
+    bool scoped = false;    // 1.1.0: m_bIsScoped
+    int shots_fired = -1;   // 1.1.0: -1 when the offsets do not carry it
+
     bool has_bones = false;
     int health = 0;
     int armor = 0;

@@ -46,6 +46,31 @@ int main(int argc, char** argv) {
     check(off.skeletonModelState > 0 && off.modelBonesRel == 0x80u, "bone array relative offset is 0x80");
     check(off.entityChunkShift == 9u && off.entityStride == 0x70u, "entity list stride/shift");
     check(off.controllerPawn > 0 && off.pawnHealth > 0 && off.weaponClip > 0, "core fields present");
+    // 1.1.0: the optional fields must load from the current dump (they ride
+    // the real offsets.json), or the generator dropped them.
+    check(off.havePawnFlash && off.pawnFlashDuration > 0, "flash duration offset present");
+    check(off.havePawnScoped && off.pawnScoped > 0, "scoped offset present");
+    check(off.havePawnShots && off.pawnShotsFired > 0, "shots fired offset present");
+    // An offsets file without the optional fields still loads, features off.
+    {
+        std::ifstream src(offsets_path);
+        std::stringstream body;
+        body << src.rdbuf();
+        std::string text = body.str();
+        // strip the flash field line
+        const std::size_t at = text.find("C_CSPlayerPawnBase.m_flFlashDuration");
+        if (at != std::string::npos) {
+            const std::size_t line_end = text.find('\n', at);
+            const std::size_t line_start = text.rfind('\n', at);
+            text.erase(line_start, line_end - line_start);
+            const auto stripped = tmp_dir / "no-flash-offsets.json";
+            std::ofstream(stripped) << text;
+            Offsets softer;
+            std::string soft_err;
+            check(softer.load(stripped, soft_err) && !softer.havePawnFlash,
+                  "missing optional field loads with feature off");
+        }
+    }
 
     // Missing/malformed offsets must fail closed.
     {

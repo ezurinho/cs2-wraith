@@ -25,6 +25,14 @@ struct Offsets {
     uint32_t pawnWeaponServices = 0;
     uint32_t pawnViewOffset = 0;
     uint32_t pawnDefusing = 0;
+    // 1.1.0: optional fields — absent from a stale dump means the feature
+    // turns off, the ESP keeps working (fail soft, like every read here).
+    bool havePawnFlash = false;
+    uint32_t pawnFlashDuration = 0;
+    bool havePawnScoped = false;
+    uint32_t pawnScoped = 0;
+    bool havePawnShots = false;
+    uint32_t pawnShotsFired = 0;
 
     uint32_t controllerPawn = 0;
     uint32_t controllerName = 0;

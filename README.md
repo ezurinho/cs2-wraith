@@ -14,6 +14,8 @@ code caves, no thread creation in the game, no writes to game memory.
 - Skeleton from the real 24-bone array, not just a box
 - Health and armor bars, player name, active weapon + clip, distance, money, ping
 - Optional spotted tint (yellow when the game's own spotted flag is set)
+- Status chips: FLASH / SCOPED / DEFUSING when the flags are on (config: `status_flags`)
+- Firing dot over the box while the player's shots counter keeps rising (config: `firing_dot`)
 - Planted C4 info: site, time to blow, defuse countdown
 - Per-frame snapshot read by a reader thread; UI thread renders at its own pace
 - Everything tunable in `config.json`, hotkeys: `F8` toggle, `F9` reload offsets, `END` exit

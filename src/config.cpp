@@ -162,6 +162,8 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "snapline", next.snapline) &&
         read_bool(j, "spotted_color", next.spotted_color) &&
         read_bool(j, "bomb", next.bomb) &&
+        read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
+        read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_int(j, "reader_hz", 30, 1000, next.reader_hz) &&
         read_int(j, "render_fps", 30, 360, next.render_fps) &&
         read_key(j, "toggle_key", next.toggle_key) &&
@@ -211,6 +213,8 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"snapline", snapline},
         {"spotted_color", spotted_color},
         {"bomb", bomb},
+        {"status_flags", status_flags},  // 1.1.0
+        {"firing_dot", firing_dot},      // 1.1.0
         {"max_distance", max_distance},
         {"reader_hz", reader_hz},
         {"render_fps", render_fps},

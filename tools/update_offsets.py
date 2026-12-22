@@ -40,6 +40,9 @@ SCHEMA_FIELDS = {
         "m_pWeaponServices",
         "m_vecViewOffset",
         "m_bIsDefusing",
+        "m_flFlashDuration",
+        "m_bIsScoped",
+        "m_iShotsFired",
     ),
     "CBasePlayerController": ("m_hPawn", "m_iszPlayerName"),
     "CCSPlayerController": (

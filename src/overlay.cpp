@@ -80,6 +80,7 @@ Rgba health_color(int health) {
 }
 
 void draw_player(Graphics& g, const Snapshot& snap, const Config& cfg, const PlayerEsp& p,
+                bool firing,
                  float W, float H, const Font& name_font, const Font& small_font) {
     if (p.teammate && !cfg.show_team) return;
     if (!p.teammate && !cfg.show_enemies) return;
@@ -196,6 +197,25 @@ void draw_player(Graphics& g, const Snapshot& snap, const Config& cfg, const Pla
     if (!info.empty()) {
         draw_text(g, info.c_str(), small_font, cfg.text_color, text_x, bottom + 1.0f, text_w, 15.0f,
                   StringAlignmentCenter);
+    }
+    // 1.1.0: status chips — a second row under the info line, drawn only for
+    // the flags that are on. Empty for a clean, standing, unscoped player.
+    if (cfg.status_flags) {
+        std::wstring chips;
+        if (p.flashed) chips += L"FLASH ";
+        if (p.scoped) chips += L"SCOPED ";
+        if (p.defusing) chips += L"DEFUSING ";
+        if (!chips.empty()) {
+            chips.pop_back();
+            const Rgba chip_color{255, 190, 74, 255};
+            draw_text(g, chips.c_str(), small_font, chip_color, text_x, bottom + 18.0f, text_w,
+                      15.0f, StringAlignmentCenter);
+        }
+    }
+    // 1.1.0: firing dot at the box top — lit while shots_fired keeps rising.
+    if (firing) {
+        SolidBrush dot(Color(230, 255, 120, 60));
+        g.FillEllipse(&dot, left + width * 0.5f - 3.0f, top - 8.0f, 6.0f, 6.0f);
     }
     (void)text_cy;
 }
@@ -321,6 +341,15 @@ void Overlay::submit(const Snapshot& frame) {
     if (!hwnd_) return;
     {
         std::lock_guard<std::mutex> lock(mu_);
+        // 1.1.0: a rising shots_fired marks the player as firing this frame;
+        // the dot drops when the count stops moving.
+        for (int i = 0; i < frame.player_count && i < 64; ++i) {
+            const PlayerEsp& p = frame.players[i];
+            if (p.shots_fired < 0) continue;
+            if (last_shots_[i] >= 0 && p.shots_fired > last_shots_[i]) firing_[i] = true;
+            else if (p.shots_fired == last_shots_[i]) firing_[i] = false;
+            last_shots_[i] = p.shots_fired;
+        }
         frame_ = frame;
     }
     PostMessageW(hwnd_, kMsgFrame, 0, 0);
@@ -447,7 +476,8 @@ void Overlay::render() {
 
         if (snap.in_game && cfg.enabled) {
             for (int i = 0; i < snap.player_count; ++i) {
-                draw_player(g, snap, cfg, snap.players[i], W, H, name_font, small_font);
+                draw_player(g, snap, cfg, snap.players[i], cfg.firing_dot && firing_[i],
+                            W, H, name_font, small_font);
             }
 
             if (cfg.bomb && snap.bomb.valid) {

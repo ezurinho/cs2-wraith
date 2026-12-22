@@ -37,6 +37,17 @@ bool pull(const json& obj, const char* key, uint32_t& out, std::string& err) {
     return true;
 }
 
+// 1.1.0: optional variant — absent or malformed leaves out at 0 and returns
+// false without touching err (the caller turns the feature off).
+bool pullFieldOptional(const json& fields, const char* name, uint32_t& out) {
+    const auto it = fields.find(name);
+    if (it == fields.end() || !it->is_number_unsigned()) return false;
+    const uint64_t n = it->get<uint64_t>();
+    if (n == 0 || n > 0xFFFFFFFFull) return false;
+    out = static_cast<uint32_t>(n);
+    return true;
+}
+
 bool pullField(const json& fields, const char* name, uint32_t& out, std::string& err) {
     const auto it = fields.find(name);
     if (it == fields.end()) {
@@ -140,6 +151,10 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
         return false;
     }
 
+    // 1.1.0: optional fields, absent -> feature off, never a refused load.
+    havePawnFlash = pullFieldOptional(fields, "C_CSPlayerPawn.m_flFlashDuration", pawnFlashDuration);
+    havePawnScoped = pullFieldOptional(fields, "C_CSPlayerPawn.m_bIsScoped", pawnScoped);
+    havePawnShots = pullFieldOptional(fields, "C_CSPlayerPawn.m_iShotsFired", pawnShotsFired);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||
