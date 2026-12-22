@@ -89,6 +89,7 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
             std::string open_err;
             if (!proc.open(L"cs2.exe", open_err)) {
                 overlay->set_status(L"waiting for cs2.exe", Rgba{255, 205, 74, 220});
+                overlay->submit(Snapshot{});
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
                 continue;
             }
@@ -99,6 +100,7 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
         if (!proc.alive()) {
             proc.close();
             process_ok = false;
+            overlay->submit(Snapshot{});
             continue;
         }
 
@@ -106,6 +108,7 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
             client = proc.module_base(L"client.dll");
             if (client == 0) {
                 overlay->set_status(L"waiting for client.dll", Rgba{255, 205, 74, 220});
+                overlay->submit(Snapshot{});
                 std::this_thread::sleep_for(std::chrono::milliseconds(250));
                 continue;
             }
@@ -114,7 +117,7 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
 
         Snapshot snap;
         if (read_frame(proc, client, off, snap)) {
-            overlay->set_status(L"live", Rgba{120, 235, 160, 225});
+            overlay->set_status(L"", Rgba{120, 235, 160, 225});
         } else {
             Snapshot empty;
             snap = empty;
@@ -178,8 +181,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
         if (t_down && !prev_toggle) {
             overlay.toggle_enabled();
-            overlay.set_status(overlay.enabled() ? L"enabled" : L"disabled",
-                               overlay.enabled() ? Rgba{120, 235, 160, 225} : Rgba{255, 205, 74, 220});
         }
         if (r_down && !prev_reload) {
             shared.reload.store(true);

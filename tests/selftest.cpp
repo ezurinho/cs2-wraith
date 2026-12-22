@@ -10,6 +10,7 @@
 
 #include "config.hpp"
 #include "entities.hpp"
+#include "esp_style.hpp"
 #include "firing.hpp"
 #include "math.hpp"
 #include "offsets.hpp"
@@ -298,6 +299,229 @@ int main(int argc, char** argv) {
         check(!c.players[0].firing, "firing clears after render consumes the latch");
     }
 
+    // ---- ESP style, layout and animation (1.2.0) ----
+    {
+        // Box geometry from projected feet/eye.
+        const BoxGeometry b = compute_box(Vec2{500.0f, 400.0f}, Vec2{500.0f, 100.0f}, 1920.0f, 1080.0f);
+        check(b.visible, "box visible for a normal player");
+        check(std::fabs(b.top - 70.0f) < 0.01f, "box top lifts 10% above the eye");
+        check(std::fabs(b.height - 330.0f) < 0.01f, "box height spans lifted top to feet");
+        check(std::fabs(b.width - 330.0f * 0.42f) < 0.01f, "box width is 42% of height");
+        check(std::fabs(b.left - (500.0f - b.width * 0.5f)) < 0.01f, "box centered on the player");
+        check(!compute_box(Vec2{500.0f, 100.0f}, Vec2{500.0f, 100.0f}, 1920.0f, 1080.0f).visible,
+              "degenerate eye-to-feet rejected");
+        check(!compute_box(Vec2{500.0f, 100.0f}, Vec2{500.0f, 300.0f}, 1920.0f, 1080.0f).visible,
+              "inverted eye-to-feet rejected");
+        check(!compute_box(Vec2{500.0f, 4000.0f}, Vec2{500.0f, 100.0f}, 1920.0f, 1080.0f).visible,
+              "oversized box rejected");
+        const BoxGeometry culled = compute_box(Vec2{-500.0f, 400.0f}, Vec2{-500.0f, 100.0f}, 1920.0f, 1080.0f);
+        check(!culled.visible, "off-screen box culled");
+        const BoxGeometry tiny = compute_box(Vec2{500.0f, 400.0f}, Vec2{500.0f, 390.0f}, 1920.0f, 1080.0f);
+        check(tiny.visible && tiny.width >= 8.0f, "tiny box keeps minimum width");
+
+        // Health color thresholds.
+        check(health_color(100).g == 224 && health_color(61).g == 224, "health > 60 is green");
+        check(health_color(60).r == 255 && health_color(60).g == 205, "health 60 is amber");
+        check(health_color(31).g == 205, "health 31 is amber");
+        check(health_color(30).r == 255 && health_color(30).g == 74, "health 30 is red");
+        check(health_color(0).g == 74, "health 0 is red");
+
+        // Color blending.
+        const Rgba a{0, 0, 0, 255};
+        const Rgba bcol{200, 100, 50, 255};
+        const Rgba mid = blend_color(a, bcol, 0.5f);
+        check(mid.r == 100 && mid.g == 50 && mid.b == 25, "blend midpoint");
+        check(blend_color(a, bcol, 0.0f).r == 0 && blend_color(a, bcol, 1.0f).r == 200, "blend endpoints");
+        check(blend_color(a, bcol, 2.0f).r == 200, "blend clamps t");
+        check(with_alpha(Rgba{10, 20, 30, 200}, 0.5f).a == 100, "with_alpha scales alpha");
+
+        // Bar fill grows from the bottom.
+        const EspRect track{10.0f, 20.0f, 4.0f, 100.0f};
+        const EspRect half = bar_fill_rect(track, 0.5f);
+        check(std::fabs(half.y - 70.0f) < 0.01f && std::fabs(half.h - 50.0f) < 0.01f, "bar half fill");
+        check(bar_fill_rect(track, 0.0f).h == 0.0f, "bar empty fill");
+        check(std::fabs(bar_fill_rect(track, 1.5f).h - 100.0f) < 0.01f, "bar fill clamps to full");
+
+        // Exponential approach.
+        check(exp_approach(0.0f, 1.0f, 0.0f, 0.1f) == 0.0f, "approach with dt 0 holds");
+        check(std::fabs(exp_approach(0.0f, 1.0f, 10.0f, 0.1f) - 1.0f) < 0.001f, "approach converges");
+        const float step = exp_approach(0.0f, 1.0f, 0.016f, 0.1f);
+        check(step > 0.0f && step < 1.0f, "approach moves partway");
+        check(exp_approach(0.5f, 0.0f, 0.016f, 0.1f) < 0.5f, "approach decays toward zero");
+
+        // Info segments follow config flags.
+        PlayerEsp p{};
+        std::snprintf(p.weapon, sizeof(p.weapon), "AK-47");
+        p.clip = 30;
+        Config icfg;
+        auto segs = info_segments(p, icfg, 24.4f);
+        check(segs.size() == 3, "info has weapon, clip and distance");
+        check(segs[0].text == L"AK-47" && segs[0].role == InfoRole::Primary, "weapon segment");
+        check(segs[1].text == L"30" && segs[1].role == InfoRole::Accent, "clip segment");
+        check(segs[2].text == L"24m" && segs[2].role == InfoRole::Muted, "distance segment");
+        icfg.money = true;
+        icfg.ping = true;
+        p.money = 4200;
+        p.ping = 18;
+        segs = info_segments(p, icfg, 10.0f);
+        check(segs.size() == 5 && segs[3].text == L"$4200" && segs[4].text == L"18ms",
+              "money and ping segments");
+        icfg.weapon = false;
+        icfg.distance = false;
+        icfg.money = false;
+        icfg.ping = false;
+        check(info_segments(p, icfg, 10.0f).empty(), "all info flags off yields no segments");
+        p.clip = -1;
+        icfg.weapon = true;
+        segs = info_segments(p, icfg, 10.0f);
+        check(segs.size() == 1 && segs[0].text == L"AK-47", "unknown clip omits the clip segment");
+
+        // Chips.
+        ChipDef chips[3];
+        check(player_chips(p, true, chips) == 0, "clean player has no chips");
+        p.flashed = true;
+        p.scoped = true;
+        p.defusing = true;
+        check(player_chips(p, true, chips) == 3, "three chips when all flags on");
+        check(std::wstring(chips[0].label) == L"FLASH" && std::wstring(chips[1].label) == L"SCOPED" &&
+                  std::wstring(chips[2].label) == L"DEFUSING",
+              "chip order is FLASH, SCOPED, DEFUSING");
+        check(chips[0].slot == 0 && chips[1].slot == 1 && chips[2].slot == 2,
+              "chips carry their animation slot");
+        p.flashed = false;
+        p.defusing = false;
+        check(player_chips(p, true, chips) == 1 && chips[0].slot == 1,
+              "scoped-only chip keeps its animation slot");
+        check(player_chips(p, false, chips) == 0, "status_flags off hides chips");
+
+        // Bomb formatting.
+        BombEsp bomb{};
+        bomb.valid = true;
+        bomb.ticking = true;
+        bomb.site = 0;
+        bomb.blow_time = 112.4f;
+        check(bomb_title(bomb) == L"C4 \u00B7 SITE A", "bomb site A title");
+        bomb.site = 1;
+        check(bomb_title(bomb) == L"C4 \u00B7 SITE B", "bomb site B title");
+        check(bomb_time_text(bomb, 100.0f) == L"12.4s", "bomb countdown text");
+        check(std::fabs(bomb_progress(bomb, 100.0f) - 12.4f / 40.0f) < 0.001f, "bomb progress fraction");
+        check(!bomb_urgent(bomb, 100.0f), "bomb not urgent above 5s");
+        check(bomb_urgent(bomb, 108.0f), "bomb urgent at 4.4s");
+        bomb.being_defused = true;
+        bomb.defuse_countdown = 104.2f;
+        check(bomb_title(bomb) == L"DEFUSING", "defusing title");
+        check(bomb_time_text(bomb, 100.0f) == L"4.2s", "defuse countdown text");
+        check(std::fabs(bomb_progress(bomb, 100.0f) - 0.42f) < 0.001f, "defuse progress fraction");
+        check(bomb_urgent(bomb, 100.0f), "defusing is always urgent");
+
+        // Animator: fade in, smoothing, firing glow, fade out, animations off.
+        auto make_snap = [](std::initializer_list<PlayerEsp> players) {
+            Snapshot s;
+            s.in_game = true;
+            s.view.m[0] = s.view.m[5] = s.view.m[10] = s.view.m[15] = 1.0f;
+            for (const auto& pl : players) s.players[s.player_count++] = pl;
+            return s;
+        };
+        auto mk = [](int index, int health, bool firing) {
+            PlayerEsp pl{};
+            pl.index = index;
+            pl.health = health;
+            pl.armor = 50;
+            pl.origin = Vec3{0.0f, -0.5f, 0.0f};
+            pl.head = Vec3{0.0f, 0.2f, 0.0f};
+            pl.firing = firing;
+            return pl;
+        };
+        Config acfg;
+        EspAnimator anim;
+        Snapshot s1 = make_snap({mk(4, 80, false)});
+        anim.update(s1, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].active && anim.players[4].alpha > 0.0f && anim.players[4].alpha < 1.0f,
+              "player fades in from zero");
+        check(std::fabs(anim.players[4].health_frac - 0.8f) < 0.001f, "first sight snaps health bar");
+        for (int i = 0; i < 60; ++i) anim.update(s1, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].alpha > 0.99f, "player reaches full alpha");
+
+        Snapshot s2 = make_snap({mk(4, 40, true)});
+        anim.update(s2, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].health_frac > 0.4f && anim.players[4].health_frac < 0.8f,
+              "health bar smooths toward the new value");
+        check(anim.players[4].health_trail > anim.players[4].health_frac,
+              "damage trail lags behind the health fill");
+        check(anim.players[4].fire_glow == 1.0f, "firing frame lights the glow");
+        Snapshot s3 = make_snap({mk(4, 40, false)});
+        anim.update(s3, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].fire_glow > 0.5f && anim.players[4].fire_glow < 1.0f,
+              "firing glow decays after the shot frame");
+        for (int i = 0; i < 30; ++i) anim.update(s3, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].fire_glow < 0.1f, "firing glow fades out");
+        check(std::fabs(anim.players[4].health_frac - 0.4f) < 0.01f, "health bar settles");
+        check(anim.players[4].health_trail > anim.players[4].health_frac &&
+                  anim.players[4].health_trail < 0.8f,
+              "damage trail decays toward the new health");
+        for (int i = 0; i < 120; ++i) anim.update(s3, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(std::fabs(anim.players[4].health_trail - 0.4f) < 0.02f, "damage trail catches up");
+        Snapshot heal = make_snap({mk(4, 90, false)});
+        anim.update(heal, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].health_trail >= anim.players[4].health_frac,
+              "healing snaps the damage trail");
+
+        // Spotted tint blend.
+        PlayerEsp sp = mk(4, 40, false);
+        sp.spotted = true;
+        Snapshot s4 = make_snap({sp});
+        anim.update(s4, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].spotted_mix > 0.0f && anim.players[4].spotted_mix < 1.0f,
+              "spotted tint blends in");
+        for (int i = 0; i < 60; ++i) anim.update(s4, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].spotted_mix > 0.99f, "spotted tint reaches full");
+
+        // Chips fade in.
+        PlayerEsp cp = mk(4, 40, false);
+        cp.flashed = true;
+        Snapshot s5 = make_snap({cp});
+        anim.update(s5, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].chip_alpha[0] > 0.0f && anim.players[4].chip_alpha[0] < 1.0f,
+              "chip fades in");
+        check(anim.players[4].chip_alpha[1] == 0.0f, "inactive chip stays hidden");
+
+        // Disappearance fades out then deactivates.
+        Snapshot empty = make_snap({});
+        anim.update(empty, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].active && anim.players[4].alpha < 1.0f, "missing player fades out");
+        for (int i = 0; i < 60; ++i) anim.update(empty, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(!anim.players[4].active, "faded player deactivates");
+
+        // Animations off snaps everything.
+        Config no_anim;
+        no_anim.animations = false;
+        EspAnimator snap_anim;
+        PlayerEsp fp = mk(9, 55, true);
+        fp.flashed = true;
+        Snapshot s6 = make_snap({fp});
+        snap_anim.update(s6, no_anim, 1920.0f, 1080.0f, 0.016f);
+        check(snap_anim.players[9].alpha == 1.0f && snap_anim.players[9].fire_glow == 1.0f &&
+                  snap_anim.players[9].chip_alpha[0] == 1.0f &&
+                  std::fabs(snap_anim.players[9].health_frac - 0.55f) < 0.001f,
+              "animations off snaps to targets");
+        snap_anim.update(empty, no_anim, 1920.0f, 1080.0f, 0.016f);
+        check(!snap_anim.players[9].active, "animations off drops missing players immediately");
+
+        // Bomb card fades in and out.
+        Snapshot sb = make_snap({});
+        sb.bomb.valid = true;
+        sb.bomb.ticking = true;
+        sb.bomb.blow_time = 110.0f;
+        sb.curtime = 100.0f;
+        EspAnimator banim;
+        banim.update(sb, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(banim.bomb_alpha > 0.0f && banim.bomb_alpha < 1.0f, "bomb card fades in");
+        for (int i = 0; i < 60; ++i) banim.update(sb, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(banim.bomb_alpha > 0.99f && banim.last_bomb.valid, "bomb card settles visible");
+        banim.update(empty, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(banim.bomb_alpha < 1.0f, "bomb card fades out");
+    }
+
     // ---- world to screen ----
     {
         ViewMatrix identity{};
@@ -344,6 +568,7 @@ int main(int argc, char** argv) {
         cfg.render_fps = 144;
         cfg.status_flags = false;
         cfg.firing_dot = false;
+        cfg.animations = false;
         cfg.toggle_key = "F7";
         cfg.enemy_color = Rgba{1, 2, 3, 200};
         const auto cfg_path = tmp_dir / "config.json";
@@ -361,6 +586,7 @@ int main(int argc, char** argv) {
         check(loaded.reader_hz == 240 && loaded.render_fps == 144,
               "reader_hz and render_fps round-trip");
         check(!loaded.status_flags && !loaded.firing_dot, "1.1.0 flags round-trip");
+        check(!loaded.animations, "animations flag round-trips");
         check(loaded.toggle_key == "F7", "key round-trips");
         check(loaded.enemy_color.r == 1 && loaded.enemy_color.g == 2 && loaded.enemy_color.b == 3 &&
                   loaded.enemy_color.a == 200,
@@ -387,6 +613,8 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-config6c.json", cerr), "render_fps above 360 rejected");
         std::ofstream(tmp_dir / "bad-config7.json") << "{\"enabled\": 1}";
         check(!refused.load(tmp_dir / "bad-config7.json", cerr), "integer for bool rejected");
+        std::ofstream(tmp_dir / "bad-config7b.json") << "{\"animations\": \"yes\"}";
+        check(!refused.load(tmp_dir / "bad-config7b.json", cerr), "non-bool animations rejected");
         std::ofstream(tmp_dir / "bad-config8.json") << "{\"max_distance\": 10001}";
         check(!refused.load(tmp_dir / "bad-config8.json", cerr), "max_distance above 10000 rejected");
         {

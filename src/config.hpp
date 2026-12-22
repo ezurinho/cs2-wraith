@@ -34,6 +34,7 @@ struct Config {
     bool bomb = true;
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
+    bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse
 
     float max_distance = 3000.0f;
     int reader_hz = 120;
