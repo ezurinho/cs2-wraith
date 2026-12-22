@@ -284,6 +284,18 @@ int main(int argc, char** argv) {
         check(!c.players[0].firing, "disappearance before render clears latched firing");
         c = cstep({player(7, 1)}, true);             // reappears steady
         check(!c.players[0].firing, "reappearing after disappearance does not fire");
+
+        // Posting does not consume: submits between PostMessage and the
+        // render() snapshot copy must keep the latched transition alive.
+        cstep({player(7, 2)}, true);                 // rendered baseline
+        c = cstep({player(7, 3)}, false);            // rise, posted, not rendered yet
+        check(c.players[0].firing, "rise before render sets firing");
+        c = cstep({player(7, 3)}, false);            // another submit before render
+        check(c.players[0].firing, "latch survives submits between post and render");
+        c = cstep({player(7, 3)}, true);             // render copies and consumes
+        check(c.players[0].firing, "rendered frame still shows latched firing");
+        c = cstep({player(7, 3)}, true);             // next frame after render
+        check(!c.players[0].firing, "firing clears after render consumes the latch");
     }
 
     // ---- world to screen ----

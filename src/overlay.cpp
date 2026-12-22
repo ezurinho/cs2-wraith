@@ -365,7 +365,6 @@ void Overlay::submit(const Snapshot& frame) {
         const auto interval = std::chrono::microseconds(1000000 / fps);
         if (now - last_post_ >= interval) {
             last_post_ = now;
-            firing_.consume();
             post = true;
         }
     }
@@ -467,6 +466,9 @@ void Overlay::render() {
         cfg = cfg_;
         status = status_;
         status_color = status_color_;
+        // The latch clears only now that a frame carrying the flag is drawn;
+        // submits between PostMessage and this copy keep the transition alive.
+        firing_.consume();
     }
 
     const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
