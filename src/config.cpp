@@ -12,6 +12,9 @@ namespace {
 
 using json = nlohmann::json;
 
+// config.json is a few hundred bytes; refuse anything oversized before parse.
+constexpr uintmax_t kMaxConfigBytes = 1u << 20;
+
 struct KeyName {
     const char* name;
     uint32_t vk;
@@ -113,6 +116,17 @@ bool parse_color(std::string_view text, Rgba& out) {
 }
 
 bool Config::load(const std::filesystem::path& file, std::string& err) {
+    std::error_code ec;
+    const uintmax_t size = std::filesystem::file_size(file, ec);
+    if (ec) {
+        err = "cannot open " + file.string();
+        return false;
+    }
+    if (size > kMaxConfigBytes) {
+        err = "config.json: file too large";
+        return false;
+    }
+
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         err = "cannot open " + file.string();
@@ -210,6 +224,9 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
     };
 
     std::error_code ec;
+    if (!file.parent_path().empty()) {
+        std::filesystem::create_directories(file.parent_path(), ec);
+    }
     const auto tmp = file.parent_path() / (file.filename().string() + ".tmp");
     {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);

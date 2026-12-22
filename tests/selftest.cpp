@@ -3,6 +3,8 @@
 #include <fstream>
 #include <string>
 
+#include <nlohmann/json.hpp>
+
 #include "config.hpp"
 #include "math.hpp"
 #include "offsets.hpp"
@@ -52,8 +54,69 @@ int main(int argc, char** argv) {
         const auto bad_json = tmp_dir / "bad-offsets.json";
         std::ofstream(bad_json) << "{ not json";
         check(!bad.load(bad_json, err), "malformed offsets fails");
+        check(bad.load(bad_json, err) == false && err.find("parse error") != std::string::npos,
+              "malformed offsets reports parse error");
         std::ofstream(tmp_dir / "partial-offsets.json") << "{\"client\":{},\"fields\":{},\"relative\":{}}";
         check(!bad.load(tmp_dir / "partial-offsets.json", err), "empty offsets fails");
+        std::ofstream(tmp_dir / "array-offsets.json") << "[]";
+        check(!bad.load(tmp_dir / "array-offsets.json", err), "non-object offsets root fails");
+
+        // Structural mutations of a real dump, each refused with a diagnostic.
+        std::ifstream base_in(offsets_path, std::ios::binary);
+        nlohmann::json base;
+        base_in >> base;
+        auto write_variant = [&](const char* name, const nlohmann::json& doc) {
+            const auto p = tmp_dir / name;
+            std::ofstream(p) << doc.dump();
+            return p;
+        };
+        {
+            nlohmann::json doc = base;
+            doc["client"]["dwEntityList"] = -1;
+            check(!bad.load(write_variant("neg-offsets.json", doc), err), "negative offset rejected");
+        }
+        {
+            nlohmann::json doc = base;
+            doc["client"]["dwEntityList"] = 12.5;
+            check(!bad.load(write_variant("float-offsets.json", doc), err), "fractional offset rejected");
+        }
+        {
+            nlohmann::json doc = base;
+            doc["client"] = nlohmann::json::array();
+            check(!bad.load(write_variant("array-client.json", doc), err), "non-object client section rejected");
+        }
+        {
+            nlohmann::json doc = base;
+            doc["relative"]["entity_chunk_shift"] = 32;
+            check(!bad.load(write_variant("shift-offsets.json", doc), err), "oversized chunk shift rejected");
+        }
+        {
+            nlohmann::json doc = base;
+            doc["relative"]["controller_stride"] = 4;
+            check(!bad.load(write_variant("stride-offsets.json", doc), err), "tiny controller stride rejected");
+        }
+        {
+            // Non-string metadata used to throw out of load(); it must stay diagnostic-only.
+            nlohmann::json doc = base;
+            doc["generated_utc"] = 12345;
+            doc["source"] = nlohmann::json::object();
+            Offsets meta;
+            const bool ok = meta.load(write_variant("meta-offsets.json", doc), err);
+            check(ok, ("non-string metadata still loads: " + err).c_str());
+            check(ok && meta.generatedUtc == "unknown" && meta.source == "unknown",
+                  "non-string metadata replaced with unknown");
+        }
+        {
+            nlohmann::json doc = base;
+            doc["fields"]["C_CSPlayerPawn.m_iHealth"] = 0;
+            check(!bad.load(write_variant("zero-field.json", doc), err), "zero field rejected");
+        }
+        {
+            const auto huge = tmp_dir / "huge-offsets.json";
+            std::ofstream(huge) << std::string((1u << 20) + 16, ' ');
+            check(!bad.load(huge, err) && err.find("too large") != std::string::npos,
+                  "oversized offsets rejected before parse");
+        }
     }
 
     // ---- world to screen ----
@@ -128,12 +191,32 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-config3.json", cerr), "bad color rejected");
         std::ofstream(tmp_dir / "bad-config4.json") << "{\"reader_hz\": \"fast\"}";
         check(!refused.load(tmp_dir / "bad-config4.json", cerr), "non-int hz rejected");
+        std::ofstream(tmp_dir / "bad-config5.json") << "[1, 2, 3]";
+        check(!refused.load(tmp_dir / "bad-config5.json", cerr), "non-object config root rejected");
+        std::ofstream(tmp_dir / "bad-config6.json") << "{\"render_fps\": 29}";
+        check(!refused.load(tmp_dir / "bad-config6.json", cerr), "render_fps below 30 rejected");
+        std::ofstream(tmp_dir / "bad-config7.json") << "{\"enabled\": 1}";
+        check(!refused.load(tmp_dir / "bad-config7.json", cerr), "integer for bool rejected");
+        std::ofstream(tmp_dir / "bad-config8.json") << "{\"max_distance\": 10001}";
+        check(!refused.load(tmp_dir / "bad-config8.json", cerr), "max_distance above 10000 rejected");
+        {
+            const auto huge_cfg = tmp_dir / "huge-config.json";
+            std::ofstream(huge_cfg) << std::string((1u << 20) + 16, ' ');
+            check(!refused.load(huge_cfg, cerr) && cerr.find("too large") != std::string::npos,
+                  "oversized config rejected before parse");
+        }
 
         const auto missing_cfg = tmp_dir / "created-config.json";
         std::filesystem::remove(missing_cfg, ec);
         Config fresh;
         check(fresh.load_or_create(missing_cfg, cerr) && std::filesystem::exists(missing_cfg),
               "missing config gets created with defaults");
+
+        const auto nested_cfg = tmp_dir / "nested" / "dir" / "config.json";
+        std::filesystem::remove_all(tmp_dir / "nested", ec);
+        std::string nerr;
+        check(fresh.save(nested_cfg, nerr) && std::filesystem::exists(nested_cfg),
+              ("save creates missing parent directories: " + nerr).c_str());
     }
 
     std::filesystem::remove_all(tmp_dir, ec);

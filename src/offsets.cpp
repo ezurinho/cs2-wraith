@@ -8,6 +8,20 @@ namespace {
 
 using json = nlohmann::json;
 
+// offsets.json is ~2 KB; anything larger is refused before parsing so a
+// malformed or hostile file cannot turn into an unbounded allocation.
+constexpr uintmax_t kMaxOffsetsBytes = 1u << 20;
+
+// Metadata strings are diagnostic only: a missing or non-string value becomes
+// "unknown" instead of throwing out of load().
+std::string meta_string(const json& doc, const char* key) {
+    const auto it = doc.find(key);
+    if (it == doc.end() || !it->is_string()) return "unknown";
+    std::string value = it->get<std::string>();
+    if (value.size() > 256) value.resize(256);
+    return value;
+}
+
 bool pull(const json& obj, const char* key, uint32_t& out, std::string& err) {
     const auto it = obj.find(key);
     if (it == obj.end() || !it->is_number_unsigned()) {
@@ -46,6 +60,17 @@ bool pullField(const json& fields, const char* name, uint32_t& out, std::string&
 }  // namespace
 
 bool Offsets::load(const std::filesystem::path& file, std::string& err) {
+    std::error_code ec;
+    const uintmax_t size = std::filesystem::file_size(file, ec);
+    if (ec) {
+        err = "cannot open " + file.string();
+        return false;
+    }
+    if (size > kMaxOffsetsBytes) {
+        err = "offsets.json: file too large";
+        return false;
+    }
+
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         err = "cannot open " + file.string();
@@ -59,9 +84,16 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
         err = std::string("offsets.json parse error: ") + e.what();
         return false;
     }
-    if (!doc.is_object() || !doc.contains("client") || !doc.contains("fields") || !doc.contains("relative")) {
-        err = "offsets.json: expected client/fields/relative objects";
+    if (!doc.is_object()) {
+        err = "offsets.json: root must be an object";
         return false;
+    }
+    for (const char* section : {"client", "fields", "relative"}) {
+        const auto it = doc.find(section);
+        if (it == doc.end() || !it->is_object()) {
+            err = std::string("offsets.json: expected ") + section + " object";
+            return false;
+        }
     }
 
     const json& client = doc["client"];
@@ -117,8 +149,21 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
         return false;
     }
 
-    generatedUtc = doc.value("generated_utc", std::string("unknown"));
-    source = doc.value("source", std::string("unknown"));
+    // Handle index is masked to 15 bits before shifting; anything past that
+    // still shifts legally but indexes chunks that can never be addressed.
+    if (entityChunkShift > 15) {
+        err = "offsets.json: entity_chunk_shift out of range (0..15)";
+        return false;
+    }
+    // A chunk entry has to be large enough to hold a pointer; a tiny stride
+    // would make every entity overlap the same slot.
+    if (entityStride < 8 || entityStride > 4096 || entityChunkStride > 4096) {
+        err = "offsets.json: entity stride out of range";
+        return false;
+    }
+
+    generatedUtc = meta_string(doc, "generated_utc");
+    source = meta_string(doc, "source");
     return true;
 }
 
