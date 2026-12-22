@@ -11,6 +11,7 @@
 
 #include "config.hpp"
 #include "entities.hpp"
+#include "firing.hpp"
 
 namespace wraith {
 
@@ -18,7 +19,7 @@ namespace wraith {
 // into a 32-bit premultiplied DIB and UpdateLayeredWindow presents it.
 class Overlay {
 public:
-    Overlay() { last_shots_.fill(-1); }
+    Overlay() = default;
     ~Overlay();
     Overlay(const Overlay&) = delete;
     Overlay& operator=(const Overlay&) = delete;
@@ -59,8 +60,8 @@ private:
 
     mutable std::mutex mu_;
     Snapshot frame_{};
-    // 1.1.0: last shots_fired seen per controller slot (submit compares). -1 = unknown.
-    std::array<int, kMaxPlayers> last_shots_{};
+    // 1.1.0: shots_fired delta + latched firing transitions (consumed on render).
+    FiringTracker firing_;
     // render_fps throttle: earliest next PostMessage(kMsgFrame) is last_post_ + interval.
     std::chrono::steady_clock::time_point last_post_{};
     std::wstring status_;

@@ -195,9 +195,6 @@ int main(int argc, char** argv) {
 
     // ---- firing state (1.1.0) ----
     {
-        std::array<int, kMaxPlayers> last{};
-        last.fill(-1);
-
         auto make_snap = [](std::initializer_list<PlayerEsp> players) {
             Snapshot s;
             for (const auto& p : players) s.players[s.player_count++] = p;
@@ -210,61 +207,83 @@ int main(int argc, char** argv) {
             return p;
         };
 
+        FiringTracker tracker;
+        auto step = [&](std::initializer_list<PlayerEsp> players, bool rendered) {
+            Snapshot s = make_snap(players);
+            tracker.update(s);
+            if (rendered) tracker.consume();
+            return s;
+        };
+
         // First sight with a non-zero counter must not light the dot.
-        Snapshot s = make_snap({player(5, 3)});
-        update_firing_state(s, last);
+        Snapshot s = step({player(5, 3)}, true);
         check(!s.players[0].firing, "first sight with shots > 0 does not fire");
 
         // Rising count lights the dot; equal count clears it.
-        s = make_snap({player(5, 4)});
-        update_firing_state(s, last);
+        s = step({player(5, 4)}, true);
         check(s.players[0].firing, "rising shots_fired lights firing dot");
-        s = make_snap({player(5, 4)});
-        update_firing_state(s, last);
+        s = step({player(5, 4)}, true);
         check(!s.players[0].firing, "steady shots_fired clears firing dot");
 
         // A falling count (new round / respawn) clears it and re-baselines.
-        s = make_snap({player(5, 6)});
-        update_firing_state(s, last);
+        s = step({player(5, 6)}, true);
         check(s.players[0].firing, "second rise fires again");
-        s = make_snap({player(5, 0)});
-        update_firing_state(s, last);
+        s = step({player(5, 0)}, true);
         check(!s.players[0].firing, "falling shots_fired clears firing dot");
-        s = make_snap({player(5, 1)});
-        update_firing_state(s, last);
+        s = step({player(5, 1)}, true);
         check(s.players[0].firing, "rise after reset fires");
 
         // Keyed by PlayerEsp::index, not array position: a different player
         // at slot 0 must not inherit index 5's counter.
-        s = make_snap({player(3, 0), player(5, 1)});
-        update_firing_state(s, last);
+        s = step({player(3, 0), player(5, 1)}, true);
         check(!s.players[0].firing && !s.players[1].firing,
               "array reorder does not inherit another player's counter");
-        s = make_snap({player(3, 1), player(5, 2)});
-        update_firing_state(s, last);
+        s = step({player(3, 1), player(5, 2)}, true);
         check(s.players[0].firing && s.players[1].firing,
               "both players fire when their own counters rise");
 
         // Disappearing resets the baseline: reappearing mid-round with a
         // higher counter must not light a stale dot.
-        s = make_snap({player(3, 1)});
-        update_firing_state(s, last);
-        s = make_snap({player(3, 1), player(5, 9)});
-        update_firing_state(s, last);
+        s = step({player(3, 1)}, true);
+        s = step({player(3, 1), player(5, 9)}, true);
         check(!s.players[1].firing, "reappearing player does not inherit stale counter");
 
         // Unknown shots_fired (-1) never fires and resets the baseline.
-        s = make_snap({player(3, -1)});
-        update_firing_state(s, last);
+        s = step({player(3, -1)}, true);
         check(!s.players[0].firing, "unknown shots_fired never fires");
-        s = make_snap({player(3, 5)});
-        update_firing_state(s, last);
+        s = step({player(3, 5)}, true);
         check(!s.players[0].firing, "counter after unknown is a fresh baseline");
 
         // Out-of-range index is ignored safely.
-        s = make_snap({player(999, 5)});
-        update_firing_state(s, last);
+        s = step({player(999, 5)}, true);
         check(!s.players[0].firing, "out-of-range player index does not fire");
+
+        // Coalescing: a rising sample that is throttled (not rendered) must
+        // stay latched until the next rendered frame consumes it.
+        FiringTracker coalesced;
+        auto cstep = [&](std::initializer_list<PlayerEsp> players, bool rendered) {
+            Snapshot cs = make_snap(players);
+            coalesced.update(cs);
+            if (rendered) coalesced.consume();
+            return cs;
+        };
+        cstep({player(7, 2)}, true);                 // rendered baseline
+        Snapshot c = cstep({player(7, 3)}, false);   // throttled rise
+        check(c.players[0].firing, "throttled rising sample sets firing");
+        c = cstep({player(7, 3)}, true);             // steady sample rendered
+        check(c.players[0].firing, "coalesced firing survives until rendered frame");
+        c = cstep({player(7, 3)}, true);             // next steady frame after render
+        check(!c.players[0].firing, "firing clears after rendered frame consumes it");
+
+        // A falling count or disappearance before render clears the latch.
+        cstep({player(7, 4)}, false);                // throttled rise
+        c = cstep({player(7, 0)}, true);             // reset before render
+        check(!c.players[0].firing, "falling count before render clears latched firing");
+        cstep({player(7, 1)}, false);                // throttled rise
+        c = cstep({player(8, 0)}, true);             // player 7 disappeared before render
+        check(!c.players[0].firing, "disappearance before render clears latched firing");
+        c = cstep({player(7, 1)}, true);             // reappears steady
+        check(!c.players[0].firing, "reappearing after disappearance does not fire");
     }
 
     // ---- world to screen ----

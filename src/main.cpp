@@ -65,7 +65,8 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
     }
 
     const int hz = std::clamp(reader_hz, 1, 1000);
-    const auto period = std::chrono::milliseconds(std::max(1, 1000 / hz));
+    const auto period = std::chrono::microseconds(1000000 / hz);
+    auto next_tick = std::chrono::steady_clock::now();
 
     Process proc;
     bool process_ok = false;
@@ -120,7 +121,15 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
             overlay->set_status(L"not in match", Rgba{255, 205, 74, 220});
         }
         overlay->submit(snap);
-        std::this_thread::sleep_for(period);
+        // Deadline-based cadence: read+submit time counts toward the period,
+        // and a slow iteration resyncs instead of bursting to catch up.
+        next_tick += period;
+        const auto now = std::chrono::steady_clock::now();
+        if (next_tick > now) {
+            std::this_thread::sleep_for(next_tick - now);
+        } else {
+            next_tick = now;
+        }
     }
     proc.close();
 }

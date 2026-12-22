@@ -355,15 +355,17 @@ void Overlay::submit(const Snapshot& frame) {
         std::lock_guard<std::mutex> lock(mu_);
         // 1.1.0: a rising shots_fired marks the player as firing this frame;
         // the dot drops when the count stops moving or resets. The flag rides
-        // the snapshot copy so render() never touches the tracking state.
+        // the snapshot copy so render() never touches the tracking state, and
+        // a rising transition stays latched until a rendered frame consumes it.
         frame_ = frame;
-        update_firing_state(frame_, last_shots_);
+        firing_.update(frame_);
         // render_fps: coalesce frames instead of posting one message per read.
         const auto now = std::chrono::steady_clock::now();
         const int fps = std::clamp(cfg_.render_fps, 1, 1000);
         const auto interval = std::chrono::microseconds(1000000 / fps);
         if (now - last_post_ >= interval) {
             last_post_ = now;
+            firing_.consume();
             post = true;
         }
     }
