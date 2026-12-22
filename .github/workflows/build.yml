@@ -28,4 +28,4 @@ jobs:
           .\build\Release\cs2-wraith-preview.exe preview.png
           .\build\Release\cs2-wraith-preview.exe preview-alt.png --alt
           .\build\Release\cs2-wraith-preview.exe preview-idle.png --idle
-          .uild\Release\cs2-wraith-preview.exe preview-update.png --idle --update
+          .\build\Release\cs2-wraith-preview.exe preview-update.png --idle --update
