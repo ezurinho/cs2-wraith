@@ -165,11 +165,13 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
+        read_bool(j, "auto_update", next.auto_update) &&    // 1.3.0
         read_int(j, "reader_hz", 30, 1000, next.reader_hz) &&
         read_int(j, "render_fps", 30, 360, next.render_fps) &&
         read_key(j, "toggle_key", next.toggle_key) &&
         read_key(j, "reload_key", next.reload_key) &&
         read_key(j, "exit_key", next.exit_key) &&
+        read_key(j, "update_key", next.update_key) &&
         read_color(j, "enemy_color", next.enemy_color) &&
         read_color(j, "team_color", next.team_color) &&
         read_color(j, "visible_color", next.visible_color) &&
@@ -217,12 +219,14 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0
         {"animations", animations},      // 1.2.0
+        {"auto_update", auto_update},    // 1.3.0
         {"max_distance", max_distance},
         {"reader_hz", reader_hz},
         {"render_fps", render_fps},
         {"toggle_key", toggle_key},
         {"reload_key", reload_key},
         {"exit_key", exit_key},
+        {"update_key", update_key},
         {"enemy_color", color_to_hex(enemy_color)},
         {"team_color", color_to_hex(team_color)},
         {"visible_color", color_to_hex(visible_color)},

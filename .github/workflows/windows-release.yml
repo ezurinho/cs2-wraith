@@ -1,0 +1,83 @@
+name: windows-release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: cmake -S . -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release --parallel
+      - name: Selftest (offsets + config + ESP style + auto-update)
+        run: .\build\Release\cs2-wraith-tests.exe offsets.json
+      - name: Check the version and tag
+        shell: pwsh
+        run: |
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -notmatch 'VERSION\s+(\d+\.\d+\.\d+)') { throw "No version in CMakeLists.txt" }
+          $version = $Matches[1]
+          $reported = (& .\build\Release\cs2-wraith.exe --version | Out-String).Trim()
+          if ($reported -ne "cs2-wraith $version") { throw "cs2-wraith --version printed '$reported', expected 'cs2-wraith $version'" }
+          if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref_name }}" -ne "v$version") {
+            throw "Tag ${{ github.ref_name }} does not match version $version"
+          }
+          Write-Host "Version $version matches."
+      - name: Preview render (offscreen)
+        run: |
+          .\build\Release\cs2-wraith-preview.exe preview.png
+          .\build\Release\cs2-wraith-preview.exe preview-alt.png --alt
+          .\build\Release\cs2-wraith-preview.exe preview-idle.png --idle
+          .uild\Release\cs2-wraith-preview.exe preview-update.png --idle --update
+      - name: Collect release files and checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $files = @(
+            "build/Release/cs2-wraith.exe",
+            "build/Release/cs2-wraith-tests.exe",
+            "offsets.json",
+            "README.md",
+            "LICENSE",
+            "SECURITY.md"
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path $file)) { throw "Missing expected file: $file" }
+            Copy-Item $file dist
+          }
+          if ((Get-Item dist/cs2-wraith.exe).Length -lt 64KB) { throw "cs2-wraith.exe looks too small" }
+          $hashes = foreach ($file in $files) {
+            $hash = (Get-FileHash "dist/$(Split-Path $file -Leaf)" -Algorithm SHA256).Hash.ToLower()
+            "$hash  $(Split-Path $file -Leaf)"
+          }
+          [System.IO.File]::WriteAllText((Join-Path $PWD "dist/SHA256SUMS.txt"), (($hashes -join "`n") + "`n"), [System.Text.Encoding]::ASCII)
+          Get-Content dist/SHA256SUMS.txt
+      - name: Upload the release files
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cs2-wraith-release-${{ github.ref_name }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist/cs2-wraith.exe
+            dist/cs2-wraith-tests.exe
+            dist/offsets.json
+            dist/README.md
+            dist/LICENSE
+            dist/SECURITY.md
+            dist/SHA256SUMS.txt

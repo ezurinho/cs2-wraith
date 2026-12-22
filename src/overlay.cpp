@@ -165,6 +165,15 @@ void Overlay::set_status(const std::wstring& text, Rgba color) {
     status_color_ = color;
 }
 
+void Overlay::set_update_note(const std::wstring& text, bool ready) {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        update_note_ = text;
+        update_ready_.store(ready);
+    }
+    if (hwnd_) PostMessageW(hwnd_, kMsgFrame, 0, 0);
+}
+
 bool Overlay::pump() {
     MSG msg{};
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -250,12 +259,16 @@ void Overlay::render() {
     Config cfg;
     std::wstring status;
     Rgba status_color;
+    std::wstring update_note;
+    bool update_ready = false;
     {
         std::lock_guard<std::mutex> lock(mu_);
         snap = frame_;
         cfg = cfg_;
         status = status_;
         status_color = status_color_;
+        update_note = update_note_;
+        update_ready = update_ready_.load();
         // The latch clears only now that a frame carrying the flag is drawn;
         // submits between PostMessage and this copy keep the transition alive.
         firing_.consume();
@@ -301,6 +314,8 @@ void Overlay::render() {
         opt.draw_header = true;
         opt.status = status;
         opt.status_color = status_color;
+        opt.update_note = update_note;
+        opt.update_ready = update_ready;
         render_scene(g, snap, cfg, anim_, opt);
     }
 

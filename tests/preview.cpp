@@ -161,11 +161,13 @@ int main(int argc, char** argv) {
     bool alt = false;
     bool no_bg = false;
     bool idle = false;
+    bool update = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
         else if (a == "--no-bg") no_bg = true;
         else if (a == "--idle") idle = true;
+        else if (a == "--update") update = true;
         else out_path = a;
     }
 
@@ -213,6 +215,10 @@ int main(int argc, char** argv) {
         opt.draw_header = true;
         opt.status = idle ? L"waiting for cs2.exe" : L"";
         opt.status_color = Rgba{255, 205, 74, 220};
+        if (update) {
+            opt.update_note = L"update 1.3.0 ready";
+            opt.update_ready = true;
+        }
         render_scene(g, snap, cfg, anim, opt);
 
         CLSID png{};

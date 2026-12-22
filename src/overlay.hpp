@@ -31,6 +31,9 @@ public:
     // Thread-safe: called by the reader thread for each captured frame.
     void submit(const Snapshot& frame);
     void set_status(const std::wstring& text, Rgba color);
+    // 1.3.0: auto-update note for the header; ready adds the update hotkey.
+    void set_update_note(const std::wstring& text, bool ready);
+    bool update_ready() const { return update_ready_.load(); }
 
     // For the UI thread: processes pending messages; false means WM_QUIT.
     bool pump();
@@ -70,6 +73,8 @@ private:
     std::chrono::steady_clock::time_point last_render_{};
     std::wstring status_;
     Rgba status_color_{255, 255, 255, 200};
+    std::wstring update_note_;
+    std::atomic<bool> update_ready_{false};
     Config cfg_{};
 };
 
