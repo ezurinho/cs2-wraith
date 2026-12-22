@@ -48,6 +48,8 @@ inline Config effective_config(const Config& cfg) {
     out.firing_dot = false;
     out.offscreen_arrows = false;
     out.grenades = false;
+    out.radar = false;
+    out.kits = false;
     return out;
 }
 
@@ -357,6 +359,7 @@ inline const wchar_t* world_label(WorldKind kind) {
         case WorldKind::Decoy: return L"DECOY";
         case WorldKind::Fire: return L"FIRE";
         case WorldKind::DroppedC4: return L"C4";
+        case WorldKind::DefuseKit: return L"KIT";
     }
     return L"";
 }
@@ -370,6 +373,7 @@ inline Rgba world_color(WorldKind kind) {
         case WorldKind::Decoy: return Rgba{186, 170, 255, 255};
         case WorldKind::Fire: return Rgba{255, 110, 60, 255};
         case WorldKind::DroppedC4: return Rgba{255, 150, 70, 255};
+        case WorldKind::DefuseKit: return Rgba{86, 224, 200, 255};
     }
     return Rgba{255, 255, 255, 255};
 }
@@ -380,7 +384,7 @@ inline constexpr float kGameTickRate = 64.0f;
 // Seconds left for a world entity. Smoke and fire use the tick the effect
 // started; projectiles use the detonate time.
 inline float world_time_left(const WorldEsp& w, float curtime) {
-    if (w.kind == WorldKind::DroppedC4) return 0.0f;
+    if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit) return 0.0f;
     if (w.kind == WorldKind::Smoke && w.active_effect && w.effect_tick > 0) {
         const float start = static_cast<float>(w.effect_tick) / kGameTickRate;
         return std::max(0.0f, kSmokeLifetime - (curtime - start));
@@ -394,10 +398,54 @@ inline float world_time_left(const WorldEsp& w, float curtime) {
 }
 
 inline std::wstring world_time_text(const WorldEsp& w, float curtime) {
-    if (w.kind == WorldKind::DroppedC4) return L"";
+    if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit) return L"";
     wchar_t buf[32]{};
     std::swprintf(buf, 32, L"%.1fs", world_time_left(w, curtime));
     return buf;
+}
+
+// 1.9.0: radar layout and world -> radar mapping. The radar turns with the
+// local player: the player faces up and north (+Y) is marked on the rim.
+inline constexpr float kRadarSize = 184.0f;
+inline constexpr float kRadarRange = 1800.0f;
+
+inline EspRect radar_rect(float W) {
+    const float x = std::max(14.0f, W - 14.0f - kRadarSize);
+    return EspRect{x, 12.0f, kRadarSize, kRadarSize};
+}
+
+struct RadarPoint {
+    bool show = false;
+    bool clamped = false;
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+inline RadarPoint radar_point(const EspRect& r, const Vec3& local, float yaw_deg, const Vec3& pos,
+                              float range) {
+    RadarPoint out{};
+    if (!(r.w > 0.0f) || !(r.h > 0.0f) || !(range > 0.0f)) return out;
+    const float dx = pos.x - local.x;
+    const float dy = pos.y - local.y;
+    if (!std::isfinite(dx) || !std::isfinite(dy)) return out;
+    const float dist = std::sqrt(dx * dx + dy * dy);
+    const float radius = r.w * 0.5f - 6.0f;
+    const float scale = radius / range;
+    const float world_angle = std::atan2(dy, dx);
+    const float yaw = yaw_deg * 3.14159265f / 180.0f;
+    const float rel = yaw - world_angle;
+    float px = std::sin(rel) * dist * scale;
+    float py = -std::cos(rel) * dist * scale;
+    const float len = std::sqrt(px * px + py * py);
+    if (len > radius) {
+        px = px / len * radius;
+        py = py / len * radius;
+        out.clamped = true;
+    }
+    out.show = true;
+    out.x = r.x + r.w * 0.5f + px;
+    out.y = r.y + r.h * 0.5f + py;
+    return out;
 }
 
 struct PlayerAnim {
@@ -428,6 +476,7 @@ struct EspAnimator {
     float defused_hold = 0.0f;
     float paused_alpha = 0.0f;  // 1.7.0: centered "paused" pill when F8 turns it off
     float arrow_alpha[kMaxPlayers]{};  // 1.8.0: edge arrow fade for off-screen enemies
+    float radar_alpha = 0.0f;  // 1.9.0: radar fade in and out
     float time = 0.0f;
 
     void reset() { *this = EspAnimator{}; }
@@ -441,6 +490,9 @@ struct EspAnimator {
         const bool paused = snap.in_game && !cfg.enabled;
         paused_alpha = animate ? exp_approach(paused_alpha, paused ? 1.0f : 0.0f, dt, 0.08f)
                                : (paused ? 1.0f : 0.0f);
+        const bool radar_on = draw_enabled && cfg.radar;
+        radar_alpha = animate ? exp_approach(radar_alpha, radar_on ? 1.0f : 0.0f, dt, 0.10f)
+                              : (radar_on ? 1.0f : 0.0f);
 
         std::array<bool, kMaxPlayers> arrow_seen{};
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {

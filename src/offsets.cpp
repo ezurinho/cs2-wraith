@@ -187,6 +187,10 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
         pullFieldOptional(fields, "C_Inferno.m_nFireEffectTickBegin", infernoFireTickBegin);
     haveInfernoFireBurning =
         pullFieldOptional(fields, "C_Inferno.m_bFireIsBurning", infernoFireIsBurning);
+    // 1.9.0: optional fields for the radar yaw and the helmet icon.
+    havePawnEyeAngles = pullFieldOptional(fields, "C_CSPlayerPawn.m_angEyeAngles", pawnEyeAngles);
+    haveControllerHelmet =
+        pullFieldOptional(fields, "CCSPlayerController.m_bPawnHasHelmet", controllerHelmet);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

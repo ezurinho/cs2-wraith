@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 
 #include "math.hpp"
 #include "offsets.hpp"
@@ -26,6 +27,7 @@ struct PlayerEsp {
     bool firing = false;    // 1.1.0: set by update_firing_state from the shots delta
     bool reloading = false; // 1.4.0: active weapon m_bInReload
     bool has_kit = false;   // 1.6.0: controller m_bPawnHasDefuser
+    bool has_helmet = false;  // 1.9.0: controller m_bPawnHasHelmet
     bool has_c4 = false;    // 1.6.0: active weapon is the C4
     bool planting = false;  // 1.6.0: C4 m_bStartedArming
 
@@ -59,8 +61,8 @@ struct BombEsp {
 };
 
 // 1.8.0: world entities drawn on the map: grenades in the air, smoke, fire
-// and the dropped C4.
-enum class WorldKind : uint8_t { Smoke, Flash, HE, Molotov, Decoy, Fire, DroppedC4 };
+// and the dropped C4. 1.9.0 adds the dropped defuse kit.
+enum class WorldKind : uint8_t { Smoke, Flash, HE, Molotov, Decoy, Fire, DroppedC4, DefuseKit };
 
 struct WorldEsp {
     WorldKind kind = WorldKind::Smoke;
@@ -77,6 +79,7 @@ struct Snapshot {
     ViewMatrix view{};
     float curtime = 0.0f;
     Vec3 local_origin{};
+    float local_yaw = 0.0f;  // 1.9.0: local pawn m_angEyeAngles.y for the radar
     bool has_local = false;
     bool local_defusing = false;  // 1.6.0: local pawn m_bIsDefusing
     int local_team = 0;
@@ -112,6 +115,30 @@ struct WorldCache {
     int count = 0;
     std::chrono::steady_clock::time_point next_scan{};
 };
+
+// 1.8.0: designer name -> world entity kind. 1.9.0 adds item_defuser.
+inline bool classify_world(const char* name, WorldKind& kind) {
+    if (std::strcmp(name, "smokegrenade_projectile") == 0) {
+        kind = WorldKind::Smoke;
+    } else if (std::strcmp(name, "flashbang_projectile") == 0) {
+        kind = WorldKind::Flash;
+    } else if (std::strcmp(name, "hegrenade_projectile") == 0) {
+        kind = WorldKind::HE;
+    } else if (std::strcmp(name, "molotov_projectile") == 0) {
+        kind = WorldKind::Molotov;
+    } else if (std::strcmp(name, "decoy_projectile") == 0) {
+        kind = WorldKind::Decoy;
+    } else if (std::strcmp(name, "inferno") == 0) {
+        kind = WorldKind::Fire;
+    } else if (std::strcmp(name, "weapon_c4") == 0) {
+        kind = WorldKind::DroppedC4;
+    } else if (std::strcmp(name, "item_defuser") == 0) {
+        kind = WorldKind::DefuseKit;
+    } else {
+        return false;
+    }
+    return true;
+}
 
 // One pass over the entity list. Returns false when the player is not in a
 // match yet; `out` is cleared in that case so nothing stale is drawn.

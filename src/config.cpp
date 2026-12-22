@@ -223,6 +223,8 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "bomb_marker", next.bomb_marker) &&          // 1.8.0
         read_bool(j, "grenades", next.grenades) &&                // 1.8.0
         read_bool(j, "offscreen_arrows", next.offscreen_arrows) &&  // 1.8.0
+        read_bool(j, "radar", next.radar) &&                        // 1.9.0
+        read_bool(j, "kits", next.kits) &&                          // 1.9.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -282,6 +284,8 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"bomb_marker", bomb_marker},          // 1.8.0
         {"grenades", grenades},                // 1.8.0
         {"offscreen_arrows", offscreen_arrows},  // 1.8.0
+        {"radar", radar},                        // 1.9.0
+        {"kits", kits},                          // 1.9.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0
         {"animations", animations},      // 1.2.0

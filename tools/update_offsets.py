@@ -73,10 +73,10 @@ REQUIRED_FIELDS = {
 # Fields the app treats as optional: a dump without them turns the feature
 # off instead of refusing to start (see src/offsets.cpp).
 OPTIONAL_FIELDS = {
-    "C_CSPlayerPawn": ("m_flFlashDuration", "m_bIsScoped", "m_iShotsFired"),
+    "C_CSPlayerPawn": ("m_flFlashDuration", "m_bIsScoped", "m_iShotsFired", "m_angEyeAngles"),
     "C_CSWeaponBase": ("m_bInReload",),
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
-    "CCSPlayerController": ("m_bPawnHasDefuser",),
+    "CCSPlayerController": ("m_bPawnHasDefuser", "m_bPawnHasHelmet"),
     "C_C4": ("m_bStartedArming",),
     # 1.8.0: world entities (grenades, fire, dropped C4) and the entity name.
     "CEntityInstance": ("m_pEntity",),

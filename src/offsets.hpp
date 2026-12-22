@@ -72,6 +72,11 @@ struct Offsets {
     uint32_t infernoFireTickBegin = 0;
     bool haveInfernoFireBurning = false;
     uint32_t infernoFireIsBurning = 0;
+    // 1.9.0: optional fields — radar yaw and helmet icon.
+    bool havePawnEyeAngles = false;
+    uint32_t pawnEyeAngles = 0;
+    bool haveControllerHelmet = false;
+    uint32_t controllerHelmet = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

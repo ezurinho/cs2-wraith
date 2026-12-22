@@ -377,6 +377,96 @@ __declspec(noinline) void test_world_round() {
           "advanced mode shows everything");
 }
 
+// 1.9.0: radar math, radar fade, helmet flag, dropped defuse kit and the new
+// config flags.
+__declspec(noinline) void test_radar_round() {
+    using namespace wraith;
+    const EspRect r = radar_rect(1920.0f);
+    check(std::fabs(r.x - 1722.0f) < 0.01f && std::fabs(r.y - 12.0f) < 0.01f &&
+              std::fabs(r.w - 184.0f) < 0.01f && std::fabs(r.h - 184.0f) < 0.01f,
+          "radar sits at the top right");
+    check(std::fabs(radar_rect(200.0f).x - 14.0f) < 0.01f, "radar stays on screen when narrow");
+    const float cx = r.x + r.w * 0.5f;
+    const float cy = r.y + r.h * 0.5f;
+    const float radius = r.w * 0.5f - 6.0f;
+    const Vec3 local{0.0f, 0.0f, 0.0f};
+
+    const RadarPoint front = radar_point(r, local, 0.0f, Vec3{900.0f, 0.0f, 0.0f}, kRadarRange);
+    check(front.show && !front.clamped && std::fabs(front.x - cx) < 0.01f &&
+              std::fabs(front.y - (cy - 43.0f)) < 0.01f,
+          "point in front of the player is up on the radar");
+    const RadarPoint north = radar_point(r, local, 90.0f, Vec3{0.0f, 900.0f, 0.0f}, kRadarRange);
+    check(north.show && std::fabs(north.x - cx) < 0.01f && std::fabs(north.y - (cy - 43.0f)) < 0.01f,
+          "facing north puts north up");
+    const RadarPoint left = radar_point(r, local, 0.0f, Vec3{0.0f, 900.0f, 0.0f}, kRadarRange);
+    check(left.show && std::fabs(left.x - (cx - 43.0f)) < 0.01f && std::fabs(left.y - cy) < 0.01f,
+          "facing east puts north on the left");
+    const RadarPoint behind = radar_point(r, local, 180.0f, Vec3{900.0f, 0.0f, 0.0f}, kRadarRange);
+    check(behind.show && std::fabs(behind.x - cx) < 0.01f && std::fabs(behind.y - (cy + 43.0f)) < 0.01f,
+          "point behind the player is down on the radar");
+    const RadarPoint far_pt = radar_point(r, local, 0.0f, Vec3{5000.0f, 0.0f, 0.0f}, kRadarRange);
+    check(far_pt.show && far_pt.clamped && std::fabs(far_pt.x - cx) < 0.01f &&
+              std::fabs(far_pt.y - (cy - radius)) < 0.01f,
+          "far point clamps to the radar rim");
+    const RadarPoint moved = radar_point(r, Vec3{100.0f, 100.0f, 0.0f}, 0.0f,
+                                         Vec3{1000.0f, 100.0f, 0.0f}, kRadarRange);
+    check(moved.show && std::fabs(moved.y - (cy - 43.0f)) < 0.01f, "radar is relative to the local player");
+    check(!radar_point(r, local, 0.0f, Vec3{100.0f, 0.0f, 0.0f}, 0.0f).show, "zero range hides the point");
+    check(!radar_point(EspRect{}, local, 0.0f, Vec3{100.0f, 0.0f, 0.0f}, kRadarRange).show,
+          "empty radar rect hides the point");
+    check(!radar_point(r, local, 0.0f, Vec3{std::nanf(""), 0.0f, 0.0f}, kRadarRange).show,
+          "bad position hides the point");
+
+    Config cfg;
+    cfg.advanced_ui = true;
+    Snapshot snap;
+    snap.in_game = true;
+    EspAnimator anim;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.radar_alpha > 0.95f, "radar fades in");
+    cfg.radar = false;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.radar_alpha < 0.05f, "radar fades out when off");
+    cfg.radar = true;
+    cfg.animations = false;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.radar_alpha == 1.0f, "radar jumps in with animations off");
+    cfg.animations = true;
+    cfg.enabled = false;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.radar_alpha < 0.05f, "paused overlay hides the radar");
+    cfg.enabled = true;
+    snap.in_game = false;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.radar_alpha < 0.05f, "radar hides outside a match");
+
+    Config simple;
+    simple.radar = true;
+    simple.kits = true;
+    const Config eff_simple = effective_config(simple);
+    check(!eff_simple.radar && !eff_simple.kits, "simple mode hides radar and kit markers");
+    simple.advanced_ui = true;
+    const Config eff_adv = effective_config(simple);
+    check(eff_adv.radar && eff_adv.kits, "advanced mode keeps radar and kit markers");
+
+    WorldKind kind = WorldKind::Smoke;
+    check(classify_world("item_defuser", kind) && kind == WorldKind::DefuseKit,
+          "item_defuser is a defuse kit");
+    check(classify_world("weapon_c4", kind) && kind == WorldKind::DroppedC4, "weapon_c4 is the dropped C4");
+    check(!classify_world("func_door", kind), "other entities are ignored");
+    WorldEsp kit{};
+    kit.kind = WorldKind::DefuseKit;
+    check(std::wstring(world_label(WorldKind::DefuseKit)) == L"KIT", "kit label");
+    check(world_color(WorldKind::DefuseKit).a == 255, "kit color is opaque");
+    check(world_time_left(kit, 100.0f) == 0.0f && world_time_text(kit, 100.0f).empty(),
+          "dropped kit has no timer");
+
+    PlayerEsp p{};
+    check(!p.has_helmet, "helmet is off by default");
+    p.has_helmet = true;
+    check(p.has_helmet, "helmet flag sticks");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -434,6 +524,9 @@ int main(int argc, char** argv) {
     check(off.haveInfernoFireTick && off.infernoFireTickBegin > 0, "inferno fire tick offset present");
     check(off.haveInfernoFireBurning && off.infernoFireIsBurning > 0, "inferno fire burning offset present");
     check(off.world_scan_ready(), "world scan is ready with the full dump");
+    // 1.9.0: radar yaw and helmet icon fields ride offsets.json too.
+    check(off.havePawnEyeAngles && off.pawnEyeAngles > 0, "pawn eye angles offset present");
+    check(off.haveControllerHelmet && off.controllerHelmet > 0, "controller helmet offset present");
     // An offsets file without the optional fields still loads, features off.
     {
         std::ifstream src(offsets_path);
@@ -464,7 +557,8 @@ int main(int argc, char** argv) {
                                 "C_CSPlayerPawn.m_iShotsFired", "C_CSWeaponBase.m_bInReload",
                                 "C_PlantedC4.m_flDefuseLength", "C_PlantedC4.m_flTimerLength",
                                 "C_PlantedC4.m_bBombDefused", "C_PlantedC4.m_bCannotBeDefused",
-                                "CCSPlayerController.m_bPawnHasDefuser", "C_C4.m_bStartedArming"}) {
+                                "CCSPlayerController.m_bPawnHasDefuser", "C_C4.m_bStartedArming",
+                                "C_CSPlayerPawn.m_angEyeAngles", "CCSPlayerController.m_bPawnHasHelmet"}) {
             none_text = strip_field(none_text, key);
         }
         const auto none_path = tmp_dir / "no-optional-offsets.json";
@@ -473,7 +567,8 @@ int main(int argc, char** argv) {
         check(none.load(none_path, soft_err) && !none.havePawnFlash && !none.havePawnScoped &&
                   !none.havePawnShots && !none.haveWeaponReload && !none.haveC4DefuseLength &&
                   !none.haveC4TimerLength && !none.haveC4Defused && !none.haveControllerDefuser &&
-                  !none.haveC4Arming && !none.haveC4CannotBeDefused,
+                  !none.haveC4Arming && !none.haveC4CannotBeDefused && !none.havePawnEyeAngles &&
+                  !none.haveControllerHelmet,
               "all optional fields absent loads with features off");
         check(none.pawnHealth == off.pawnHealth && none.entityStride == off.entityStride,
               "core fields still load without optional fields");
@@ -1137,6 +1232,7 @@ int main(int argc, char** argv) {
     test_bomb_extras();
     test_ui_round();
     test_world_round();
+    test_radar_round();
 
     // ---- world to screen ----
     {
@@ -1189,6 +1285,8 @@ int main(int argc, char** argv) {
         cfg.bomb_marker = false;
         cfg.grenades = false;
         cfg.offscreen_arrows = false;
+        cfg.radar = false;
+        cfg.kits = false;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -1213,9 +1311,11 @@ int main(int argc, char** argv) {
         check(!loaded.auto_update, "auto_update flag round-trips");
         check(!loaded.bomb_marker && !loaded.grenades && !loaded.offscreen_arrows,
               "1.8.0 flags round-trip");
+        check(!loaded.radar && !loaded.kits, "1.9.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
+        check(defaults2.radar && defaults2.kits, "1.9.0 flags default on");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -1399,7 +1499,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.8.0"},
+            {"tag_name", "v1.9.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -1411,7 +1511,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.8.0" && info.tag == "v1.8.0", "release version from tag");
+        check(info.version == "1.9.0" && info.tag == "v1.9.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -1489,16 +1589,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.9.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.8.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.9.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.8.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.9.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -1531,13 +1631,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.8.0",
-                  ("check_and_stage stages 1.7.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.9.0",
+                  ("check_and_stage stages 1.9.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.8.0", "staged_update_version reads 1.8.0");
+            check(staged_update_version(stage_dir) == "1.9.0", "staged_update_version reads 1.9.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.8.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.9.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -1691,7 +1791,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.8.0";
+            uopt.current_version = "1.9.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1703,7 +1803,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.9.0";
+            uopt.current_version = "1.10.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1720,13 +1820,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.8.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.9.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.9.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -1735,39 +1835,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.9.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.9.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.9.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.9.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.10.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.9.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.9.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.9.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

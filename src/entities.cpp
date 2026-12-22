@@ -52,27 +52,6 @@ bool read_designer_name(const Process& proc, uintptr_t entity, const Offsets& of
     return out[0] != '\0';
 }
 
-bool classify_world(const char* name, WorldKind& kind) {
-    if (std::strcmp(name, "smokegrenade_projectile") == 0) {
-        kind = WorldKind::Smoke;
-    } else if (std::strcmp(name, "flashbang_projectile") == 0) {
-        kind = WorldKind::Flash;
-    } else if (std::strcmp(name, "hegrenade_projectile") == 0) {
-        kind = WorldKind::HE;
-    } else if (std::strcmp(name, "molotov_projectile") == 0) {
-        kind = WorldKind::Molotov;
-    } else if (std::strcmp(name, "decoy_projectile") == 0) {
-        kind = WorldKind::Decoy;
-    } else if (std::strcmp(name, "inferno") == 0) {
-        kind = WorldKind::Fire;
-    } else if (std::strcmp(name, "weapon_c4") == 0) {
-        kind = WorldKind::DroppedC4;
-    } else {
-        return false;
-    }
-    return true;
-}
-
 constexpr uint32_t kWorldScanChunks = 16;  // 16 * 512 = 8192 slots
 
 void scan_world_entities(const Process& proc, uintptr_t entity_list, const Offsets& off,
@@ -160,6 +139,7 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
                 break;
             }
             case WorldKind::DroppedC4:
+            case WorldKind::DefuseKit:
                 break;
         }
         out.world[out.world_count++] = w;
@@ -213,6 +193,13 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
     uintptr_t local_scene = 0;
     if (proc.read(local_pawn + off.pawnSceneNode, local_scene) && local_scene != 0) {
         proc.read(local_scene + off.sceneOrigin, out.local_origin);
+    }
+    if (off.havePawnEyeAngles) {
+        float angles[3]{};
+        if (proc.read_raw(local_pawn + off.pawnEyeAngles, angles, sizeof(angles)) &&
+            std::isfinite(angles[1])) {
+            out.local_yaw = angles[1];
+        }
     }
 
     for (int i = 0; i < kMaxPlayers; ++i) {
@@ -288,6 +275,10 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         if (off.haveControllerDefuser) {
             uint8_t kit = 0;
             if (proc.read(controller + off.controllerDefuser, kit)) p.has_kit = kit != 0;
+        }
+        if (off.haveControllerHelmet) {
+            uint8_t helmet = 0;
+            if (proc.read(controller + off.controllerHelmet, helmet)) p.has_helmet = helmet != 0;
         }
         uintptr_t money_services = 0;
         if (proc.read(controller + off.controllerMoneyServices, money_services) && money_services != 0) {

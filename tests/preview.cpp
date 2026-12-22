@@ -124,6 +124,7 @@ Snapshot make_scene(bool alt) {
 
     PlayerEsp p1 = make_player(0, "Vitaliy", "AK-47", 30, 100, 100, 3, false, 300.0f, 250.0f, 640.0f, 24.0f);
     p1.has_kit = true;
+    p1.has_helmet = true;
     add(p1);
     PlayerEsp p2 = make_player(1, "s1mple", "AWP", 5, 60, 80, 3, false, 760.0f, 330.0f, 600.0f, 41.0f);
     p2.spotted = true;
@@ -177,6 +178,8 @@ int main(int argc, char** argv) {
     bool world = false;
     bool dropped = false;
     bool advanced = false;
+    bool radar = false;
+    bool kit = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -190,6 +193,8 @@ int main(int argc, char** argv) {
         else if (a == "--world") world = true;
         else if (a == "--dropped") dropped = true;
         else if (a == "--advanced") advanced = true;
+        else if (a == "--radar") radar = true;
+        else if (a == "--kit") kit = true;
         else out_path = a;
     }
 
@@ -210,10 +215,26 @@ int main(int argc, char** argv) {
         cfg.snapline = true;
         cfg.show_team = true;
     }
-    if (alt || world || advanced) cfg.advanced_ui = true;
+    if (alt || world || advanced || radar || kit) cfg.advanced_ui = true;
     if (paused) cfg.enabled = false;
+    if (radar) {
+        cfg.radar = true;
+        cfg.kits = false;
+        cfg.grenades = false;
+        cfg.distance = false;
+        cfg.offscreen_arrows = false;
+        cfg.armor_bar = true;
+        cfg.show_team = true;
+        cfg.max_distance = 60000.0f;
+    } else {
+        cfg.radar = false;
+        cfg.kits = kit;
+    }
+    if (kit) {
+        cfg.grenades = false;
+    }
 
-    Snapshot snap = idle ? Snapshot{} : make_scene(alt);
+    Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar);
     if (defused) {
         snap.bomb.being_defused = false;
         snap.bomb.defused = true;
@@ -262,6 +283,62 @@ int main(int argc, char** argv) {
         c4.kind = WorldKind::DroppedC4;
         c4.origin = world_at(1300.0f, 780.0f, 20.0f);
         snap.world[snap.world_count++] = c4;
+    }
+    if (kit) {
+        snap.bomb = BombEsp{};
+        WorldEsp k{};
+        k.kind = WorldKind::DefuseKit;
+        k.origin = world_at(900.0f, 500.0f, 20.0f);
+        snap.world[snap.world_count++] = k;
+    }
+    if (radar) {
+        // 1.9.0: spread the scene over the radar range (1800 units) and keep
+        // the same screen view by dividing the view matrix x/y scale.
+        const float k = 1500.0f;
+        auto scale_xy = [k](Vec3& v) {
+            v.x *= k;
+            v.y *= k;
+        };
+        for (int i = 0; i < snap.player_count; ++i) {
+            PlayerEsp& p = snap.players[i];
+            scale_xy(p.origin);
+            scale_xy(p.head);
+            for (int b = 0; b < kBoneCount; ++b) scale_xy(p.bones[b]);
+        }
+        scale_xy(snap.local_origin);
+        scale_xy(snap.bomb.origin);
+        for (int i = 0; i < snap.world_count; ++i) scale_xy(snap.world[i].origin);
+        snap.view.m[0] /= k;
+        snap.view.m[5] /= k;
+        snap.local_yaw = 35.0f;
+
+        WorldEsp smoke{};
+        smoke.kind = WorldKind::Smoke;
+        smoke.origin = world_at(520.0f, 760.0f, 30.0f);
+        smoke.active_effect = true;
+        smoke.effect_tick = static_cast<int>((snap.curtime - 5.0f) * kGameTickRate);
+        scale_xy(smoke.origin);
+        snap.world[snap.world_count++] = smoke;
+        WorldEsp fire{};
+        fire.kind = WorldKind::Fire;
+        fire.origin = world_at(1450.0f, 820.0f, 30.0f);
+        fire.effect_tick = static_cast<int>((snap.curtime - 2.0f) * kGameTickRate);
+        fire.fire_lifetime = 7.0f;
+        fire.fire_count = 4;
+        fire.active_effect = true;
+        scale_xy(fire.origin);
+        snap.world[snap.world_count++] = fire;
+        WorldEsp radar_kit{};
+        radar_kit.kind = WorldKind::DefuseKit;
+        radar_kit.origin = world_at(400.0f, 300.0f, 20.0f);
+        scale_xy(radar_kit.origin);
+        snap.world[snap.world_count++] = radar_kit;
+        PlayerEsp far_player = make_player(7, "far-away", "AK-47", 30, 100, 100, 3, false, 2100.0f,
+                                           380.0f, 620.0f, 28.0f);
+        scale_xy(far_player.origin);
+        scale_xy(far_player.head);
+        for (int b = 0; b < kBoneCount; ++b) scale_xy(far_player.bones[b]);
+        snap.players[snap.player_count++] = far_player;
     }
     EspAnimator anim;
     if (idle) {

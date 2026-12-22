@@ -35,6 +35,8 @@ struct Config {
     bool bomb_marker = true;     // 1.8.0: marker on the planted or dropped C4
     bool grenades = true;        // 1.8.0: grenades in the air, smoke and fire timers
     bool offscreen_arrows = true;  // 1.8.0: edge arrows for enemies outside the view
+    bool radar = true;           // 1.9.0: top-right radar (Advanced mode)
+    bool kits = true;            // 1.9.0: marker on a dropped defuse kit (Advanced mode)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

@@ -18,7 +18,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 
 - Enemy (and optional team) boxes: corner brackets or a full rounded box, dark outline for bright maps, soft inner fill and a glow when the player is spotted
 - Skeleton from the real 24-bone array with joint dots and a head ring
-- Health bar with color fade, damage trail, HP number badge, low HP pulse and a light sweep on high HP; optional armor bar with a shield icon
+- Health bar with color fade, damage trail, HP number badge, low HP pulse and a light sweep on high HP; optional armor bar with a shield icon and a helmet icon when the player has a helmet
 - Name, weapon + clip, distance, money and ping on dark glass pills that fit the text
 - Optional spotted color (yellow when the game's own spotted flag is set), blended smoothly
 - Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / C4 / PLANTING / KIT (config: `status_flags`). RELOAD shows while the enemy's active weapon is reloading. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed, and KIT when the player carries a defuse kit.
@@ -27,7 +27,9 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Bomb marker in the world: icon, site and timer on the planted C4, an edge arrow when it is off screen, and a marker on the dropped C4 with its distance (config: `bomb_marker`)
 - Grenade ESP: grenades in the air with a countdown, smoke timer and fire timer, each with a small icon and a label (config: `grenades`)
 - Off-screen arrows: enemies outside the view get an arrow at the screen edge with their distance; they fade in and out (config: `offscreen_arrows`)
-- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, snaplines, firing dot, arrows, grenades). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
+- Radar: a round radar at the top right that turns with the local player. The player is at the center facing up, with a north tick on the rim. It shows enemies, teammates (when `show_team` is on), the planted bomb (pulsing, colored by state), smokes, fires, grenades and dropped items. Far points clamp to the rim (config: `radar`)
+- Dropped defuse kit marker: a `KIT` marker with distance on a dropped defuse kit (config: `kits`)
+- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, snaplines, firing dot, arrows, grenades, radar, kit markers). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
 - Paused pill: when `F8` turns the overlay off in a match, a small pill at the top center says `paused` with the toggle key and `to resume`. It fades in and out.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
@@ -60,7 +62,9 @@ armor, money, ping, snaplines, team, Advanced mode), `--idle` (waiting header),
 that will not finish in time), `--4k` (3840x2160 canvas at scale 2), `--paused`
 (paused pill and OFF header), `--world` (grenades, fire and an off-screen
 enemy arrow, Advanced mode), `--dropped` (dropped C4 marker), `--advanced`
-(Advanced mode with the default scene) and `--no-bg` (transparent PNG).
+(Advanced mode with the default scene), `--radar` (radar, helmet icon and
+world entities on a scaled scene), `--kit` (dropped defuse kit marker) and
+`--no-bg` (transparent PNG).
 
 ## Auto-update
 
@@ -84,7 +88,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.8.0 ready` and the
+- When an update is ready the header shows `update 1.9.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -126,8 +130,9 @@ Steps:
 
 The 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`), the
 1.4.0 fields (`m_bInReload`, `m_flDefuseLength`, `m_flTimerLength`,
-`m_bBombDefused`) and the 1.6.0 fields (`m_bPawnHasDefuser`, `m_bStartedArming`,
-`m_bCannotBeDefused`) are optional on load: a stale dump without them turns
+`m_bBombDefused`), the 1.6.0 fields (`m_bPawnHasDefuser`, `m_bStartedArming`,
+`m_bCannotBeDefused`) and the 1.9.0 fields (`m_angEyeAngles`,
+`m_bPawnHasHelmet`) are optional on load: a stale dump without them turns
 those features off instead of refusing to start. The generator follows the
 same rule and prints a warning for each skipped optional field.
 
@@ -157,6 +162,8 @@ Ranges are checked on load.
   "bomb_marker": true,
   "grenades": true,
   "offscreen_arrows": true,
+  "radar": true,
+  "kits": true,
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
@@ -179,10 +186,10 @@ Ranges are checked on load.
 
 `ui_mode` is `"simple"` (default) or `"advanced"`. Simple hides the extra
 elements (money, ping, armor bar, snaplines, firing dot, off-screen arrows,
-grenades); Advanced shows everything as configured. `mode_key` (default `F7`)
-switches the mode and saves it to `config.json`; the header shows the current
-mode. `bomb_marker`, `grenades` and `offscreen_arrows` default to `true` and
-are used in Advanced mode.
+grenades, radar, kit markers); Advanced shows everything as configured.
+`mode_key` (default `F7`) switches the mode and saves it to `config.json`; the
+header shows the current mode. `bomb_marker`, `grenades`, `offscreen_arrows`,
+`radar` and `kits` default to `true` and are used in Advanced mode.
 
 `reader_hz` (30..1000) is the memory-read poll rate; `render_fps` (30..360)
 caps how often the overlay redraws — frames read between redraws are merged
@@ -218,13 +225,16 @@ view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
 - Player origin from `CGameSceneNode::m_vecAbsOrigin`; bones from
   `*(scene + m_modelState + 0x80)` (32-byte bone records).
 - Weapon definition index from `C_EconEntity -> m_AttributeManager -> m_Item -> m_iItemDefinitionIndex`.
-- World entities (grenades, fire, dropped C4): every 500 ms the reader walks
-  the first 16 chunks (8192 slots), reads each entity's designer name through
-  `m_pEntity -> m_designerName`, and keeps the addresses of
-  `smokegrenade_projectile`, `flashbang_projectile`, `hegrenade_projectile`,
-  `molotov_projectile`, `decoy_projectile`, `inferno` and `weapon_c4`. Each
-  frame only those few entities are read: origin, detonate time, smoke tick,
-  fire lifetime and fire tick.
+- World entities (grenades, fire, dropped C4, dropped defuse kit): every
+  500 ms the reader walks the first 16 chunks (8192 slots), reads each
+  entity's designer name through `m_pEntity -> m_designerName`, and keeps the
+  addresses of `smokegrenade_projectile`, `flashbang_projectile`,
+  `hegrenade_projectile`, `molotov_projectile`, `decoy_projectile`,
+  `inferno`, `weapon_c4` and `item_defuser`. Each frame only those few
+  entities are read: origin, detonate time, smoke tick, fire lifetime and
+  fire tick.
+- Local yaw for the radar from `C_CSPlayerPawn::m_angEyeAngles` (y angle).
+  Helmet flag from `CCSPlayerController::m_bPawnHasHelmet`.
 
 ## Detection
 
@@ -275,7 +285,7 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **447 checks, 0 failures** at 1.8.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **477 checks, 0 failures** at 1.9.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -283,7 +293,8 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   LATE), defuser name, KIT / NO KIT / NO DEFUSE tags, defused state, the
   animation logic, the paused pill fade, the responsive `ui_scale` rule, the
   entity list chunk addressing, the off-screen arrow math, the world timers
-  (smoke, fire, grenades), the Simple / Advanced rules, the header toast, the
+  (smoke, fire, grenades), the radar math and fade, the helmet flag, the
+  dropped defuse kit, the Simple / Advanced rules, the header toast, the
   `render_fps` frame pacer and the auto-update flow: semver, SHA-256, URL
   allowlist, release JSON, a local HTTP mock server with redirects, download,
   staging, apply, backup, rollback and every fail-closed path (including a
