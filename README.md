@@ -4,9 +4,9 @@ External read-only ESP overlay for Counter-Strike 2. One process, one thread tha
 only reads memory, one layered overlay window that draws. No DLL injection, no
 code caves, no thread creation in the game, no writes to game memory.
 
-> Read [Detection](#detection) before taking it on an account you care about.
-> No cheat is "undetected" forever; this one is built to leave the smallest
-> possible footprint and to fail safe when the game updates.
+> Read [Detection](#detection) before you use it on an account you care about.
+> No cheat stays undetected forever. This one leaves a small footprint and
+> fails safe when the game updates.
 
 [![Download cs2-wraith.exe](https://img.shields.io/badge/Download-latest-4aa8ff?style=for-the-badge&logo=github)](https://github.com/ezurinho/cs2-wraith/releases/latest)
 
@@ -21,15 +21,15 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Health bar with color fade, damage trail and number; optional armor bar
 - Name, weapon + clip, distance, money and ping on dark glass pills that fit the text
 - Optional spotted color (yellow when the game's own spotted flag is set), blended smoothly
-- Status chips as pills: FLASH / SCOPED / DEFUSING / RELOAD (config: `status_flags`). RELOAD shows while the enemy's active weapon is reloading.
+- Status chips as pills: FLASH / SCOPED / DEFUSING / RELOAD / C4 / PLANTING / KIT (config: `status_flags`). RELOAD shows while the enemy's active weapon is reloading. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed, and KIT when the player carries a defuse kit.
 - Firing glow at the box corner while the player's shots counter keeps rising (config: `firing_dot`)
-- Planted C4 card: site, countdown and progress bar from the game's own fuse and defuse lengths; shows `KIT` or `NO KIT` while defusing, pulses under 5 seconds, and shows `DEFUSED` for a moment
+- Planted C4 card: site, countdown and progress bar from the game's own fuse and defuse lengths. While defusing it shows `DEFUSE OK` when the defuse will finish before the bomb blows, `TOO LATE` when the bomb blows first (with the bomb fuse), the defuser name (`by <name>` or `by you`), and a `KIT` / `NO KIT` tag. A bomb that cannot be defused shows `NO DEFUSE`. The card pulses under 5 seconds and shows `DEFUSED` for a moment.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
 - Live config reload: edit `config.json` while it runs; a bad file keeps the old config and shows the error in the header
-- Header bar with state, key caps for the active hotkeys and live status
+- Header bar with state, key caps for the active hotkeys and live status. Short messages show there too: `offsets reloaded` or `offsets reload failed: ...` after `F9`, and `config reloaded` after a live edit.
 - Auto-update: checks GitHub releases, verifies SHA-256, stages the new exe and offsets, installs on the next start or with `F10` (config: `auto_update`)
 - Smooth fades, bar smoothing, chip slide and glow fade; `animations: false` jumps to the end value
-- Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps` (frames between redraws are coalesced; fonts are built once and reused)
+- Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps` (frames between redraws are merged into the latest one; fonts are built once and reused)
 - Everything tunable in `config.json`, hotkeys: `F8` toggle, `F9` reload offsets, `F10` install update (when ready), `END` exit (configurable; the header shows the active keys)
 
 ## Build
@@ -50,7 +50,8 @@ cmake --build build --config Release --parallel
 The exe and `offsets.json` end up in `build\Release\`. `config.json` is created
 next to the exe on first run. `cs2-wraith-preview` takes `--alt` (full boxes,
 armor, money, ping, snaplines, team), `--idle` (waiting header), `--update`
-(update ready note), `--defused` (defused C4 card) and `--no-bg` (transparent PNG).
+(update ready note), `--defused` (defused C4 card), `--late` (defuse that will
+not finish in time) and `--no-bg` (transparent PNG).
 
 ## Auto-update
 
@@ -65,16 +66,16 @@ The app updates itself. No manual download.
   asset digest (the checksum file itself too), the same hash in
   `SHA256SUMS.txt`, and the new exe must print the new version with
   `--version`.
-- Only https URLs on the GitHub hosts are allowed. Redirects are followed by
-  hand (max 5) and every hop is checked.
-- Fail closed: no digest, missing checksum file, hash or size mismatch, older
-  version, wrong host, bad JSON or a failed version check means no update. The
-  old exe stays.
+- Only https URLs on the GitHub hosts are allowed. The app follows redirects
+  itself (max 5) and checks every hop.
+- If anything is wrong, there is no update: no digest, missing checksum file,
+  hash or size mismatch, older version, wrong host, bad JSON or a failed
+  version check. The old exe stays.
 - Verified files wait in `update/` next to the exe. On the next start the app
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.3.0 ready` and the
+- When an update is ready the header shows `update 1.6.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -114,16 +115,17 @@ Steps:
    sane ranges).
 4. Press `F9` in-game or restart the exe.
 
-The 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`) and the
+The 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`), the
 1.4.0 fields (`m_bInReload`, `m_flDefuseLength`, `m_flTimerLength`,
-`m_bBombDefused`) are optional on load: a stale dump without them turns those
-features off instead of refusing to start. The generator follows the same
-rule and prints a warning for each skipped optional field.
+`m_bBombDefused`) and the 1.6.0 fields (`m_bPawnHasDefuser`, `m_bStartedArming`,
+`m_bCannotBeDefused`) are optional on load: a stale dump without them turns
+those features off instead of refusing to start. The generator follows the
+same rule and prints a warning for each skipped optional field.
 
 ## Config
 
-`config.json` next to the exe. Unknown or malformed values are rejected as a
-whole file; ranges are enforced on load.
+`config.json` next to the exe. A bad or unknown value rejects the whole file.
+Ranges are checked on load.
 
 ```json
 {
@@ -162,7 +164,7 @@ whole file; ranges are enforced on load.
 ```
 
 `reader_hz` (30..1000) is the memory-read poll rate; `render_fps` (30..360)
-caps how often the overlay redraws — frames read between redraws are coalesced
+caps how often the overlay redraws — frames read between redraws are merged
 into the latest snapshot. `animations` (default `true`) turns on fades, bar
 smoothing, the damage trail, the spotted color blend, chip slide and the firing
 glow; `false` draws every frame at its end value. `auto_update` (default
@@ -201,20 +203,19 @@ Honest read, not marketing:
   no manual mapping, no driver. Those are the things anti-cheats and kernel
   drivers flag first.
 - **What is still visible**: an extra top-level layered window in the desktop
-  window census, `OpenProcess` on `cs2.exe` with `PROCESS_VM_READ`, and the
+  window list, `OpenProcess` on `cs2.exe` with `PROCESS_VM_READ`, and the
   timing of a process polling game memory. VAC/Valve's trusted-mode and
-  faceit-style kernel anti-cheats can see far more than VAC alone; a kernel
-  driver can enumerate every handle and window on the box.
-- **What helps here**: low read rate (~120 Hz, small reads, fail-closed on stale
-  pointers), no writes, `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` overlay with no
-  taskbar entry, `WDA_EXCLUDEFROMCAPTURE`-class visibility is *not* enabled on
-  purpose because it makes the window more suspicious on some drivers — test
-  your own environment.
-- **No guarantee**: offsets break on game updates; unsigned exes can be
-  detected by reputation systems; "main acc safe" is not a property any external
-  can promise. Use an alt you can lose while you validate a new offset set, and
-  keep `config.json` `max_distance` / features modest if you care about looking
-  ordinary.
+  faceit-style kernel anti-cheats can see far more than VAC alone. A kernel
+  driver can list every handle and window on the PC.
+- **What helps here**: low read rate (~120 Hz, small reads, stops drawing when a
+  pointer looks wrong), no writes, `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`
+  overlay with no taskbar button. The app does not hide itself from screen
+  capture (`WDA_EXCLUDEFROMCAPTURE`) on purpose, because that can look more
+  suspicious to some drivers. Test it in your own setup.
+- **No guarantee**: offsets break when the game updates. Unsigned exes can be
+  flagged by reputation systems. No external tool can promise your main
+  account is safe. Test a new offset set on an alt you can lose. Keep
+  `max_distance` and the features modest if you want to look normal.
 
 ## Layout
 
@@ -229,6 +230,7 @@ src/esp_render.*      GDI+ drawing shared by the overlay and the preview
 src/overlay.*         layered window, surface and message pump
 src/firing.hpp        shots_fired delta -> firing dot state
 src/frame_pace.hpp    render_fps pacing with a deadline (coalesces frames)
+src/toast.hpp         short header message with a deadline
 src/config.*          JSON config load/save/validate + reload watcher
 src/offsets.*         offsets.json loader
 src/update.*          auto-update: check, download, verify, stage and apply
@@ -241,14 +243,16 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **344 checks, 0 failures** at 1.5.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **379 checks, 0 failures** at 1.6.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
-  the status flag paths, box/bar layout, info segments, chips, bomb text, kit and
-  defused states, the animation logic, the `render_fps` frame pacer and the
-  auto-update flow: semver, SHA-256, URL allowlist, release JSON, a local HTTP
-  mock server with redirects, download, staging, apply, backup, rollback and
-  every fail-closed path (including a checksum file without a GitHub digest).
+  the status flag paths, box/bar layout, info segments, chips (including C4,
+  PLANTING and KIT), bomb text, defuse outcome (DEFUSE OK / TOO LATE), defuser
+  name, KIT / NO KIT / NO DEFUSE tags, defused state, the animation logic, the
+  header toast, the `render_fps` frame pacer and the auto-update flow: semver,
+  SHA-256, URL allowlist, release JSON, a local HTTP mock server with redirects,
+  download, staging, apply, backup, rollback and every fail-closed path
+  (including a checksum file without a GitHub digest).
 - `python tools/test_update_offsets.py` runs offline (11 tests): parent-chain
   lookup, missing required field fails, missing optional field is skipped with a
   warning, and the generator field lists match `src/offsets.cpp` and

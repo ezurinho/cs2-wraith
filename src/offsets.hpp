@@ -42,6 +42,13 @@ struct Offsets {
     uint32_t c4TimerLength = 0;
     bool haveC4Defused = false;
     uint32_t c4Defused = 0;
+    // 1.6.0: optional fields — kit chip, C4 planting chip, no-defuse tag.
+    bool haveControllerDefuser = false;
+    uint32_t controllerDefuser = 0;
+    bool haveC4Arming = false;
+    uint32_t c4StartedArming = 0;
+    bool haveC4CannotBeDefused = false;
+    uint32_t c4CannotBeDefused = 0;
 
     uint32_t controllerPawn = 0;
     uint32_t controllerName = 0;

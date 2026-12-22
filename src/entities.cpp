@@ -50,47 +50,6 @@ void read_bones(const Process& proc, uintptr_t scene, const Offsets& off, Player
 
 }  // namespace
 
-const char* weapon_name(uint16_t id) {
-    switch (id) {
-        case 1: return "DEAGLE";
-        case 2: return "DUALIES";
-        case 3: return "FIVE-SEVEN";
-        case 4: return "GLOCK";
-        case 7: return "AK-47";
-        case 8: return "AUG";
-        case 9: return "AWP";
-        case 10: return "FAMAS";
-        case 11: return "G3SG1";
-        case 13: return "GALIL";
-        case 14: return "M249";
-        case 16: return "M4A4";
-        case 17: return "MAC-10";
-        case 19: return "P90";
-        case 23: return "MP5-SD";
-        case 24: return "UMP-45";
-        case 25: return "XM1014";
-        case 26: return "BIZON";
-        case 27: return "MAG-7";
-        case 28: return "NEGEV";
-        case 29: return "SAWED-OFF";
-        case 30: return "TEC-9";
-        case 31: return "ZEUS";
-        case 32: return "P2000";
-        case 33: return "MP7";
-        case 34: return "MP9";
-        case 35: return "NOVA";
-        case 36: return "P250";
-        case 38: return "SCAR-20";
-        case 39: return "SG 553";
-        case 40: return "SSG 08";
-        case 60: return "M4A1-S";
-        case 61: return "USP-S";
-        case 63: return "CZ75";
-        case 64: return "R8";
-        default: return "KNIFE/OTHER";
-    }
-}
-
 bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snapshot& out) {
     out = Snapshot{};
     if (client == 0) return false;
@@ -111,6 +70,10 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
 
     out.has_local = true;
     proc.read(local_pawn + off.pawnTeam, out.local_team);
+    uint8_t local_defusing = 0;
+    if (proc.read(local_pawn + off.pawnDefusing, local_defusing)) {
+        out.local_defusing = local_defusing != 0;
+    }
     uintptr_t local_scene = 0;
     if (proc.read(local_pawn + off.pawnSceneNode, local_scene) && local_scene != 0) {
         proc.read(local_scene + off.sceneOrigin, out.local_origin);
@@ -187,6 +150,10 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         copy_text(raw_name, p.name, sizeof(p.name));
 
         proc.read(controller + off.controllerPing, p.ping);
+        if (off.haveControllerDefuser) {
+            uint8_t kit = 0;
+            if (proc.read(controller + off.controllerDefuser, kit)) p.has_kit = kit != 0;
+        }
         uintptr_t money_services = 0;
         if (proc.read(controller + off.controllerMoneyServices, money_services) && money_services != 0) {
             proc.read(money_services + off.moneyAccount, p.money);
@@ -201,6 +168,16 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                     const uintptr_t item = weapon + off.econAttributeManager + off.attributeItem;
                     proc.read(item + off.itemDefinitionIndex, p.weapon_id);
                     proc.read(weapon + off.weaponClip, p.clip);
+                    if (p.weapon_id == kC4ItemIndex) {
+                        p.has_c4 = true;
+                        p.clip = -1;  // the C4 has no clip
+                        if (off.haveC4Arming) {
+                            uint8_t arming = 0;
+                            if (proc.read(weapon + off.c4StartedArming, arming)) {
+                                p.planting = arming != 0;
+                            }
+                        }
+                    }
                     if (off.haveWeaponReload) {
                         uint8_t reloading = 0;
                         if (proc.read(weapon + off.weaponInReload, reloading)) {
@@ -225,8 +202,10 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         BombEsp b{};
         uint8_t ticking = 0;
         uint8_t defused = 0;
+        uint8_t cannot_defuse = 0;
         proc.read(c4 + off.c4Ticking, ticking);
         if (off.haveC4Defused) proc.read(c4 + off.c4Defused, defused);
+        if (off.haveC4CannotBeDefused) proc.read(c4 + off.c4CannotBeDefused, cannot_defuse);
         if (ticking != 0 || defused != 0) {
             uintptr_t scene = 0;
             if (proc.read(c4 + off.pawnSceneNode, scene) && scene != 0 &&
@@ -234,6 +213,7 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                 b.valid = true;
                 b.ticking = ticking != 0;
                 b.defused = defused != 0 && ticking == 0;
+                b.cannot_be_defused = cannot_defuse != 0;
                 proc.read(c4 + off.c4Site, b.site);
                 proc.read(c4 + off.c4Blow, b.blow_time);
                 uint8_t defusing = 0;

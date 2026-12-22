@@ -11,6 +11,7 @@ namespace wraith {
 
 constexpr int kMaxPlayers = 64;
 constexpr int kBoneCount = 24;
+constexpr uint16_t kC4ItemIndex = 49;
 
 struct PlayerEsp {
     int index = 0;
@@ -22,6 +23,9 @@ struct PlayerEsp {
     int shots_fired = -1;   // 1.1.0: -1 when the offsets do not carry it
     bool firing = false;    // 1.1.0: set by update_firing_state from the shots delta
     bool reloading = false; // 1.4.0: active weapon m_bInReload
+    bool has_kit = false;   // 1.6.0: controller m_bPawnHasDefuser
+    bool has_c4 = false;    // 1.6.0: active weapon is the C4
+    bool planting = false;  // 1.6.0: C4 m_bStartedArming
 
     bool has_bones = false;
     int health = 0;
@@ -43,6 +47,7 @@ struct BombEsp {
     bool ticking = false;
     bool being_defused = false;
     bool defused = false;         // 1.4.0: m_bBombDefused
+    bool cannot_be_defused = false;  // 1.6.0: m_bCannotBeDefused
     int site = 0;
     float blow_time = 0.0f;
     float defuse_countdown = 0.0f;
@@ -57,6 +62,7 @@ struct Snapshot {
     float curtime = 0.0f;
     Vec3 local_origin{};
     bool has_local = false;
+    bool local_defusing = false;  // 1.6.0: local pawn m_bIsDefusing
     int local_team = 0;
     WindowRect window{};  // 1.4.0: CS2 client area in virtual screen pixels
     BombEsp bomb{};
@@ -78,6 +84,46 @@ inline uintptr_t entity_entry(uintptr_t entity_list, const Offsets& off, uint32_
 bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snapshot& out);
 
 // Item definition index -> short weapon name ("AK-47", "AWP", ...).
-const char* weapon_name(uint16_t def_index);
+inline const char* weapon_name(uint16_t id) {
+    switch (id) {
+        case 1: return "DEAGLE";
+        case 2: return "DUALIES";
+        case 3: return "FIVE-SEVEN";
+        case 4: return "GLOCK";
+        case 7: return "AK-47";
+        case 8: return "AUG";
+        case 9: return "AWP";
+        case 10: return "FAMAS";
+        case 11: return "G3SG1";
+        case 13: return "GALIL";
+        case 14: return "M249";
+        case 16: return "M4A4";
+        case 17: return "MAC-10";
+        case 19: return "P90";
+        case 23: return "MP5-SD";
+        case 24: return "UMP-45";
+        case 25: return "XM1014";
+        case 26: return "BIZON";
+        case 27: return "MAG-7";
+        case 28: return "NEGEV";
+        case 29: return "SAWED-OFF";
+        case 30: return "TEC-9";
+        case 31: return "ZEUS";
+        case 32: return "P2000";
+        case 33: return "MP7";
+        case 34: return "MP9";
+        case 35: return "NOVA";
+        case 36: return "P250";
+        case 38: return "SCAR-20";
+        case 39: return "SG 553";
+        case 40: return "SSG 08";
+        case 49: return "C4";
+        case 60: return "M4A1-S";
+        case 61: return "USP-S";
+        case 63: return "CZ75";
+        case 64: return "R8";
+        default: return "KNIFE/OTHER";
+    }
+}
 
 }  // namespace wraith

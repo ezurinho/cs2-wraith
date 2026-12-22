@@ -16,6 +16,7 @@
 #include "esp_style.hpp"
 #include "firing.hpp"
 #include "frame_pace.hpp"
+#include "toast.hpp"
 
 namespace wraith {
 
@@ -39,6 +40,8 @@ public:
     bool update_ready() const { return update_ready_.load(); }
     // 1.4.0: live config reload error shown in the header; empty clears it.
     void set_config_note(const std::wstring& text);
+    // 1.6.0: short header message, for example "offsets reloaded".
+    void set_toast(const std::wstring& text, Rgba color, int duration_ms = 2500);
 
     // For the UI thread: processes pending messages; false means WM_QUIT.
     bool pump();
@@ -82,6 +85,7 @@ private:
     Rgba status_color_{255, 255, 255, 200};
     std::wstring update_note_;
     std::wstring config_note_;
+    Toast toast_;
     std::atomic<bool> update_ready_{false};
     Config cfg_{};
 };
