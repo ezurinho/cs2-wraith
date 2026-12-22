@@ -2,13 +2,16 @@
 
 #include <windows.h>
 
+#include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <string>
 
 #include "config.hpp"
 #include "entities.hpp"
+#include "firing.hpp"
 
 namespace wraith {
 
@@ -57,9 +60,10 @@ private:
 
     mutable std::mutex mu_;
     Snapshot frame_{};
-    // 1.1.0: last shots_fired seen per player index (submit compares). -1 = unknown.
-    int last_shots_[64]{};
-    bool firing_[64]{};
+    // 1.1.0: shots_fired delta + latched firing transitions (consumed on render).
+    FiringTracker firing_;
+    // render_fps throttle: earliest next PostMessage(kMsgFrame) is last_post_ + interval.
+    std::chrono::steady_clock::time_point last_post_{};
     std::wstring status_;
     Rgba status_color_{255, 255, 255, 200};
     Config cfg_{};

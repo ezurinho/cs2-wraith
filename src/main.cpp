@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <mmsystem.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -54,7 +55,7 @@ struct Shared {
     std::atomic<bool> reload{false};
 };
 
-void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offsets_path) {
+void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offsets_path, int reader_hz) {
     Offsets off;
     std::string err;
     if (!off.load(offsets_path, err)) {
@@ -62,6 +63,10 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
                             Rgba{255, 80, 80, 230});
         return;
     }
+
+    const int hz = std::clamp(reader_hz, 1, 1000);
+    const auto period = std::chrono::microseconds(1000000 / hz);
+    auto next_tick = std::chrono::steady_clock::now();
 
     Process proc;
     bool process_ok = false;
@@ -116,7 +121,15 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
             overlay->set_status(L"not in match", Rgba{255, 205, 74, 220});
         }
         overlay->submit(snap);
-        std::this_thread::sleep_for(std::chrono::milliseconds(8));
+        // Deadline-based cadence: read+submit time counts toward the period,
+        // and a slow iteration resyncs instead of bursting to catch up.
+        next_tick += period;
+        const auto now = std::chrono::steady_clock::now();
+        if (next_tick > now) {
+            std::this_thread::sleep_for(next_tick - now);
+        } else {
+            next_tick = now;
+        }
     }
     proc.close();
 }
@@ -147,13 +160,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
 
     Shared shared;
-    std::thread reader(&reader_thread, &shared, &overlay, opt.offsets);
+    timeBeginPeriod(1);
+    std::thread reader(&reader_thread, &shared, &overlay, opt.offsets, cfg.reader_hz);
 
     uint32_t toggle_vk = vk_from_name(cfg.toggle_key);
     uint32_t reload_vk = vk_from_name(cfg.reload_key);
     uint32_t exit_vk = vk_from_name(cfg.exit_key);
 
-    timeBeginPeriod(1);
     bool prev_toggle = false;
     bool prev_reload = false;
     bool prev_exit = false;
