@@ -1,11 +1,16 @@
+#include <array>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
+#include <sstream>
 #include <string>
 
 #include <nlohmann/json.hpp>
 
 #include "config.hpp"
+#include "entities.hpp"
+#include "firing.hpp"
 #include "math.hpp"
 #include "offsets.hpp"
 
@@ -56,20 +61,47 @@ int main(int argc, char** argv) {
         std::ifstream src(offsets_path);
         std::stringstream body;
         body << src.rdbuf();
-        std::string text = body.str();
-        // strip the flash field line
-        const std::size_t at = text.find("C_CSPlayerPawnBase.m_flFlashDuration");
-        if (at != std::string::npos) {
+        const std::string original = body.str();
+        auto strip_field = [](std::string text, const char* key) {
+            const std::size_t at = text.find(key);
+            if (at == std::string::npos) return text;
             const std::size_t line_end = text.find('\n', at);
-            const std::size_t line_start = text.rfind('\n', at);
-            text.erase(line_start, line_end - line_start);
-            const auto stripped = tmp_dir / "no-flash-offsets.json";
-            std::ofstream(stripped) << text;
-            Offsets softer;
-            std::string soft_err;
-            check(softer.load(stripped, soft_err) && !softer.havePawnFlash,
-                  "missing optional field loads with feature off");
+            const std::size_t prev_nl = text.rfind('\n', at);
+            const std::size_t line_start = prev_nl == std::string::npos ? 0 : prev_nl;
+            if (line_end == std::string::npos) {
+                text.erase(line_start);
+            } else {
+                text.erase(line_start, line_end - line_start);
+            }
+            return text;
+        };
+        const char* flash_key = "C_CSPlayerPawn.m_flFlashDuration";
+        check(original.find(flash_key) != std::string::npos,
+              "optional flash key present in offsets.json");
+        const std::string stripped_text = strip_field(original, flash_key);
+        check(stripped_text != original, "optional flash field stripped for fail-soft test");
+        const auto stripped = tmp_dir / "no-flash-offsets.json";
+        std::ofstream(stripped) << stripped_text;
+        Offsets softer;
+        std::string soft_err;
+        check(softer.load(stripped, soft_err) && !softer.havePawnFlash,
+              "missing optional field loads with feature off");
+        check(softer.havePawnScoped && softer.havePawnShots,
+              "other optional fields still load after stripping flash");
+
+        std::string none_text = original;
+        for (const char* key : {"C_CSPlayerPawn.m_flFlashDuration", "C_CSPlayerPawn.m_bIsScoped",
+                                "C_CSPlayerPawn.m_iShotsFired"}) {
+            none_text = strip_field(none_text, key);
         }
+        const auto none_path = tmp_dir / "no-optional-offsets.json";
+        std::ofstream(none_path) << none_text;
+        Offsets none;
+        check(none.load(none_path, soft_err) && !none.havePawnFlash && !none.havePawnScoped &&
+                  !none.havePawnShots,
+              "all optional fields absent loads with features off");
+        check(none.pawnHealth == off.pawnHealth && none.entityStride == off.entityStride,
+              "core fields still load without optional fields");
     }
 
     // Missing/malformed offsets must fail closed.
@@ -144,6 +176,128 @@ int main(int argc, char** argv) {
         }
     }
 
+    // ---- entity list addressing ----
+    {
+        Offsets eo;
+        eo.entityListStart = 0x10;
+        eo.entityStride = 0x70;
+        eo.entityChunkShift = 9;
+        eo.entityChunkStride = 0x8;
+        const uintptr_t base = 0x100000;
+        check(entity_entry(base, eo, 0) == base + 0x10, "entity slot 0");
+        check(entity_entry(base, eo, 1) == base + 0x10 + 0x70, "entity slot 1");
+        check(entity_entry(base, eo, 512) == base + 0x10 + 0x8, "entity slot 512 starts chunk 1");
+        check(entity_entry(base, eo, 513) == base + 0x10 + 0x8 + 0x70, "entity slot 513 in chunk 1");
+        eo.entityChunkShift = 4;  // 16 slots per chunk
+        check(entity_entry(base, eo, 20) == base + 0x10 + 0x8 + 0x70 * 4,
+              "entity slot addressing follows entityChunkShift");
+    }
+
+    // ---- firing state (1.1.0) ----
+    {
+        auto make_snap = [](std::initializer_list<PlayerEsp> players) {
+            Snapshot s;
+            for (const auto& p : players) s.players[s.player_count++] = p;
+            return s;
+        };
+        auto player = [](int index, int shots) {
+            PlayerEsp p;
+            p.index = index;
+            p.shots_fired = shots;
+            return p;
+        };
+
+        FiringTracker tracker;
+        auto step = [&](std::initializer_list<PlayerEsp> players, bool rendered) {
+            Snapshot s = make_snap(players);
+            tracker.update(s);
+            if (rendered) tracker.consume();
+            return s;
+        };
+
+        // First sight with a non-zero counter must not light the dot.
+        Snapshot s = step({player(5, 3)}, true);
+        check(!s.players[0].firing, "first sight with shots > 0 does not fire");
+
+        // Rising count lights the dot; equal count clears it.
+        s = step({player(5, 4)}, true);
+        check(s.players[0].firing, "rising shots_fired lights firing dot");
+        s = step({player(5, 4)}, true);
+        check(!s.players[0].firing, "steady shots_fired clears firing dot");
+
+        // A falling count (new round / respawn) clears it and re-baselines.
+        s = step({player(5, 6)}, true);
+        check(s.players[0].firing, "second rise fires again");
+        s = step({player(5, 0)}, true);
+        check(!s.players[0].firing, "falling shots_fired clears firing dot");
+        s = step({player(5, 1)}, true);
+        check(s.players[0].firing, "rise after reset fires");
+
+        // Keyed by PlayerEsp::index, not array position: a different player
+        // at slot 0 must not inherit index 5's counter.
+        s = step({player(3, 0), player(5, 1)}, true);
+        check(!s.players[0].firing && !s.players[1].firing,
+              "array reorder does not inherit another player's counter");
+        s = step({player(3, 1), player(5, 2)}, true);
+        check(s.players[0].firing && s.players[1].firing,
+              "both players fire when their own counters rise");
+
+        // Disappearing resets the baseline: reappearing mid-round with a
+        // higher counter must not light a stale dot.
+        s = step({player(3, 1)}, true);
+        s = step({player(3, 1), player(5, 9)}, true);
+        check(!s.players[1].firing, "reappearing player does not inherit stale counter");
+
+        // Unknown shots_fired (-1) never fires and resets the baseline.
+        s = step({player(3, -1)}, true);
+        check(!s.players[0].firing, "unknown shots_fired never fires");
+        s = step({player(3, 5)}, true);
+        check(!s.players[0].firing, "counter after unknown is a fresh baseline");
+
+        // Out-of-range index is ignored safely.
+        s = step({player(999, 5)}, true);
+        check(!s.players[0].firing, "out-of-range player index does not fire");
+
+        // Coalescing: a rising sample that is throttled (not rendered) must
+        // stay latched until the next rendered frame consumes it.
+        FiringTracker coalesced;
+        auto cstep = [&](std::initializer_list<PlayerEsp> players, bool rendered) {
+            Snapshot cs = make_snap(players);
+            coalesced.update(cs);
+            if (rendered) coalesced.consume();
+            return cs;
+        };
+        cstep({player(7, 2)}, true);                 // rendered baseline
+        Snapshot c = cstep({player(7, 3)}, false);   // throttled rise
+        check(c.players[0].firing, "throttled rising sample sets firing");
+        c = cstep({player(7, 3)}, true);             // steady sample rendered
+        check(c.players[0].firing, "coalesced firing survives until rendered frame");
+        c = cstep({player(7, 3)}, true);             // next steady frame after render
+        check(!c.players[0].firing, "firing clears after rendered frame consumes it");
+
+        // A falling count or disappearance before render clears the latch.
+        cstep({player(7, 4)}, false);                // throttled rise
+        c = cstep({player(7, 0)}, true);             // reset before render
+        check(!c.players[0].firing, "falling count before render clears latched firing");
+        cstep({player(7, 1)}, false);                // throttled rise
+        c = cstep({player(8, 0)}, true);             // player 7 disappeared before render
+        check(!c.players[0].firing, "disappearance before render clears latched firing");
+        c = cstep({player(7, 1)}, true);             // reappears steady
+        check(!c.players[0].firing, "reappearing after disappearance does not fire");
+
+        // Posting does not consume: submits between PostMessage and the
+        // render() snapshot copy must keep the latched transition alive.
+        cstep({player(7, 2)}, true);                 // rendered baseline
+        c = cstep({player(7, 3)}, false);            // rise, posted, not rendered yet
+        check(c.players[0].firing, "rise before render sets firing");
+        c = cstep({player(7, 3)}, false);            // another submit before render
+        check(c.players[0].firing, "latch survives submits between post and render");
+        c = cstep({player(7, 3)}, true);             // render copies and consumes
+        check(c.players[0].firing, "rendered frame still shows latched firing");
+        c = cstep({player(7, 3)}, true);             // next frame after render
+        check(!c.players[0].firing, "firing clears after render consumes the latch");
+    }
+
     // ---- world to screen ----
     {
         ViewMatrix identity{};
@@ -186,6 +340,10 @@ int main(int argc, char** argv) {
         cfg.box = true;
         cfg.corner_box = false;
         cfg.max_distance = 1500.0f;
+        cfg.reader_hz = 240;
+        cfg.render_fps = 144;
+        cfg.status_flags = false;
+        cfg.firing_dot = false;
         cfg.toggle_key = "F7";
         cfg.enemy_color = Rgba{1, 2, 3, 200};
         const auto cfg_path = tmp_dir / "config.json";
@@ -200,6 +358,9 @@ int main(int argc, char** argv) {
         check(config_loaded, ("config loads: " + cerr).c_str());
         check(!loaded.enabled && loaded.box && !loaded.corner_box, "bool fields round-trip");
         check(loaded.max_distance == 1500.0f, "max_distance round-trips");
+        check(loaded.reader_hz == 240 && loaded.render_fps == 144,
+              "reader_hz and render_fps round-trip");
+        check(!loaded.status_flags && !loaded.firing_dot, "1.1.0 flags round-trip");
         check(loaded.toggle_key == "F7", "key round-trips");
         check(loaded.enemy_color.r == 1 && loaded.enemy_color.g == 2 && loaded.enemy_color.b == 3 &&
                   loaded.enemy_color.a == 200,
@@ -220,6 +381,10 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-config5.json", cerr), "non-object config root rejected");
         std::ofstream(tmp_dir / "bad-config6.json") << "{\"render_fps\": 29}";
         check(!refused.load(tmp_dir / "bad-config6.json", cerr), "render_fps below 30 rejected");
+        std::ofstream(tmp_dir / "bad-config6b.json") << "{\"reader_hz\": 29}";
+        check(!refused.load(tmp_dir / "bad-config6b.json", cerr), "reader_hz below 30 rejected");
+        std::ofstream(tmp_dir / "bad-config6c.json") << "{\"render_fps\": 361}";
+        check(!refused.load(tmp_dir / "bad-config6c.json", cerr), "render_fps above 360 rejected");
         std::ofstream(tmp_dir / "bad-config7.json") << "{\"enabled\": 1}";
         check(!refused.load(tmp_dir / "bad-config7.json", cerr), "integer for bool rejected");
         std::ofstream(tmp_dir / "bad-config8.json") << "{\"max_distance\": 10001}";
