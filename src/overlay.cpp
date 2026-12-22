@@ -215,6 +215,17 @@ void Overlay::toggle_enabled() {
     if (hwnd_) PostMessageW(hwnd_, kMsgFrame, 0, 0);
 }
 
+bool Overlay::toggle_mode() {
+    bool advanced = false;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        cfg_.advanced_ui = !cfg_.advanced_ui;
+        advanced = cfg_.advanced_ui;
+    }
+    if (hwnd_) PostMessageW(hwnd_, kMsgFrame, 0, 0);
+    return advanced;
+}
+
 Config Overlay::config() const {
     std::lock_guard<std::mutex> lock(mu_);
     return cfg_;
@@ -364,7 +375,7 @@ void Overlay::render() {
             opt.note_color = Rgba{111, 211, 255, 235};
         }
         opt.update_ready = update_ready;
-        render_scene(g, snap, cfg, anim_, opt, *fonts_);
+        render_scene(g, snap, effective_config(cfg), anim_, opt, *fonts_);
     }
 
     POINT dst{vx, vy};

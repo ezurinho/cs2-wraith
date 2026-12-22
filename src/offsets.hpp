@@ -49,6 +49,33 @@ struct Offsets {
     uint32_t c4StartedArming = 0;
     bool haveC4CannotBeDefused = false;
     uint32_t c4CannotBeDefused = 0;
+    // 1.8.0: optional fields — world entities (grenades, fire, dropped C4).
+    bool haveEntityIdentity = false;
+    uint32_t entityIdentity = 0;
+    bool haveEntityDesignerName = false;
+    uint32_t entityDesignerName = 0;
+    bool haveGrenadeDetonateTime = false;
+    uint32_t grenadeDetonateTime = 0;
+    bool haveSmokeEffectTick = false;
+    uint32_t smokeEffectTickBegin = 0;
+    bool haveSmokeDidEffect = false;
+    uint32_t smokeDidEffect = 0;
+    bool haveSmokeDetonationPos = false;
+    uint32_t smokeDetonationPos = 0;
+    bool haveInfernoFirePositions = false;
+    uint32_t infernoFirePositions = 0;
+    bool haveInfernoFireCount = false;
+    uint32_t infernoFireCount = 0;
+    bool haveInfernoFireLifetime = false;
+    uint32_t infernoFireLifetime = 0;
+    bool haveInfernoFireTick = false;
+    uint32_t infernoFireTickBegin = 0;
+    bool haveInfernoFireBurning = false;
+    uint32_t infernoFireIsBurning = 0;
+
+    bool world_scan_ready() const {
+        return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;
+    }
 
     uint32_t controllerPawn = 0;
     uint32_t controllerName = 0;

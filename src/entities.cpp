@@ -21,14 +21,149 @@ void copy_text(const char* src, char* dst, size_t dst_size) {
     dst[i] = '\0';
 }
 
+// 1.8.0: read the entity pointer for slot `idx`. The chunk pointer is read
+// first, then the entity pointer inside that chunk.
+uintptr_t read_entity(const Process& proc, uintptr_t entity_list, const Offsets& off, uint32_t idx) {
+    uintptr_t chunk = 0;
+    if (!proc.read(entity_chunk_slot(entity_list, off, idx), chunk) || chunk == 0) return 0;
+    uintptr_t entity = 0;
+    if (!proc.read(entity_in_chunk(chunk, off, idx), entity)) return 0;
+    return entity;
+}
+
 // Resolves a 32-bit entity handle through the entity-list chunks. Returns 0
 // on any failed read or out-of-range index.
 uintptr_t resolve_handle(const Process& proc, uintptr_t entity_list, const Offsets& off, uint32_t handle) {
     const uint32_t idx = handle & 0x7FFF;
     if (idx == 0 || idx == 0x7FFF) return 0;
-    uintptr_t ptr = 0;
-    if (!proc.read(entity_entry(entity_list, off, idx), ptr)) return 0;
-    return ptr;
+    return read_entity(proc, entity_list, off, idx);
+}
+
+bool read_designer_name(const Process& proc, uintptr_t entity, const Offsets& off, char* out,
+                        size_t size) {
+    uintptr_t identity = 0;
+    if (!proc.read(entity + off.entityIdentity, identity) || identity == 0) return false;
+    uintptr_t name_ptr = 0;
+    if (!proc.read(identity + off.entityDesignerName, name_ptr) || name_ptr == 0) return false;
+    char buf[48]{};
+    if (!proc.read_raw(name_ptr, buf, sizeof(buf) - 1)) return false;
+    buf[sizeof(buf) - 1] = '\0';
+    copy_text(buf, out, size);
+    return out[0] != '\0';
+}
+
+bool classify_world(const char* name, WorldKind& kind) {
+    if (std::strcmp(name, "smokegrenade_projectile") == 0) {
+        kind = WorldKind::Smoke;
+    } else if (std::strcmp(name, "flashbang_projectile") == 0) {
+        kind = WorldKind::Flash;
+    } else if (std::strcmp(name, "hegrenade_projectile") == 0) {
+        kind = WorldKind::HE;
+    } else if (std::strcmp(name, "molotov_projectile") == 0) {
+        kind = WorldKind::Molotov;
+    } else if (std::strcmp(name, "decoy_projectile") == 0) {
+        kind = WorldKind::Decoy;
+    } else if (std::strcmp(name, "inferno") == 0) {
+        kind = WorldKind::Fire;
+    } else if (std::strcmp(name, "weapon_c4") == 0) {
+        kind = WorldKind::DroppedC4;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+constexpr uint32_t kWorldScanChunks = 16;  // 16 * 512 = 8192 slots
+
+void scan_world_entities(const Process& proc, uintptr_t entity_list, const Offsets& off,
+                         WorldCache& cache) {
+    cache.count = 0;
+    const uint32_t per_chunk = 1u << off.entityChunkShift;
+    for (uint32_t c = 0; c < kWorldScanChunks && cache.count < kMaxWorldEsp; ++c) {
+        uintptr_t chunk = 0;
+        if (!proc.read(entity_list + off.entityListStart +
+                           static_cast<uintptr_t>(off.entityChunkStride) * c,
+                       chunk) ||
+            chunk == 0) {
+            continue;
+        }
+        for (uint32_t s = 0; s < per_chunk && cache.count < kMaxWorldEsp; ++s) {
+            const uint32_t idx = (c << off.entityChunkShift) | s;
+            if (idx == 0) continue;
+            uintptr_t entity = 0;
+            if (!proc.read(chunk + static_cast<uintptr_t>(off.entityStride) * s, entity) ||
+                entity == 0) {
+                continue;
+            }
+            char name[48]{};
+            if (!read_designer_name(proc, entity, off, name, sizeof(name))) continue;
+            WorldKind kind{};
+            if (!classify_world(name, kind)) continue;
+            cache.entries[cache.count++] = WorldCache::Entry{entity, kind};
+        }
+    }
+}
+
+void read_world_entities(const Process& proc, const Offsets& off, const WorldCache& cache,
+                         Snapshot& out) {
+    for (int i = 0; i < cache.count && out.world_count < kMaxWorldEsp; ++i) {
+        const auto& e = cache.entries[i];
+        uintptr_t scene = 0;
+        Vec3 origin{};
+        if (!proc.read(e.addr + off.pawnSceneNode, scene) || scene == 0) continue;
+        if (!proc.read(scene + off.sceneOrigin, origin) || !sane_vec(origin)) continue;
+        WorldEsp w{};
+        w.kind = e.kind;
+        w.origin = origin;
+        switch (e.kind) {
+            case WorldKind::Smoke:
+            case WorldKind::Flash:
+            case WorldKind::HE:
+            case WorldKind::Molotov:
+            case WorldKind::Decoy: {
+                proc.read(e.addr + off.grenadeDetonateTime, w.detonate_time);
+                if (e.kind == WorldKind::Smoke) {
+                    if (off.haveSmokeEffectTick) {
+                        proc.read(e.addr + off.smokeEffectTickBegin, w.effect_tick);
+                    }
+                    if (off.haveSmokeDidEffect) {
+                        uint8_t did = 0;
+                        if (proc.read(e.addr + off.smokeDidEffect, did)) w.active_effect = did != 0;
+                    }
+                    if (w.active_effect && off.haveSmokeDetonationPos) {
+                        Vec3 pos{};
+                        if (proc.read(e.addr + off.smokeDetonationPos, pos) && sane_vec(pos)) {
+                            w.origin = pos;
+                        }
+                    }
+                }
+                break;
+            }
+            case WorldKind::Fire: {
+                if (off.haveInfernoFireCount) proc.read(e.addr + off.infernoFireCount, w.fire_count);
+                if (off.haveInfernoFireLifetime) {
+                    proc.read(e.addr + off.infernoFireLifetime, w.fire_lifetime);
+                }
+                if (off.haveInfernoFireTick) proc.read(e.addr + off.infernoFireTickBegin, w.effect_tick);
+                if (off.haveInfernoFireBurning) {
+                    uint8_t burning = 0;
+                    if (proc.read(e.addr + off.infernoFireIsBurning, burning)) {
+                        w.active_effect = burning != 0;
+                    }
+                }
+                if (off.haveInfernoFirePositions && w.fire_count > 0) {
+                    Vec3 pos{};
+                    if (proc.read(e.addr + off.infernoFirePositions, pos) && sane_vec(pos)) {
+                        w.origin = pos;
+                    }
+                }
+                break;
+            }
+            case WorldKind::DroppedC4:
+                break;
+        }
+        out.world[out.world_count++] = w;
+    }
 }
 
 void read_bones(const Process& proc, uintptr_t scene, const Offsets& off, PlayerEsp& p) {
@@ -50,7 +185,8 @@ void read_bones(const Process& proc, uintptr_t scene, const Offsets& off, Player
 
 }  // namespace
 
-bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snapshot& out) {
+bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snapshot& out,
+                WorldCache* cache) {
     out = Snapshot{};
     if (client == 0) return false;
 
@@ -80,9 +216,8 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
     }
 
     for (int i = 0; i < kMaxPlayers; ++i) {
-        const uintptr_t controller_addr = entity_entry(entity_list, off, static_cast<uint32_t>(i + 1));
-        uintptr_t controller = 0;
-        if (!proc.read(controller_addr, controller) || controller == 0) continue;
+        const uintptr_t controller = read_entity(proc, entity_list, off, static_cast<uint32_t>(i + 1));
+        if (controller == 0) continue;
         if (controller == local_controller) continue;
 
         uint32_t pawn_handle = 0;
@@ -237,6 +372,15 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                 out.bomb = b;
             }
         }
+    }
+
+    if (cache && off.world_scan_ready()) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= cache->next_scan) {
+            scan_world_entities(proc, entity_list, off, *cache);
+            cache->next_scan = now + std::chrono::milliseconds(500);
+        }
+        read_world_entities(proc, off, *cache, out);
     }
 
     out.in_game = true;

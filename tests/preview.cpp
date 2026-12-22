@@ -150,6 +150,7 @@ Snapshot make_scene(bool alt) {
     snap.bomb.valid = true;
     snap.bomb.ticking = true;
     snap.bomb.site = 0;
+    snap.bomb.origin = world_at(1300.0f, 780.0f, 20.0f);
     if (alt) {
         snap.bomb.being_defused = true;
         snap.bomb.defuse_countdown = snap.curtime + 4.2f;
@@ -173,6 +174,9 @@ int main(int argc, char** argv) {
     bool late = false;
     bool four_k = false;
     bool paused = false;
+    bool world = false;
+    bool dropped = false;
+    bool advanced = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -183,6 +187,9 @@ int main(int argc, char** argv) {
         else if (a == "--late") late = true;
         else if (a == "--4k") four_k = true;
         else if (a == "--paused") paused = true;
+        else if (a == "--world") world = true;
+        else if (a == "--dropped") dropped = true;
+        else if (a == "--advanced") advanced = true;
         else out_path = a;
     }
 
@@ -203,6 +210,7 @@ int main(int argc, char** argv) {
         cfg.snapline = true;
         cfg.show_team = true;
     }
+    if (alt || world || advanced) cfg.advanced_ui = true;
     if (paused) cfg.enabled = false;
 
     Snapshot snap = idle ? Snapshot{} : make_scene(alt);
@@ -218,6 +226,42 @@ int main(int argc, char** argv) {
         snap.bomb.defuse_length = 10.0f;
         snap.bomb.defuse_countdown = snap.curtime + 8.0f;
         snap.bomb.blow_time = snap.curtime + 2.1f;
+    }
+    if (world) {
+        WorldEsp smoke{};
+        smoke.kind = WorldKind::Smoke;
+        smoke.origin = world_at(520.0f, 760.0f, 30.0f);
+        smoke.active_effect = true;
+        smoke.effect_tick = static_cast<int>((snap.curtime - 5.0f) * kGameTickRate);
+        snap.world[snap.world_count++] = smoke;
+        WorldEsp fire{};
+        fire.kind = WorldKind::Fire;
+        fire.origin = world_at(1450.0f, 820.0f, 30.0f);
+        fire.effect_tick = static_cast<int>((snap.curtime - 2.0f) * kGameTickRate);
+        fire.fire_lifetime = 7.0f;
+        fire.fire_count = 4;
+        fire.active_effect = true;
+        snap.world[snap.world_count++] = fire;
+        WorldEsp he{};
+        he.kind = WorldKind::HE;
+        he.origin = world_at(900.0f, 420.0f, 30.0f);
+        he.detonate_time = snap.curtime + 1.4f;
+        snap.world[snap.world_count++] = he;
+        WorldEsp flash{};
+        flash.kind = WorldKind::Flash;
+        flash.origin = world_at(1700.0f, 300.0f, 30.0f);
+        flash.detonate_time = snap.curtime + 0.8f;
+        snap.world[snap.world_count++] = flash;
+        PlayerEsp off = make_player(6, "off-screen", "AK-47", 30, 80, 100, 3, false, 2100.0f, 380.0f,
+                                    620.0f, 28.0f);
+        snap.players[snap.player_count++] = off;
+    }
+    if (dropped) {
+        snap.bomb = BombEsp{};
+        WorldEsp c4{};
+        c4.kind = WorldKind::DroppedC4;
+        c4.origin = world_at(1300.0f, 780.0f, 20.0f);
+        snap.world[snap.world_count++] = c4;
     }
     EspAnimator anim;
     if (idle) {
@@ -253,7 +297,7 @@ int main(int argc, char** argv) {
             opt.update_note = L"update " + widen_ascii(kWraithVersion) + L" ready";
             opt.update_ready = true;
         }
-        render_scene(g, snap, cfg, anim, opt, fonts);
+        render_scene(g, snap, effective_config(cfg), anim, opt, fonts);
 
         CLSID png{};
         if (get_encoder_clsid(L"image/png", &png) < 0) {

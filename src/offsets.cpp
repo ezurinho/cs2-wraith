@@ -166,6 +166,27 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveC4Arming = pullFieldOptional(fields, "C_C4.m_bStartedArming", c4StartedArming);
     haveC4CannotBeDefused =
         pullFieldOptional(fields, "C_PlantedC4.m_bCannotBeDefused", c4CannotBeDefused);
+    // 1.8.0: optional fields for the world scan (grenades, fire, dropped C4).
+    haveEntityIdentity = pullFieldOptional(fields, "CEntityInstance.m_pEntity", entityIdentity);
+    haveEntityDesignerName =
+        pullFieldOptional(fields, "CEntityIdentity.m_designerName", entityDesignerName);
+    haveGrenadeDetonateTime =
+        pullFieldOptional(fields, "C_BaseGrenade.m_flDetonateTime", grenadeDetonateTime);
+    haveSmokeEffectTick =
+        pullFieldOptional(fields, "C_SmokeGrenadeProjectile.m_nSmokeEffectTickBegin", smokeEffectTickBegin);
+    haveSmokeDidEffect =
+        pullFieldOptional(fields, "C_SmokeGrenadeProjectile.m_bDidSmokeEffect", smokeDidEffect);
+    haveSmokeDetonationPos =
+        pullFieldOptional(fields, "C_SmokeGrenadeProjectile.m_vSmokeDetonationPos", smokeDetonationPos);
+    haveInfernoFirePositions =
+        pullFieldOptional(fields, "C_Inferno.m_firePositions", infernoFirePositions);
+    haveInfernoFireCount = pullFieldOptional(fields, "C_Inferno.m_fireCount", infernoFireCount);
+    haveInfernoFireLifetime =
+        pullFieldOptional(fields, "C_Inferno.m_nFireLifetime", infernoFireLifetime);
+    haveInfernoFireTick =
+        pullFieldOptional(fields, "C_Inferno.m_nFireEffectTickBegin", infernoFireTickBegin);
+    haveInfernoFireBurning =
+        pullFieldOptional(fields, "C_Inferno.m_bFireIsBurning", infernoFireIsBurning);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

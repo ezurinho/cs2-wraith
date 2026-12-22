@@ -255,6 +255,128 @@ __declspec(noinline) void test_ui_round() {
     check(player_chips(p, true, chips) == 1 && chips[0].icon == 6, "kit chip has the plus icon");
 }
 
+// 1.8.0: off-screen arrows, world timers and the world scan rules.
+__declspec(noinline) void test_world_round() {
+    using namespace wraith;
+    ViewMatrix view;
+    view.m[0] = view.m[5] = view.m[10] = view.m[15] = 1.0f;
+    const float W = 1920.0f;
+    const float H = 1080.0f;
+    const float margin = 46.0f;
+    check(!offscreen_arrow(view, W, H, Vec3{0.0f, 0.0f, 1.0f}, margin).show, "center point has no arrow");
+    const ArrowPos right = offscreen_arrow(view, W, H, Vec3{2.0f, 0.0f, 1.0f}, margin);
+    check(right.show && std::fabs(right.x - (W - margin)) < 0.5f &&
+              std::fabs(right.y - H * 0.5f) < 0.5f && std::fabs(right.angle) < 0.01f,
+          "point to the right gives a right edge arrow");
+    const ArrowPos left = offscreen_arrow(view, W, H, Vec3{-2.0f, 0.0f, 1.0f}, margin);
+    check(left.show && std::fabs(left.x - margin) < 0.5f &&
+              std::fabs(std::fabs(left.angle) - 3.14159265f) < 0.01f,
+          "point to the left gives a left edge arrow");
+    const ArrowPos top = offscreen_arrow(view, W, H, Vec3{0.0f, 2.0f, 1.0f}, margin);
+    check(top.show && std::fabs(top.y - margin) < 0.5f && std::fabs(top.angle + 1.5707963f) < 0.01f,
+          "point above gives a top edge arrow");
+    const ArrowPos bottom = offscreen_arrow(view, W, H, Vec3{0.0f, -2.0f, 1.0f}, margin);
+    check(bottom.show && std::fabs(bottom.y - (H - margin)) < 0.5f &&
+              std::fabs(bottom.angle - 1.5707963f) < 0.01f,
+          "point below gives a bottom edge arrow");
+    ViewMatrix persp;
+    persp.m[0] = persp.m[5] = 1.0f;
+    persp.m[14] = 1.0f;
+    const ArrowPos behind = offscreen_arrow(persp, W, H, Vec3{0.0f, 0.0f, -1.0f}, margin);
+    check(behind.show && std::fabs(behind.y - (H - margin)) < 0.5f, "point behind the camera points down");
+    const ArrowPos behind_right = offscreen_arrow(persp, W, H, Vec3{1.0f, 0.0f, -1.0f}, margin);
+    check(behind_right.show && std::fabs(behind_right.x - (W - margin)) < 0.5f,
+          "point behind and right points right");
+    check(!offscreen_arrow(ViewMatrix{}, W, H, Vec3{1.0f, 0.0f, 1.0f}, margin).show,
+          "empty view matrix gives no arrow");
+
+    WorldEsp smoke{};
+    smoke.kind = WorldKind::Smoke;
+    smoke.active_effect = true;
+    smoke.effect_tick = 6400;  // 100 s
+    check(std::fabs(world_time_left(smoke, 105.0f) - 13.0f) < 0.01f, "active smoke counts from its tick");
+    smoke.active_effect = false;
+    smoke.detonate_time = 104.0f;
+    check(std::fabs(world_time_left(smoke, 100.0f) - 4.0f) < 0.01f, "smoke in the air counts to detonate");
+    WorldEsp fire{};
+    fire.kind = WorldKind::Fire;
+    fire.effect_tick = 6400;
+    fire.fire_lifetime = 7.0f;
+    check(std::fabs(world_time_left(fire, 102.0f) - 5.0f) < 0.01f, "fire counts from its tick and lifetime");
+    fire.fire_lifetime = 0.0f;
+    check(std::fabs(world_time_left(fire, 102.0f) - 5.0f) < 0.01f, "fire without lifetime uses 7 s");
+    WorldEsp he{};
+    he.kind = WorldKind::HE;
+    he.detonate_time = 101.5f;
+    check(std::fabs(world_time_left(he, 100.0f) - 1.5f) < 0.01f, "grenade counts to detonate");
+    check(world_time_text(he, 100.0f) == L"1.5s", "grenade timer text");
+    WorldEsp dropped{};
+    dropped.kind = WorldKind::DroppedC4;
+    check(world_time_left(dropped, 100.0f) == 0.0f && world_time_text(dropped, 100.0f).empty(),
+          "dropped C4 has no timer");
+    check(std::wstring(world_label(WorldKind::Smoke)) == L"SMOKE" &&
+              std::wstring(world_label(WorldKind::Fire)) == L"FIRE" &&
+              std::wstring(world_label(WorldKind::DroppedC4)) == L"C4",
+          "world labels");
+    check(world_color(WorldKind::HE).a == 255 && world_color(WorldKind::Smoke).a == 255,
+          "world colors are opaque");
+
+    Config cfg;
+    Snapshot snap;
+    snap.in_game = true;
+    snap.view = view;
+    PlayerEsp on{};
+    on.index = 1;
+    on.origin = Vec3{-0.5f, -0.5f, 0.0f};
+    on.head = Vec3{-0.5f, 0.5f, 0.0f};
+    snap.players[snap.player_count++] = on;
+    PlayerEsp off{};
+    off.index = 2;
+    off.origin = Vec3{1.5f, -0.5f, 0.0f};
+    off.head = Vec3{1.5f, 0.5f, 0.0f};
+    snap.players[snap.player_count++] = off;
+    EspAnimator anim;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, W, H, 0.05f);
+    check(anim.arrow_alpha[1] < 0.05f, "on-screen enemy has no arrow");
+    check(anim.arrow_alpha[2] > 0.95f, "off-screen enemy gets an arrow");
+    snap.players[1].teammate = true;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, W, H, 0.05f);
+    check(anim.arrow_alpha[2] < 0.05f, "teammate off-screen has no arrow");
+    snap.players[1].teammate = false;
+    cfg.animations = false;
+    anim.update(snap, cfg, W, H, 0.05f);
+    check(anim.arrow_alpha[2] == 1.0f, "arrow jumps in with animations off");
+    cfg.animations = true;
+    cfg.enabled = false;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, W, H, 0.05f);
+    check(anim.arrow_alpha[2] < 0.05f, "paused overlay hides arrows");
+    cfg.enabled = true;
+    snap.player_count = 1;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, W, H, 0.05f);
+    check(anim.arrow_alpha[2] < 0.05f, "arrow fades when the player is gone");
+
+    Config simple;
+    simple.money = true;
+    simple.ping = true;
+    simple.armor_bar = true;
+    simple.snapline = true;
+    simple.firing_dot = true;
+    simple.offscreen_arrows = true;
+    simple.grenades = true;
+    simple.bomb_marker = true;
+    simple.status_flags = true;
+    const Config eff_simple = effective_config(simple);
+    check(!eff_simple.money && !eff_simple.ping && !eff_simple.armor_bar && !eff_simple.snapline &&
+              !eff_simple.firing_dot && !eff_simple.offscreen_arrows && !eff_simple.grenades,
+          "simple mode hides the extra elements");
+    check(eff_simple.bomb_marker && eff_simple.status_flags, "simple mode keeps bomb marker and chips");
+    simple.advanced_ui = true;
+    const Config eff_adv = effective_config(simple);
+    check(eff_adv.money && eff_adv.ping && eff_adv.armor_bar && eff_adv.snapline && eff_adv.firing_dot &&
+              eff_adv.offscreen_arrows && eff_adv.grenades,
+          "advanced mode shows everything");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -299,6 +421,19 @@ int main(int argc, char** argv) {
     check(off.haveC4Arming && off.c4StartedArming > 0, "C4 arming offset present");
     check(off.haveC4CannotBeDefused && off.c4CannotBeDefused > 0,
           "C4 cannot-be-defused offset present");
+    // 1.8.0: world entities (grenades, fire, dropped C4) and the entity name.
+    check(off.haveEntityIdentity && off.entityIdentity > 0, "entity identity offset present");
+    check(off.haveEntityDesignerName && off.entityDesignerName > 0, "entity designer name offset present");
+    check(off.haveGrenadeDetonateTime && off.grenadeDetonateTime > 0, "grenade detonate time offset present");
+    check(off.haveSmokeEffectTick && off.smokeEffectTickBegin > 0, "smoke effect tick offset present");
+    check(off.haveSmokeDidEffect && off.smokeDidEffect > 0, "smoke did-effect offset present");
+    check(off.haveSmokeDetonationPos && off.smokeDetonationPos > 0, "smoke detonation pos offset present");
+    check(off.haveInfernoFirePositions && off.infernoFirePositions > 0, "inferno fire positions offset present");
+    check(off.haveInfernoFireCount && off.infernoFireCount > 0, "inferno fire count offset present");
+    check(off.haveInfernoFireLifetime && off.infernoFireLifetime > 0, "inferno fire lifetime offset present");
+    check(off.haveInfernoFireTick && off.infernoFireTickBegin > 0, "inferno fire tick offset present");
+    check(off.haveInfernoFireBurning && off.infernoFireIsBurning > 0, "inferno fire burning offset present");
+    check(off.world_scan_ready(), "world scan is ready with the full dump");
     // An offsets file without the optional fields still loads, features off.
     {
         std::ifstream src(offsets_path);
@@ -420,7 +555,7 @@ int main(int argc, char** argv) {
     check(std::string(weapon_name(49)) == "C4", "item 49 is C4");
     check(std::string(weapon_name(7)) == "AK-47", "item 7 is AK-47");
 
-    // ---- entity list addressing ----
+    // ---- entity list addressing (1.8.0: chunk pointer is read first) ----
     {
         Offsets eo;
         eo.entityListStart = 0x10;
@@ -428,13 +563,21 @@ int main(int argc, char** argv) {
         eo.entityChunkShift = 9;
         eo.entityChunkStride = 0x8;
         const uintptr_t base = 0x100000;
-        check(entity_entry(base, eo, 0) == base + 0x10, "entity slot 0");
-        check(entity_entry(base, eo, 1) == base + 0x10 + 0x70, "entity slot 1");
-        check(entity_entry(base, eo, 512) == base + 0x10 + 0x8, "entity slot 512 starts chunk 1");
-        check(entity_entry(base, eo, 513) == base + 0x10 + 0x8 + 0x70, "entity slot 513 in chunk 1");
+        const uintptr_t chunk = 0x200000;
+        check(entity_chunk_slot(base, eo, 0) == base + 0x10, "chunk slot for entity 0");
+        check(entity_chunk_slot(base, eo, 1) == base + 0x10, "entity 1 is in chunk 0");
+        check(entity_chunk_slot(base, eo, 512) == base + 0x10 + 0x8, "entity 512 starts chunk 1");
+        check(entity_chunk_slot(base, eo, 513) == base + 0x10 + 0x8, "entity 513 is in chunk 1");
+        check(entity_in_chunk(chunk, eo, 0) == chunk, "entity 0 is the first slot");
+        check(entity_in_chunk(chunk, eo, 1) == chunk + 0x70, "entity 1 is the second slot");
+        check(entity_in_chunk(chunk, eo, 512) == chunk, "entity 512 is the first slot of its chunk");
+        check(entity_in_chunk(chunk, eo, 513) == chunk + 0x70,
+              "entity 513 is the second slot of its chunk");
         eo.entityChunkShift = 4;  // 16 slots per chunk
-        check(entity_entry(base, eo, 20) == base + 0x10 + 0x8 + 0x70 * 4,
-              "entity slot addressing follows entityChunkShift");
+        check(entity_chunk_slot(base, eo, 20) == base + 0x10 + 0x8,
+              "chunk slot follows entityChunkShift");
+        check(entity_in_chunk(chunk, eo, 20) == chunk + 0x70 * 4,
+              "slot inside the chunk follows entityChunkShift");
     }
 
     // ---- window tracking (1.4.0) ----
@@ -993,6 +1136,7 @@ int main(int argc, char** argv) {
 
     test_bomb_extras();
     test_ui_round();
+    test_world_round();
 
     // ---- world to screen ----
     {
@@ -1042,6 +1186,11 @@ int main(int argc, char** argv) {
         cfg.firing_dot = false;
         cfg.animations = false;
         cfg.auto_update = false;
+        cfg.bomb_marker = false;
+        cfg.grenades = false;
+        cfg.offscreen_arrows = false;
+        cfg.advanced_ui = true;
+        cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
         cfg.update_key = "F11";
         cfg.enemy_color = Rgba{1, 2, 3, 200};
@@ -1062,6 +1211,13 @@ int main(int argc, char** argv) {
         check(!loaded.status_flags && !loaded.firing_dot, "1.1.0 flags round-trip");
         check(!loaded.animations, "animations flag round-trips");
         check(!loaded.auto_update, "auto_update flag round-trips");
+        check(!loaded.bomb_marker && !loaded.grenades && !loaded.offscreen_arrows,
+              "1.8.0 flags round-trip");
+        Config defaults2;
+        check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
+              "1.8.0 flags default on");
+        check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
+        check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
         Config defaults;
         check(defaults.auto_update && defaults.update_key == "F10", "auto_update defaults on with F10");
@@ -1096,6 +1252,8 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-config7c.json", cerr), "non-bool auto_update rejected");
         std::ofstream(tmp_dir / "bad-config7d.json") << "{\"update_key\": \"NOPE\"}";
         check(!refused.load(tmp_dir / "bad-config7d.json", cerr), "unknown update_key rejected");
+        std::ofstream(tmp_dir / "bad-config-mode.json") << "{\"ui_mode\": \"fancy\"}";
+        check(!refused.load(tmp_dir / "bad-config-mode.json", cerr), "unknown ui_mode rejected");
         std::ofstream(tmp_dir / "bad-config8.json") << "{\"max_distance\": 10001}";
         check(!refused.load(tmp_dir / "bad-config8.json", cerr), "max_distance above 10000 rejected");
         {
@@ -1241,7 +1399,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.7.0"},
+            {"tag_name", "v1.8.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -1253,7 +1411,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.7.0" && info.tag == "v1.7.0", "release version from tag");
+        check(info.version == "1.8.0" && info.tag == "v1.8.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -1331,16 +1489,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.7.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.8.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.7.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.8.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -1373,13 +1531,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.7.0",
+            check(res.state == UpdateResult::State::Staged && res.version == "1.8.0",
                   ("check_and_stage stages 1.7.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.7.0", "staged_update_version reads 1.7.0");
+            check(staged_update_version(stage_dir) == "1.8.0", "staged_update_version reads 1.8.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.7.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.8.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -1533,7 +1691,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.7.0";
+            uopt.current_version = "1.8.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1545,7 +1703,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.8.0";
+            uopt.current_version = "1.9.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1562,13 +1720,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.7.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.8.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -1577,39 +1735,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.9.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

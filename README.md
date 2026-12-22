@@ -24,15 +24,19 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / C4 / PLANTING / KIT (config: `status_flags`). RELOAD shows while the enemy's active weapon is reloading. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed, and KIT when the player carries a defuse kit.
 - Firing glow at the box corner while the player's shots counter keeps rising (config: `firing_dot`)
 - Planted C4 card: site, countdown and progress bar from the game's own fuse and defuse lengths. While defusing it shows `DEFUSE OK` when the defuse will finish before the bomb blows, `TOO LATE` when the bomb blows first (with the bomb fuse), the defuser name (`by <name>` or `by you`), and a `KIT` / `NO KIT` tag. A bomb that cannot be defused shows `NO DEFUSE`. The card pulses under 5 seconds and shows `DEFUSED` for a moment.
+- Bomb marker in the world: icon, site and timer on the planted C4, an edge arrow when it is off screen, and a marker on the dropped C4 with its distance (config: `bomb_marker`)
+- Grenade ESP: grenades in the air with a countdown, smoke timer and fire timer, each with a small icon and a label (config: `grenades`)
+- Off-screen arrows: enemies outside the view get an arrow at the screen edge with their distance; they fade in and out (config: `offscreen_arrows`)
+- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, snaplines, firing dot, arrows, grenades). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
 - Paused pill: when `F8` turns the overlay off in a match, a small pill at the top center says `paused` with the toggle key and `to resume`. It fades in and out.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
 - Live config reload: edit `config.json` while it runs; a bad file keeps the old config and shows the error in the header
-- Header bar with brand mark, ON/OFF badge, key caps for the active hotkeys and live status. Short messages show there too: `offsets reloaded` or `offsets reload failed: ...` after `F9`, and `config reloaded` after a live edit.
+- Header bar with brand mark, ON/OFF badge, Simple/Advanced switch, key caps for the active hotkeys and live status. Short messages show there too: `offsets reloaded` or `offsets reload failed: ...` after `F9`, `config reloaded` after a live edit, and `mode: simple` / `mode: advanced` after `F7`.
 - Auto-update: checks GitHub releases, verifies SHA-256, stages the new exe and offsets, installs on the next start or with `F10` (config: `auto_update`)
 - Smooth fades, bar smoothing, chip slide and glow fade; `animations: false` jumps to the end value
 - Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps` (frames between redraws are merged into the latest one; fonts are built once and reused)
-- Everything tunable in `config.json`, hotkeys: `F8` toggle, `F9` reload offsets, `F10` install update (when ready), `END` exit (configurable; the header shows the active keys)
+- Everything tunable in `config.json`, hotkeys: `F8` toggle, `F7` Simple/Advanced, `F9` reload offsets, `F10` install update (when ready), `END` exit (configurable; the header shows the active keys)
 
 ## Build
 
@@ -51,10 +55,12 @@ cmake --build build --config Release --parallel
 
 The exe and `offsets.json` end up in `build\Release\`. `config.json` is created
 next to the exe on first run. `cs2-wraith-preview` takes `--alt` (full boxes,
-armor, money, ping, snaplines, team), `--idle` (waiting header), `--update`
-(update ready note), `--defused` (defused C4 card), `--late` (defuse that will
-not finish in time), `--4k` (3840x2160 canvas at scale 2), `--paused` (paused
-pill and OFF header) and `--no-bg` (transparent PNG).
+armor, money, ping, snaplines, team, Advanced mode), `--idle` (waiting header),
+`--update` (update ready note), `--defused` (defused C4 card), `--late` (defuse
+that will not finish in time), `--4k` (3840x2160 canvas at scale 2), `--paused`
+(paused pill and OFF header), `--world` (grenades, fire and an off-screen
+enemy arrow, Advanced mode), `--dropped` (dropped C4 marker), `--advanced`
+(Advanced mode with the default scene) and `--no-bg` (transparent PNG).
 
 ## Auto-update
 
@@ -78,7 +84,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.7.0 ready` and the
+- When an update is ready the header shows `update 1.8.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -148,14 +154,19 @@ Ranges are checked on load.
   "snapline": false,
   "spotted_color": true,
   "bomb": true,
+  "bomb_marker": true,
+  "grenades": true,
+  "offscreen_arrows": true,
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
   "auto_update": true,
+  "ui_mode": "simple",
   "max_distance": 3000.0,
   "reader_hz": 120,
   "render_fps": 90,
   "toggle_key": "F8",
+  "mode_key": "F7",
   "reload_key": "F9",
   "exit_key": "END",
   "update_key": "F10",
@@ -165,6 +176,13 @@ Ranges are checked on load.
   "text_color": "#F2F2F2"
 }
 ```
+
+`ui_mode` is `"simple"` (default) or `"advanced"`. Simple hides the extra
+elements (money, ping, armor bar, snaplines, firing dot, off-screen arrows,
+grenades); Advanced shows everything as configured. `mode_key` (default `F7`)
+switches the mode and saves it to `config.json`; the header shows the current
+mode. `bomb_marker`, `grenades` and `offscreen_arrows` default to `true` and
+are used in Advanced mode.
 
 `reader_hz` (30..1000) is the memory-read poll rate; `render_fps` (30..360)
 caps how often the overlay redraws — frames read between redraws are merged
@@ -192,11 +210,21 @@ view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
 
 - `client.dll` base from a Toolhelp module walk, then pointer chains off
   `dwEntityList`, `dwLocalPlayerPawn`, `dwViewMatrix`, `dwGlobalVars`, `dwPlantedC4`.
-- Entity list: 64 controller slots, `0x70` stride inside 8-byte chunks (512
-  entities per chunk). Each controller's `m_hPawn` handle resolves to a pawn.
+- Entity list: a chunk array at `entityList + 0x10` (8-byte chunk pointers,
+  512 slots per chunk). Slot `idx` reads the chunk pointer at
+  `entityList + 0x10 + 8 * (idx >> 9)`, then the entity pointer at
+  `chunk + 0x70 * (idx & 0x1FF)`. Controllers are slots 1..64; each
+  controller's `m_hPawn` handle resolves to a pawn through the same table.
 - Player origin from `CGameSceneNode::m_vecAbsOrigin`; bones from
   `*(scene + m_modelState + 0x80)` (32-byte bone records).
 - Weapon definition index from `C_EconEntity -> m_AttributeManager -> m_Item -> m_iItemDefinitionIndex`.
+- World entities (grenades, fire, dropped C4): every 500 ms the reader walks
+  the first 16 chunks (8192 slots), reads each entity's designer name through
+  `m_pEntity -> m_designerName`, and keeps the addresses of
+  `smokegrenade_projectile`, `flashbang_projectile`, `hegrenade_projectile`,
+  `molotov_projectile`, `decoy_projectile`, `inferno` and `weapon_c4`. Each
+  frame only those few entities are read: origin, detonate time, smoke tick,
+  fire lifetime and fire tick.
 
 ## Detection
 
@@ -228,7 +256,7 @@ src/main.cpp          hotkeys, reader thread, message pump, config watch
 src/process.*         read-only process handle + module base
 src/game_window.*     finds the CS2 window client area
 src/window_track.hpp  pure window pick and viewport rules
-src/entities.*        snapshot of players, weapon, bones, bomb
+src/entities.*        snapshot of players, weapon, bones, bomb, world entities
 src/esp_style.hpp     pure layout, palette, formatting and animation state
 src/esp_render.*      GDI+ drawing shared by the overlay and the preview
 src/overlay.*         layered window, surface and message pump
@@ -247,17 +275,19 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **399 checks, 0 failures** at 1.7.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **447 checks, 0 failures** at 1.8.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
   PLANTING, KIT and chip icons), bomb text, defuse outcome (DEFUSE OK / TOO
   LATE), defuser name, KIT / NO KIT / NO DEFUSE tags, defused state, the
   animation logic, the paused pill fade, the responsive `ui_scale` rule, the
-  header toast, the `render_fps` frame pacer and the auto-update flow: semver,
-  SHA-256, URL allowlist, release JSON, a local HTTP mock server with redirects,
-  download, staging, apply, backup, rollback and every fail-closed path
-  (including a checksum file without a GitHub digest).
+  entity list chunk addressing, the off-screen arrow math, the world timers
+  (smoke, fire, grenades), the Simple / Advanced rules, the header toast, the
+  `render_fps` frame pacer and the auto-update flow: semver, SHA-256, URL
+  allowlist, release JSON, a local HTTP mock server with redirects, download,
+  staging, apply, backup, rollback and every fail-closed path (including a
+  checksum file without a GitHub digest).
 - `python tools/test_update_offsets.py` runs offline (11 tests): parent-chain
   lookup, missing required field fails, missing optional field is skipped with a
   warning, and the generator field lists match `src/offsets.cpp` and
@@ -276,7 +306,10 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   attached in this environment.
 - **Not tested against a live CS2 match or a live anti-cheat.** No game process was
   opened in this environment. The offsets come from a public dump; check them with
-  the selftest and test on an account you can lose.
+  the selftest and test on an account you can lose. The 1.8.0 entity list fix
+  follows the chunk-pointer layout used by two open-source CS2 readers
+  (IMXNOOBX/cs2-external-esp and tiansongyu/cs2_cheat); the selftest checks the
+  address math, not a live game.
 - The overlay window was not opened on the user's desktop; the selftest, preview and build ran headless.
 
 ## License

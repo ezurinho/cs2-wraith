@@ -317,6 +317,137 @@ void draw_shield_icon(Graphics& g, float cx, float cy, float r, const Rgba& colo
     g.FillPolygon(&br, pts, 5);
 }
 
+// 1.8.0: small vector icons for world markers (grenades, fire, C4).
+void draw_world_icon(Graphics& g, WorldKind kind, float cx, float cy, float r, const Rgba& color,
+                     float alpha) {
+    const Color c = rgba(color, alpha);
+    SolidBrush br(c);
+    Pen pen(c, 1.5f);
+    pen.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    switch (kind) {
+        case WorldKind::Smoke: {
+            g.FillEllipse(&br, cx - r * 0.95f, cy - r * 0.15f, r * 1.1f, r * 1.1f);
+            g.FillEllipse(&br, cx - r * 0.35f, cy - r * 0.75f, r * 1.25f, r * 1.25f);
+            g.FillEllipse(&br, cx + r * 0.05f, cy - r * 0.10f, r * 1.0f, r * 1.0f);
+            break;
+        }
+        case WorldKind::Flash: {
+            draw_chip_icon(g, 0, cx, cy, r, color, alpha);
+            break;
+        }
+        case WorldKind::HE: {
+            g.FillEllipse(&br, cx - r * 0.42f, cy - r * 0.42f, r * 0.84f, r * 0.84f);
+            for (int i = 0; i < 8; ++i) {
+                const float a = static_cast<float>(i) * 3.14159265f / 4.0f;
+                g.DrawLine(&pen, cx + std::cos(a) * r * 0.62f, cy + std::sin(a) * r * 0.62f,
+                           cx + std::cos(a) * r, cy + std::sin(a) * r);
+            }
+            break;
+        }
+        case WorldKind::Molotov:
+        case WorldKind::Fire: {
+            PointF pts[5] = {PointF(cx, cy - r), PointF(cx + r * 0.62f, cy - r * 0.05f),
+                             PointF(cx + r * 0.45f, cy + r * 0.72f),
+                             PointF(cx - r * 0.45f, cy + r * 0.72f),
+                             PointF(cx - r * 0.62f, cy - r * 0.05f)};
+            g.FillPolygon(&br, pts, 5);
+            SolidBrush inner(rgba(lighten(color, 0.55f), alpha));
+            g.FillEllipse(&inner, cx - r * 0.24f, cy + r * 0.05f, r * 0.48f, r * 0.55f);
+            break;
+        }
+        case WorldKind::Decoy: {
+            g.FillRectangle(&br, cx - r * 0.8f, cy - r * 0.35f, r * 0.7f, r * 0.7f);
+            PointF pts[3] = {PointF(cx - r * 0.15f, cy - r * 0.35f), PointF(cx + r * 0.35f, cy - r * 0.85f),
+                             PointF(cx + r * 0.35f, cy + r * 0.85f)};
+            g.FillPolygon(&br, pts, 3);
+            g.FillRectangle(&br, cx - r * 0.15f, cy - r * 0.35f, r * 0.5f, r * 0.7f);
+            g.DrawArc(&pen, cx - r * 0.1f, cy - r * 0.55f, r * 1.0f, r * 1.1f, -55.0f, 110.0f);
+            g.DrawArc(&pen, cx - r * 0.1f, cy - r * 0.85f, r * 1.6f, r * 1.7f, -50.0f, 100.0f);
+            break;
+        }
+        case WorldKind::DroppedC4: {
+            draw_bomb_icon(g, cx, cy + 1.0f, r * 0.9f, color, alpha);
+            break;
+        }
+    }
+}
+
+// 1.8.0: edge arrow with a small label pill.
+void draw_edge_arrow(Graphics& g, const RenderFonts& fonts, const ArrowPos& ap, const Rgba& color,
+                     float alpha, const std::wstring& label) {
+    if (!ap.show || alpha <= 0.01f) return;
+    const float s = 11.0f;
+    const float ca = std::cos(ap.angle);
+    const float sa = std::sin(ap.angle);
+    PointF tri[3] = {
+        PointF(ap.x + ca * s, ap.y + sa * s),
+        PointF(ap.x - ca * s * 0.62f - sa * s * 0.74f, ap.y - sa * s * 0.62f + ca * s * 0.74f),
+        PointF(ap.x - ca * s * 0.62f + sa * s * 0.74f, ap.y - sa * s * 0.62f - ca * s * 0.74f),
+    };
+    Pen outline(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 3.2f);
+    outline.SetLineJoin(LineJoinRound);
+    g.DrawPolygon(&outline, tri, 3);
+    SolidBrush fill(rgba(color, alpha));
+    g.FillPolygon(&fill, tri, 3);
+    if (label.empty()) return;
+    const SizeF ts = measure_text(g, label, fonts.chip);
+    const float pw = ts.Width + 12.0f;
+    const float ph = 16.0f;
+    const float lx = ap.x - ca * 30.0f;
+    const float ly = ap.y - sa * 30.0f;
+    const EspRect pill{lx - pw * 0.5f, ly - ph * 0.5f, pw, ph};
+    SolidBrush pfill(Color(alpha_byte((196.0f / 255.0f) * alpha), 10, 12, 17));
+    fill_round(g, pfill, pill, ph * 0.5f);
+    Pen ppen(rgba(color, alpha * 0.75f), 1.0f);
+    stroke_round(g, ppen, EspRect{pill.x + 0.5f, pill.y + 0.5f, pill.w - 1.0f, pill.h - 1.0f},
+                 ph * 0.5f);
+    draw_text(g, label, fonts.chip, rgba(color, alpha), pill, StringAlignmentCenter,
+              StringAlignmentCenter);
+}
+
+// 1.8.0: marker for a world entity: dot at the point, icon badge above,
+// label pill below.
+void draw_world_marker(Graphics& g, const RenderFonts& fonts, float x, float y, WorldKind kind,
+                       const Rgba& color, float alpha, const std::wstring& label,
+                       const std::wstring& time_text, float time, bool animate) {
+    if (alpha <= 0.01f) return;
+    const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 5.0f) : 0.5f;
+    SolidBrush halo(rgba(color, alpha * (0.16f + 0.10f * pulse)));
+    g.FillEllipse(&halo, x - 7.0f, y - 7.0f, 14.0f, 14.0f);
+    SolidBrush dot(rgba(color, alpha));
+    g.FillEllipse(&dot, x - 3.0f, y - 3.0f, 6.0f, 6.0f);
+    Pen ring(Color(alpha_byte(0.65f * alpha), 0, 0, 0), 1.4f);
+    g.DrawEllipse(&ring, x - 3.0f, y - 3.0f, 6.0f, 6.0f);
+
+    const float badge = 24.0f;
+    const EspRect br{x - badge * 0.5f, y - 14.0f - badge, badge, badge};
+    Pen stem(rgba(color, alpha * 0.55f), 1.2f);
+    g.DrawLine(&stem, x, y - 14.0f, x, y - 4.0f);
+    draw_shadow(g, br, 8.0f, alpha * 0.8f);
+    draw_glass(g, br, 8.0f, alpha, 208.0f);
+    Pen bpen(rgba(color, alpha * 0.85f), 1.2f);
+    stroke_round(g, bpen, EspRect{br.x + 0.6f, br.y + 0.6f, br.w - 1.2f, br.h - 1.2f}, 8.0f);
+    draw_world_icon(g, kind, br.x + badge * 0.5f, br.y + badge * 0.5f, 6.2f, color, alpha);
+
+    std::wstring text = label;
+    if (!time_text.empty()) {
+        if (!text.empty()) text += L" ";
+        text += time_text;
+    }
+    if (text.empty()) return;
+    const SizeF ts = measure_text(g, text, fonts.chip);
+    const float pw = ts.Width + 14.0f;
+    const float ph = 17.0f;
+    const EspRect pill{x - pw * 0.5f, y + 7.0f, pw, ph};
+    SolidBrush pfill(Color(alpha_byte((206.0f / 255.0f) * alpha), 10, 12, 17));
+    fill_round(g, pfill, pill, ph * 0.5f);
+    Pen ppen(rgba(color, alpha * 0.70f), 1.0f);
+    stroke_round(g, ppen, EspRect{pill.x + 0.5f, pill.y + 0.5f, pill.w - 1.0f, pill.h - 1.0f},
+                 ph * 0.5f);
+    draw_text(g, text, fonts.chip, rgba(color, alpha), pill, StringAlignmentCenter,
+              StringAlignmentCenter);
+}
+
 void draw_corners(Graphics& g, const Pen& pen, float left, float top, float width, float height) {
     const float arm = std::clamp(std::min(width, height) * 0.26f, 7.0f, 22.0f);
     g.DrawLine(&pen, left, top, left + arm, top);
@@ -750,6 +881,19 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     const std::wstring state = cfg.enabled ? L"ON" : L"OFF";
     const SizeF state_sz = measure_text(g, state, fonts.key);
     const float badge_w = state_sz.Width + badge_pad * 2.0f;
+    // 1.8.0: Simple / Advanced segmented badge in the header.
+    const std::wstring mode_simple = L"SIMPLE";
+    const std::wstring mode_adv = L"ADVANCED";
+    const SizeF simple_sz = measure_text(g, mode_simple, fonts.chip);
+    const SizeF adv_sz = measure_text(g, mode_adv, fonts.chip);
+    const float seg_pad = 8.0f;
+    const float seg_h = 16.0f;
+    const float seg_gap = 2.0f;
+    const float seg_outer = 2.0f;
+    const float simple_w = simple_sz.Width + seg_pad * 2.0f;
+    const float adv_w = adv_sz.Width + seg_pad * 2.0f;
+    const float mode_h = seg_h + seg_outer * 2.0f;
+    const float mode_w = seg_outer * 2.0f + simple_w + seg_gap + adv_w;
 
     struct KeyHint {
         std::wstring key;
@@ -767,6 +911,7 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
         keys.push_back(std::move(kh));
     };
     add_key(cfg.toggle_key, L"toggle");
+    add_key(cfg.mode_key, L"mode");
     add_key(cfg.reload_key, L"reload");
     add_key(cfg.exit_key, L"exit");
     if (opt.update_ready) add_key(cfg.update_key, L"install");
@@ -793,7 +938,7 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     float note_text_w = note_sz.Width;
     float note_w = note.empty() ? 0.0f : dot_part + note_text_w;
 
-    float w = pad_x + mark + gap + brand_sz.Width + gap + badge_w;
+    float w = pad_x + mark + gap + brand_sz.Width + gap + badge_w + sep + mode_w;
     w += sep * 2.0f;
     for (std::size_t i = 0; i < keys.size(); ++i) {
         w += keys[i].key_sz.Width + key_pad * 2.0f + key_label_gap + keys[i].label_sz.Width;
@@ -838,6 +983,7 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
 
     float cx = x + pad_x;
     const float cy = y + h * 0.5f;
+    const Rgba muted = muted_text(cfg);
     draw_brand_mark(g, cx, cy - mark * 0.5f, mark, 1.0f);
     cx += mark + gap;
     draw_text(g, brand, fonts.brand, rgba(cfg.text_color, 1.0f),
@@ -861,7 +1007,33 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
         cx += sep * 0.5f;
     };
     draw_sep();
-    const Rgba muted = muted_text(cfg);
+    {
+        const EspRect mode_r{cx, cy - mode_h * 0.5f, mode_w, mode_h};
+        SolidBrush mfill(Color(alpha_byte((150.0f / 255.0f)), 10, 12, 17));
+        fill_round(g, mfill, mode_r, mode_h * 0.5f);
+        Pen mpen(Color(72, 255, 255, 255), 1.0f);
+        stroke_round(g, mpen, EspRect{mode_r.x + 0.5f, mode_r.y + 0.5f, mode_r.w - 1.0f, mode_r.h - 1.0f},
+                     mode_h * 0.5f);
+        const bool adv = cfg.advanced_ui;
+        const Rgba mode_c = adv ? Rgba{186, 170, 255, 255} : Rgba{111, 211, 255, 255};
+        const float simple_x = mode_r.x + seg_outer;
+        const float adv_x = simple_x + simple_w + seg_gap;
+        const EspRect active = adv ? EspRect{adv_x, mode_r.y + seg_outer, adv_w, seg_h}
+                                   : EspRect{simple_x, mode_r.y + seg_outer, simple_w, seg_h};
+        SolidBrush afill(rgba(mode_c, 0.24f));
+        fill_round(g, afill, active, seg_h * 0.5f);
+        Pen apen(rgba(mode_c, 0.70f), 1.0f);
+        stroke_round(g, apen, EspRect{active.x + 0.5f, active.y + 0.5f, active.w - 1.0f, active.h - 1.0f},
+                     seg_h * 0.5f);
+        draw_text(g, mode_simple, fonts.chip, rgba(adv ? muted : mode_c, 1.0f),
+                  EspRect{simple_x, mode_r.y, simple_w, mode_h}, StringAlignmentCenter,
+                  StringAlignmentCenter, !adv);
+        draw_text(g, mode_adv, fonts.chip, rgba(adv ? mode_c : muted, 1.0f),
+                  EspRect{adv_x, mode_r.y, adv_w, mode_h}, StringAlignmentCenter, StringAlignmentCenter,
+                  adv);
+        cx += mode_w;
+    }
+    draw_sep();
     for (std::size_t i = 0; i < keys.size(); ++i) {
         const auto& k = keys[i];
         const float kw = k.key_sz.Width + key_pad * 2.0f;
@@ -918,6 +1090,40 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     // alpha fills in GDI+; the look is almost the same.
     g.SetCompositingQuality(CompositingQualityDefault);
 
+    // 1.8.0: world markers for grenades, fire and the dropped C4.
+    if (cfg.grenades || (cfg.bomb && cfg.bomb_marker)) {
+        for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
+            const WorldEsp& w = snap.world[i];
+            if (w.kind == WorldKind::DroppedC4) {
+                if (!cfg.bomb || !cfg.bomb_marker || snap.bomb.valid) continue;
+                const float dist = distance_3d(w.origin, snap.local_origin);
+                if (dist > cfg.max_distance) continue;
+                Vec2 pos{};
+                if (!snap.view.world_to_screen(Vec3{w.origin.x, w.origin.y, w.origin.z + 8.0f}, W, H,
+                                               pos)) {
+                    continue;
+                }
+                wchar_t buf[32]{};
+                std::swprintf(buf, 32, L"%.0fm", dist);
+                draw_world_marker(g, fonts, pos.x, pos.y, w.kind, world_color(w.kind), 1.0f, L"C4", buf,
+                                  anim.time, cfg.animations);
+                continue;
+            }
+            if (!cfg.grenades) continue;
+            const float dist = distance_3d(w.origin, snap.local_origin);
+            if (dist > cfg.max_distance) continue;
+            if (world_time_left(w, snap.curtime) <= 0.0f) continue;
+            Vec2 pos{};
+            if (!snap.view.world_to_screen(Vec3{w.origin.x, w.origin.y, w.origin.z + 10.0f}, W, H,
+                                           pos)) {
+                continue;
+            }
+            draw_world_marker(g, fonts, pos.x, pos.y, w.kind, world_color(w.kind), 1.0f,
+                              world_label(w.kind), world_time_text(w, snap.curtime), anim.time,
+                              cfg.animations);
+        }
+    }
+
     std::array<int, kMaxPlayers> order{};
     int count = 0;
     for (int i = 0; i < kMaxPlayers; ++i) {
@@ -932,6 +1138,50 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         const PlayerAnim& a = anim.players[order[k]];
         if (a.alpha > 0.5f) ++targets;
         draw_player_visual(g, snap, cfg, a, fonts, W, H, anim.time, cfg.animations);
+    }
+
+    // 1.8.0: planted C4 marker in the world, or an edge arrow when off screen.
+    if (cfg.bomb && cfg.bomb_marker && anim.bomb_alpha > 0.01f) {
+        const BombEsp& b = anim.last_bomb;
+        const bool defused = b.defused;
+        const bool defusing = b.being_defused && !defused;
+        const bool too_late = defusing && bomb_defuse_outcome(b) == DefuseOutcome::TooLate;
+        const Rgba accent = defused ? Rgba{86, 224, 122, 255}
+                                    : (defusing && !too_late ? Rgba{111, 211, 255, 255}
+                                                             : Rgba{255, 90, 90, 255});
+        const Vec3 marker_pos{b.origin.x, b.origin.y, b.origin.z + 14.0f};
+        Vec2 pos{};
+        if (snap.view.world_to_screen(marker_pos, W, H, pos)) {
+            std::wstring label = L"C4 \u00B7 ";
+            label += (b.site == 1 ? L"B" : L"A");
+            draw_world_marker(g, fonts, pos.x, pos.y, WorldKind::DroppedC4, accent, anim.bomb_alpha,
+                              label, bomb_time_text(b, anim.last_curtime), anim.time, cfg.animations);
+        } else {
+            const ArrowPos ap = offscreen_arrow(snap.view, W, H, marker_pos, 46.0f);
+            draw_edge_arrow(g, fonts, ap, accent, anim.bomb_alpha, L"C4");
+        }
+    }
+
+    // 1.8.0: edge arrows for enemies outside the view.
+    if (cfg.offscreen_arrows) {
+        for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
+            const PlayerEsp& p = snap.players[i];
+            if (p.index < 0 || p.index >= kMaxPlayers) continue;
+            if (p.teammate) continue;
+            const float alpha = anim.arrow_alpha[p.index];
+            if (alpha <= 0.01f) continue;
+            const Vec3 mid{(p.origin.x + p.head.x) * 0.5f, (p.origin.y + p.head.y) * 0.5f,
+                           (p.origin.z + p.head.z) * 0.5f};
+            const ArrowPos ap = offscreen_arrow(snap.view, W, H, mid, 46.0f);
+            if (!ap.show) continue;
+            const float dist = distance_3d(p.origin, snap.local_origin);
+            wchar_t buf[32]{};
+            std::swprintf(buf, 32, L"%.0fm", dist);
+            const Rgba accent = (cfg.spotted_color && p.spotted)
+                                    ? blend_color(cfg.enemy_color, cfg.visible_color, 0.65f)
+                                    : cfg.enemy_color;
+            draw_edge_arrow(g, fonts, ap, accent, alpha, buf);
+        }
     }
 
     if (anim.bomb_alpha > 0.01f) {

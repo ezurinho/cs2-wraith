@@ -32,10 +32,14 @@ struct Config {
     bool snapline = false;
     bool spotted_color = true;
     bool bomb = true;
+    bool bomb_marker = true;     // 1.8.0: marker on the planted or dropped C4
+    bool grenades = true;        // 1.8.0: grenades in the air, smoke and fire timers
+    bool offscreen_arrows = true;  // 1.8.0: edge arrows for enemies outside the view
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse
     bool auto_update = true;    // 1.3.0: check GitHub releases and update itself
+    bool advanced_ui = false;   // 1.8.0: false = Simple, true = Advanced (saved as ui_mode)
 
     float max_distance = 3000.0f;
     int reader_hz = 120;
@@ -45,6 +49,7 @@ struct Config {
     std::string reload_key = "F9";
     std::string exit_key = "END";
     std::string update_key = "F10"; // 1.3.0: install a staged update and restart
+    std::string mode_key = "F7";    // 1.8.0: switch Simple / Advanced
 
     Rgba enemy_color{255, 74, 74, 255};
     Rgba team_color{74, 168, 255, 255};

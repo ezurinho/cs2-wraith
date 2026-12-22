@@ -105,6 +105,7 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
     auto next_tick = std::chrono::steady_clock::now();
 
     Process proc;
+    WorldCache world_cache;
     bool process_ok = false;
     bool client_ok = false;
     uintptr_t client = 0;
@@ -130,6 +131,7 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
                                    Rgba{255, 107, 94, 235}, 4000);
             }
             proc.close();
+            world_cache = WorldCache{};
             process_ok = false;
             client_ok = false;
         }
@@ -175,7 +177,7 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
         }
 
         Snapshot snap;
-        if (read_frame(proc, client, off, snap)) {
+        if (read_frame(proc, client, off, snap, &world_cache)) {
             overlay->set_status(L"", Rgba{120, 235, 160, 225});
         } else {
             Snapshot empty;
@@ -284,6 +286,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     uint32_t reload_vk = vk_from_name(cfg.reload_key);
     uint32_t exit_vk = vk_from_name(cfg.exit_key);
     uint32_t update_vk = vk_from_name(cfg.update_key);
+    uint32_t mode_vk = vk_from_name(cfg.mode_key);
 
     // 1.4.0: live config reload. Poll config.json a few times a second; a
     // changed file waits until it stops changing, then loads. A bad file keeps
@@ -298,6 +301,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     bool prev_reload = false;
     bool prev_exit = false;
     bool prev_update = false;
+    bool prev_mode = false;
 
     while (overlay.pump()) {
         const auto now = std::chrono::steady_clock::now();
@@ -320,6 +324,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                     reload_vk = vk_from_name(merged.reload_key);
                     exit_vk = vk_from_name(merged.exit_key);
                     update_vk = vk_from_name(merged.update_key);
+                    mode_vk = vk_from_name(merged.mode_key);
                 } else {
                     overlay.set_config_note(L"config error: " +
                                             std::wstring(rerr.begin(), rerr.end()));
@@ -331,9 +336,25 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const bool r_down = reload_vk && (GetAsyncKeyState(static_cast<int>(reload_vk)) & 0x8000) != 0;
         const bool e_down = exit_vk && (GetAsyncKeyState(static_cast<int>(exit_vk)) & 0x8000) != 0;
         const bool u_down = update_vk && (GetAsyncKeyState(static_cast<int>(update_vk)) & 0x8000) != 0;
+        const bool m_down = mode_vk && (GetAsyncKeyState(static_cast<int>(mode_vk)) & 0x8000) != 0;
 
         if (t_down && !prev_toggle) {
             overlay.toggle_enabled();
+        }
+        if (m_down && !prev_mode) {
+            // 1.8.0: Simple / Advanced switch, saved to config.json.
+            const bool advanced = overlay.toggle_mode();
+            Config saved = overlay.config();
+            std::string serr;
+            if (saved.save(opt.config, serr)) {
+                // Our own write is not an external edit: absorb the new stamp.
+                watcher.seen = file_stamp(opt.config);
+                watcher.has_pending = false;
+                overlay.set_toast(advanced ? L"mode: advanced" : L"mode: simple",
+                                  advanced ? Rgba{186, 170, 255, 235} : Rgba{111, 211, 255, 235}, 1500);
+            } else {
+                overlay.set_toast(L"config save failed", Rgba{255, 107, 94, 235}, 3000);
+            }
         }
         if (r_down && !prev_reload) {
             shared.reload.store(true);
@@ -353,6 +374,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         prev_reload = r_down;
         prev_exit = e_down;
         prev_update = u_down;
+        prev_mode = m_down;
 
         Sleep(10);
     }

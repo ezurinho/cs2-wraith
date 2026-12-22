@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 
 #include "math.hpp"
@@ -11,6 +12,7 @@ namespace wraith {
 
 constexpr int kMaxPlayers = 64;
 constexpr int kBoneCount = 24;
+constexpr int kMaxWorldEsp = 32;
 constexpr uint16_t kC4ItemIndex = 49;
 
 struct PlayerEsp {
@@ -56,6 +58,20 @@ struct BombEsp {
     Vec3 origin{};
 };
 
+// 1.8.0: world entities drawn on the map: grenades in the air, smoke, fire
+// and the dropped C4.
+enum class WorldKind : uint8_t { Smoke, Flash, HE, Molotov, Decoy, Fire, DroppedC4 };
+
+struct WorldEsp {
+    WorldKind kind = WorldKind::Smoke;
+    Vec3 origin{};
+    float detonate_time = 0.0f;  // projectile: game time when it pops
+    int effect_tick = 0;         // smoke / fire tick begin
+    float fire_lifetime = 0.0f;  // inferno seconds
+    bool active_effect = false;  // smoke did effect / fire burning
+    int fire_count = 0;
+};
+
 struct Snapshot {
     bool in_game = false;
     ViewMatrix view{};
@@ -68,20 +84,41 @@ struct Snapshot {
     BombEsp bomb{};
     PlayerEsp players[kMaxPlayers]{};
     int player_count = 0;
+    WorldEsp world[kMaxWorldEsp]{};
+    int world_count = 0;
 };
 
-// Address of entity slot `idx` in the chunked entity list. The chunk size is
-// derived from entityChunkShift instead of assuming 512 slots per chunk.
-inline uintptr_t entity_entry(uintptr_t entity_list, const Offsets& off, uint32_t idx) {
+// 1.8.0: the entity list is a chunk array. Slot `idx` lives in chunk
+// `idx >> shift`. The chunk pointer sits in the array at entityListStart,
+// and the entity pointer sits inside the chunk at entityStride * (idx & mask).
+inline uintptr_t entity_chunk_slot(uintptr_t entity_list, const Offsets& off, uint32_t idx) {
+    return entity_list + off.entityListStart +
+           static_cast<uintptr_t>(off.entityChunkStride) * (idx >> off.entityChunkShift);
+}
+
+inline uintptr_t entity_in_chunk(uintptr_t chunk, const Offsets& off, uint32_t idx) {
     const uint32_t mask = (1u << off.entityChunkShift) - 1u;
-    const uintptr_t chunk = entity_list + off.entityListStart +
-                            static_cast<uintptr_t>(off.entityChunkStride) * (idx >> off.entityChunkShift);
     return chunk + static_cast<uintptr_t>(off.entityStride) * (idx & mask);
 }
 
+// 1.8.0: cached addresses of world entities. The reader scans the entity
+// list every 500 ms and reads only these entities on each frame.
+struct WorldCache {
+    struct Entry {
+        uintptr_t addr = 0;
+        WorldKind kind = WorldKind::Smoke;
+    };
+    Entry entries[kMaxWorldEsp]{};
+    int count = 0;
+    std::chrono::steady_clock::time_point next_scan{};
+};
+
 // One pass over the entity list. Returns false when the player is not in a
 // match yet; `out` is cleared in that case so nothing stale is drawn.
-bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snapshot& out);
+// `cache` is optional: when set, world entities (grenades, fire, dropped C4)
+// are scanned and read into `out.world`.
+bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snapshot& out,
+                WorldCache* cache = nullptr);
 
 // Item definition index -> short weapon name ("AK-47", "AWP", ...).
 inline const char* weapon_name(uint16_t id) {

@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-22T19:35:04Z",
+  "generated_utc": "2026-12-22T21:51:12Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -47,7 +47,18 @@
     "C_PlantedC4.m_bBombDefused": 4828,
     "C_PlantedC4.m_bCannotBeDefused": 4796,
     "CCSPlayerController.m_bPawnHasDefuser": 2368,
-    "C_C4.m_bStartedArming": 8040
+    "C_C4.m_bStartedArming": 8040,
+    "CEntityInstance.m_pEntity": 16,
+    "CEntityIdentity.m_designerName": 32,
+    "C_BaseGrenade.m_flDetonateTime": 4720,
+    "C_SmokeGrenadeProjectile.m_nSmokeEffectTickBegin": 4960,
+    "C_SmokeGrenadeProjectile.m_bDidSmokeEffect": 4964,
+    "C_SmokeGrenadeProjectile.m_vSmokeDetonationPos": 4984,
+    "C_Inferno.m_firePositions": 4360,
+    "C_Inferno.m_fireCount": 6728,
+    "C_Inferno.m_nFireLifetime": 6736,
+    "C_Inferno.m_nFireEffectTickBegin": 6748,
+    "C_Inferno.m_bFireIsBurning": 5896
   },
   "relative": {
     "model_state_bones": 128,

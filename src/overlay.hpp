@@ -47,6 +47,8 @@ public:
     bool pump();
     void request_quit();
     void toggle_enabled();
+    // 1.8.0: flip Simple / Advanced and return the new advanced state.
+    bool toggle_mode();
     Config config() const;
     void set_config(const Config& cfg);
     bool enabled() const;

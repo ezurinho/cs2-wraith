@@ -35,6 +35,22 @@ inline float ui_scale(float height) {
     return std::clamp(height / 1080.0f, 0.8f, 2.0f);
 }
 
+// 1.8.0: Simple mode keeps the core ESP clean and hides the extra elements.
+// Advanced mode shows everything as configured. The config file is not
+// changed: the flags come back when the user switches to Advanced.
+inline Config effective_config(const Config& cfg) {
+    if (cfg.advanced_ui) return cfg;
+    Config out = cfg;
+    out.money = false;
+    out.ping = false;
+    out.armor_bar = false;
+    out.snapline = false;
+    out.firing_dot = false;
+    out.offscreen_arrows = false;
+    out.grenades = false;
+    return out;
+}
+
 // Move current toward target for a time step. tau is the time to cover
 // about 63% of the gap. No jumps, no overshoot.
 inline float exp_approach(float current, float target, float dt, float tau) {
@@ -278,6 +294,112 @@ inline const char* find_defuser_name(const Snapshot& snap) {
 // How long the DEFUSED card stays before it fades out.
 inline constexpr float kBombDefusedHold = 2.5f;
 
+// 1.8.0: edge arrow for a point outside the view. show is false when the
+// point is on screen. angle is in radians: 0 = right, +pi/2 = down.
+struct ArrowPos {
+    bool show = false;
+    float x = 0.0f;
+    float y = 0.0f;
+    float angle = 0.0f;
+};
+
+inline ArrowPos offscreen_arrow(const ViewMatrix& view, float W, float H, const Vec3& p,
+                                float margin) {
+    ArrowPos out{};
+    if (!(W > 0.0f) || !(H > 0.0f)) return out;
+    const float cx = view.m[0] * p.x + view.m[1] * p.y + view.m[2] * p.z + view.m[3];
+    const float cy = view.m[4] * p.x + view.m[5] * p.y + view.m[6] * p.z + view.m[7];
+    const float cw = view.m[12] * p.x + view.m[13] * p.y + view.m[14] * p.z + view.m[15];
+    if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(cw)) return out;
+    if (std::fabs(cx) < 1e-6f && std::fabs(cy) < 1e-6f && std::fabs(cw) < 1e-6f) return out;
+    float dx = 0.0f;
+    float dy = 0.0f;
+    if (cw > 0.01f) {
+        const float nx = cx / cw;
+        const float ny = cy / cw;
+        const float sx = (W * 0.5f) * (1.0f + nx);
+        const float sy = (H * 0.5f) * (1.0f - ny);
+        if (sx >= 0.0f && sx <= W && sy >= 0.0f && sy <= H) return out;
+        dx = nx;
+        dy = -ny;
+    } else {
+        dx = cx;
+        dy = -cy;
+    }
+    const float len = std::sqrt(dx * dx + dy * dy);
+    if (len < 1e-4f) {
+        dx = 0.0f;
+        dy = 1.0f;
+    } else {
+        dx /= len;
+        dy /= len;
+    }
+    const float hx = std::max(1.0f, W * 0.5f - margin);
+    const float hy = std::max(1.0f, H * 0.5f - margin);
+    float t = 1e9f;
+    if (std::fabs(dx) > 1e-4f) t = std::min(t, hx / std::fabs(dx));
+    if (std::fabs(dy) > 1e-4f) t = std::min(t, hy / std::fabs(dy));
+    if (!(t < 1e8f)) return out;
+    out.show = true;
+    out.x = W * 0.5f + dx * t;
+    out.y = H * 0.5f + dy * t;
+    out.angle = std::atan2(dy, dx);
+    return out;
+}
+
+// 1.8.0: world entity labels, colors and timers.
+inline const wchar_t* world_label(WorldKind kind) {
+    switch (kind) {
+        case WorldKind::Smoke: return L"SMOKE";
+        case WorldKind::Flash: return L"FLASH";
+        case WorldKind::HE: return L"HE";
+        case WorldKind::Molotov: return L"MOLOTOV";
+        case WorldKind::Decoy: return L"DECOY";
+        case WorldKind::Fire: return L"FIRE";
+        case WorldKind::DroppedC4: return L"C4";
+    }
+    return L"";
+}
+
+inline Rgba world_color(WorldKind kind) {
+    switch (kind) {
+        case WorldKind::Smoke: return Rgba{196, 208, 224, 255};
+        case WorldKind::Flash: return Rgba{255, 220, 120, 255};
+        case WorldKind::HE: return Rgba{255, 140, 80, 255};
+        case WorldKind::Molotov: return Rgba{255, 150, 70, 255};
+        case WorldKind::Decoy: return Rgba{186, 170, 255, 255};
+        case WorldKind::Fire: return Rgba{255, 110, 60, 255};
+        case WorldKind::DroppedC4: return Rgba{255, 150, 70, 255};
+    }
+    return Rgba{255, 255, 255, 255};
+}
+
+inline constexpr float kSmokeLifetime = 18.0f;
+inline constexpr float kGameTickRate = 64.0f;
+
+// Seconds left for a world entity. Smoke and fire use the tick the effect
+// started; projectiles use the detonate time.
+inline float world_time_left(const WorldEsp& w, float curtime) {
+    if (w.kind == WorldKind::DroppedC4) return 0.0f;
+    if (w.kind == WorldKind::Smoke && w.active_effect && w.effect_tick > 0) {
+        const float start = static_cast<float>(w.effect_tick) / kGameTickRate;
+        return std::max(0.0f, kSmokeLifetime - (curtime - start));
+    }
+    if (w.kind == WorldKind::Fire && w.effect_tick > 0) {
+        const float life = w.fire_lifetime > 0.0f ? w.fire_lifetime : 7.0f;
+        const float start = static_cast<float>(w.effect_tick) / kGameTickRate;
+        return std::max(0.0f, life - (curtime - start));
+    }
+    return std::max(0.0f, w.detonate_time - curtime);
+}
+
+inline std::wstring world_time_text(const WorldEsp& w, float curtime) {
+    if (w.kind == WorldKind::DroppedC4) return L"";
+    wchar_t buf[32]{};
+    std::swprintf(buf, 32, L"%.1fs", world_time_left(w, curtime));
+    return buf;
+}
+
 struct PlayerAnim {
     bool active = false;
     PlayerEsp player{};
@@ -305,6 +427,7 @@ struct EspAnimator {
     float bomb_alpha = 0.0f;
     float defused_hold = 0.0f;
     float paused_alpha = 0.0f;  // 1.7.0: centered "paused" pill when F8 turns it off
+    float arrow_alpha[kMaxPlayers]{};  // 1.8.0: edge arrow fade for off-screen enemies
     float time = 0.0f;
 
     void reset() { *this = EspAnimator{}; }
@@ -319,20 +442,31 @@ struct EspAnimator {
         paused_alpha = animate ? exp_approach(paused_alpha, paused ? 1.0f : 0.0f, dt, 0.08f)
                                : (paused ? 1.0f : 0.0f);
 
+        std::array<bool, kMaxPlayers> arrow_seen{};
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
             const PlayerEsp& p = snap.players[i];
             if (p.index < 0 || p.index >= kMaxPlayers) continue;
+            const float dist = distance_3d(p.origin, snap.local_origin);
+            const bool in_range = dist <= cfg.max_distance;
+            Vec2 feet{};
+            Vec2 eye{};
+            const bool projected = snap.view.world_to_screen(p.origin, W, H, feet) &&
+                                   snap.view.world_to_screen(p.head, W, H, eye);
+            const BoxGeometry box = projected ? compute_box(feet, eye, W, H) : BoxGeometry{};
+            const bool arrow_wanted = draw_enabled && in_range && !p.teammate && cfg.show_enemies &&
+                                      !box.visible;
+            arrow_seen[p.index] = true;
+            if (!animate) {
+                arrow_alpha[p.index] = arrow_wanted ? 1.0f : 0.0f;
+            } else {
+                arrow_alpha[p.index] =
+                    exp_approach(arrow_alpha[p.index], arrow_wanted ? 1.0f : 0.0f, dt, 0.08f);
+            }
             if (!draw_enabled) continue;
             if (p.teammate && !cfg.show_team) continue;
             if (!p.teammate && !cfg.show_enemies) continue;
-            const float dist = distance_3d(p.origin, snap.local_origin);
-            if (dist > cfg.max_distance) continue;
-            Vec2 feet{};
-            Vec2 eye{};
-            if (!snap.view.world_to_screen(p.origin, W, H, feet)) continue;
-            if (!snap.view.world_to_screen(p.head, W, H, eye)) continue;
-            const BoxGeometry box = compute_box(feet, eye, W, H);
-            if (!box.visible) continue;
+            if (!in_range) continue;
+            if (!projected || !box.visible) continue;
 
             seen[p.index] = true;
             PlayerAnim& a = players[p.index];
@@ -390,6 +524,13 @@ struct EspAnimator {
         }
 
         for (int idx = 0; idx < kMaxPlayers; ++idx) {
+            if (!arrow_seen[idx]) {
+                if (!animate) {
+                    arrow_alpha[idx] = 0.0f;
+                } else {
+                    arrow_alpha[idx] = exp_approach(arrow_alpha[idx], 0.0f, dt, 0.08f);
+                }
+            }
             PlayerAnim& a = players[idx];
             if (!a.active || seen[idx]) continue;
             if (!animate) {

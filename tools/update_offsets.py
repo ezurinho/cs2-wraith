@@ -78,6 +78,18 @@ OPTIONAL_FIELDS = {
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
     "CCSPlayerController": ("m_bPawnHasDefuser",),
     "C_C4": ("m_bStartedArming",),
+    # 1.8.0: world entities (grenades, fire, dropped C4) and the entity name.
+    "CEntityInstance": ("m_pEntity",),
+    "CEntityIdentity": ("m_designerName",),
+    "C_BaseGrenade": ("m_flDetonateTime",),
+    "C_SmokeGrenadeProjectile": ("m_nSmokeEffectTickBegin", "m_bDidSmokeEffect", "m_vSmokeDetonationPos"),
+    "C_Inferno": (
+        "m_firePositions",
+        "m_fireCount",
+        "m_nFireLifetime",
+        "m_nFireEffectTickBegin",
+        "m_bFireIsBurning",
+    ),
 }
 
 # Values that are pointers inside a sub-object, not schema fields. The bone
