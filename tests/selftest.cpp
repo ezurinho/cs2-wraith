@@ -25,16 +25,17 @@ void check(bool cond, const char* what) {
 int main(int argc, char** argv) {
     using namespace wraith;
 
-    const std::filesystem::path root = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::current_path();
-    const auto offsets_path = root / "offsets.json";
-    const auto tmp_dir = std::filesystem::temp_directory_path() / "cs2-wraith-selftest";
+    const std::filesystem::path arg = argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::current_path();
     std::error_code ec;
+    const auto offsets_path = std::filesystem::is_directory(arg, ec) ? arg / "offsets.json" : arg;
+    const auto tmp_dir = std::filesystem::temp_directory_path() / "cs2-wraith-selftest";
     std::filesystem::create_directories(tmp_dir, ec);
 
     // ---- offsets.json ----
     Offsets off;
     std::string err;
-    check(off.load(offsets_path, err), ("offsets.json loads: " + err).c_str());
+    const bool offsets_loaded = off.load(offsets_path, err);
+    check(offsets_loaded, ("offsets.json loads: " + err).c_str());
     check(off.dwEntityList > 0x1000000u && off.dwEntityList < 0x8000000u, "dwEntityList in sane range");
     check(off.dwLocalPlayerPawn > 0x1000000u && off.dwLocalPlayerPawn < 0x8000000u, "dwLocalPlayerPawn sane");
     check(off.dwViewMatrix > 0x1000000u && off.dwViewMatrix < 0x8000000u, "dwViewMatrix sane");
@@ -101,12 +102,14 @@ int main(int argc, char** argv) {
         cfg.enemy_color = Rgba{1, 2, 3, 200};
         const auto cfg_path = tmp_dir / "config.json";
         std::string cerr;
-        check(cfg.save(cfg_path, cerr), ("config saves: " + cerr).c_str());
+        const bool saved = cfg.save(cfg_path, cerr);
+        check(saved, ("config saves: " + cerr).c_str());
 
         Config loaded;
         loaded.enemy_color = Rgba{9, 9, 9, 255};
         loaded.max_distance = 42.0f;
-        check(loaded.load(cfg_path, cerr), ("config loads: " + cerr).c_str());
+        const bool config_loaded = loaded.load(cfg_path, cerr);
+        check(config_loaded, ("config loads: " + cerr).c_str());
         check(!loaded.enabled && loaded.box && !loaded.corner_box, "bool fields round-trip");
         check(loaded.max_distance == 1500.0f, "max_distance round-trips");
         check(loaded.toggle_key == "F7", "key round-trips");
