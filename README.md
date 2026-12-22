@@ -16,17 +16,19 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 
 ## Features
 
-- Enemy (and optional team) boxes: corner brackets or a full rounded box, dark outline for bright maps, light inner fill
+- Enemy (and optional team) boxes: corner brackets or a full rounded box, dark outline for bright maps, soft inner fill and a glow when the player is spotted
 - Skeleton from the real 24-bone array with joint dots and a head ring
-- Health bar with color fade, damage trail and number; optional armor bar
+- Health bar with color fade, damage trail, HP number badge, low HP pulse and a light sweep on high HP; optional armor bar with a shield icon
 - Name, weapon + clip, distance, money and ping on dark glass pills that fit the text
 - Optional spotted color (yellow when the game's own spotted flag is set), blended smoothly
-- Status chips as pills: FLASH / SCOPED / DEFUSING / RELOAD / C4 / PLANTING / KIT (config: `status_flags`). RELOAD shows while the enemy's active weapon is reloading. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed, and KIT when the player carries a defuse kit.
+- Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / C4 / PLANTING / KIT (config: `status_flags`). RELOAD shows while the enemy's active weapon is reloading. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed, and KIT when the player carries a defuse kit.
 - Firing glow at the box corner while the player's shots counter keeps rising (config: `firing_dot`)
 - Planted C4 card: site, countdown and progress bar from the game's own fuse and defuse lengths. While defusing it shows `DEFUSE OK` when the defuse will finish before the bomb blows, `TOO LATE` when the bomb blows first (with the bomb fuse), the defuser name (`by <name>` or `by you`), and a `KIT` / `NO KIT` tag. A bomb that cannot be defused shows `NO DEFUSE`. The card pulses under 5 seconds and shows `DEFUSED` for a moment.
+- Paused pill: when `F8` turns the overlay off in a match, a small pill at the top center says `paused` with the toggle key and `to resume`. It fades in and out.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
+- Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
 - Live config reload: edit `config.json` while it runs; a bad file keeps the old config and shows the error in the header
-- Header bar with state, key caps for the active hotkeys and live status. Short messages show there too: `offsets reloaded` or `offsets reload failed: ...` after `F9`, and `config reloaded` after a live edit.
+- Header bar with brand mark, ON/OFF badge, key caps for the active hotkeys and live status. Short messages show there too: `offsets reloaded` or `offsets reload failed: ...` after `F9`, and `config reloaded` after a live edit.
 - Auto-update: checks GitHub releases, verifies SHA-256, stages the new exe and offsets, installs on the next start or with `F10` (config: `auto_update`)
 - Smooth fades, bar smoothing, chip slide and glow fade; `animations: false` jumps to the end value
 - Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps` (frames between redraws are merged into the latest one; fonts are built once and reused)
@@ -51,7 +53,8 @@ The exe and `offsets.json` end up in `build\Release\`. `config.json` is created
 next to the exe on first run. `cs2-wraith-preview` takes `--alt` (full boxes,
 armor, money, ping, snaplines, team), `--idle` (waiting header), `--update`
 (update ready note), `--defused` (defused C4 card), `--late` (defuse that will
-not finish in time) and `--no-bg` (transparent PNG).
+not finish in time), `--4k` (3840x2160 canvas at scale 2), `--paused` (paused
+pill and OFF header) and `--no-bg` (transparent PNG).
 
 ## Auto-update
 
@@ -75,7 +78,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.6.0 ready` and the
+- When an update is ready the header shows `update 1.7.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -182,7 +185,8 @@ unless you change `enabled` in the file. `reader_hz`, `render_fps`, hotkeys and
 The overlay finds the CS2 window and draws inside its client area. Fullscreen,
 borderless and windowed all line up, on any monitor. If no game window is
 found, it uses the primary monitor. The app is per-monitor DPI aware, so
-scaled displays (125%, 150%) line up too.
+scaled displays (125%, 150%) line up too. The UI also scales with the game
+view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
 
 ## How it reads the game
 
@@ -243,12 +247,13 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **379 checks, 0 failures** at 1.6.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **399 checks, 0 failures** at 1.7.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
-  PLANTING and KIT), bomb text, defuse outcome (DEFUSE OK / TOO LATE), defuser
-  name, KIT / NO KIT / NO DEFUSE tags, defused state, the animation logic, the
+  PLANTING, KIT and chip icons), bomb text, defuse outcome (DEFUSE OK / TOO
+  LATE), defuser name, KIT / NO KIT / NO DEFUSE tags, defused state, the
+  animation logic, the paused pill fade, the responsive `ui_scale` rule, the
   header toast, the `render_fps` frame pacer and the auto-update flow: semver,
   SHA-256, URL allowlist, release JSON, a local HTTP mock server with redirects,
   download, staging, apply, backup, rollback and every fail-closed path

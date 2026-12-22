@@ -20,11 +20,6 @@ constexpr int kBoneLinks[][2] = {
 
 constexpr int kJoints[] = {1, 6, 9, 10, 11, 13, 14, 15, 17, 18, 19, 20, 21, 22};
 
-constexpr BYTE kGlassA = 178;
-constexpr BYTE kGlassR = 9;
-constexpr BYTE kGlassG = 11;
-constexpr BYTE kGlassB = 16;
-
 BYTE alpha_byte(float a) {
     return static_cast<BYTE>(std::lround(clamp01(a) * 255.0f));
 }
@@ -32,10 +27,6 @@ BYTE alpha_byte(float a) {
 Color rgba(const Rgba& c, float alpha = 1.0f) {
     const float a = clamp01((static_cast<float>(c.a) / 255.0f) * clamp01(alpha));
     return Color(alpha_byte(a), c.r, c.g, c.b);
-}
-
-Color glass(float alpha, float base = static_cast<float>(kGlassA)) {
-    return Color(alpha_byte((base / 255.0f) * alpha), kGlassR, kGlassG, kGlassB);
 }
 
 Rgba muted_text(const Config& cfg) {
@@ -119,22 +110,56 @@ void draw_text(Graphics& g, std::wstring_view text, const Font& font, const Colo
     g.DrawString(shown.data(), static_cast<INT>(shown.size()), &font, PointF(tx, ty), fmt, &br);
 }
 
+// 1.7.0: soft drop shadow made of a few stacked rounded rects (GDI+ has no blur).
+void draw_shadow(Graphics& g, const EspRect& r, float radius, float alpha) {
+    if (alpha <= 0.0f || r.w <= 0.0f || r.h <= 0.0f) return;
+    for (int i = 3; i >= 1; --i) {
+        const float grow = static_cast<float>(i) * 1.8f;
+        SolidBrush sh(Color(alpha_byte(alpha * (0.11f / static_cast<float>(i))), 0, 0, 0));
+        fill_round(g, sh, EspRect{r.x - grow, r.y - grow + 2.5f, r.w + grow * 2.0f, r.h + grow * 2.0f},
+                   radius + grow);
+    }
+}
+
+// 1.7.0: dark glass card: vertical gradient, soft border, top sheen.
+void draw_glass(Graphics& g, const EspRect& r, float radius, float alpha, float base = 196.0f) {
+    if (r.w <= 0.0f || r.h <= 0.0f) return;
+    LinearGradientBrush fill(PointF(r.x, r.y), PointF(r.x, r.y + r.h),
+                             Color(alpha_byte((base / 255.0f) * alpha), 16, 20, 30),
+                             Color(alpha_byte(((base - 18.0f) / 255.0f) * alpha), 7, 9, 14));
+    fill_round(g, fill, r, radius);
+    LinearGradientBrush border_brush(PointF(r.x, r.y), PointF(r.x, r.y + r.h),
+                                     Color(alpha_byte((46.0f / 255.0f) * alpha), 255, 255, 255),
+                                     Color(alpha_byte((16.0f / 255.0f) * alpha), 255, 255, 255));
+    Pen border(&border_brush, 1.0f);
+    stroke_round(g, border, EspRect{r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f}, radius);
+}
+
 void draw_pill(Graphics& g, const EspRect& r, float radius, float alpha, const Rgba& accent,
                float accent_mix) {
-    SolidBrush fill(glass(alpha));
+    LinearGradientBrush fill(PointF(r.x, r.y), PointF(r.x, r.y + r.h),
+                             Color(alpha_byte((200.0f / 255.0f) * alpha), 16, 20, 30),
+                             Color(alpha_byte((176.0f / 255.0f) * alpha), 8, 10, 16));
     fill_round(g, fill, r, radius);
     const Rgba border = blend_color(Rgba{255, 255, 255, 255}, accent, accent_mix);
-    Pen pen(Color(alpha_byte((46.0f / 255.0f) * alpha), border.r, border.g, border.b), 1.0f);
+    Pen pen(Color(alpha_byte((56.0f / 255.0f) * alpha), border.r, border.g, border.b), 1.0f);
     stroke_round(g, pen, EspRect{r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f}, radius);
 }
 
 void draw_bar(Graphics& g, const EspRect& track, float frac, float trail, const Rgba& color,
-              float alpha) {
+              float alpha, float time, bool animate, bool pulse_low) {
     if (track.w <= 0.0f || track.h <= 0.0f) return;
     const float radius = track.w * 0.5f;
-    SolidBrush bg(Color(alpha_byte((178.0f / 255.0f) * alpha), 6, 8, 12));
+    float pulse = 1.0f;
+    if (pulse_low && animate) pulse = 0.78f + 0.22f * (0.5f + 0.5f * std::sin(time * 6.0f));
+    if (pulse_low) {
+        SolidBrush glow(Color(alpha_byte((70.0f / 255.0f) * alpha * pulse), color.r, color.g, color.b));
+        fill_round(g, glow, EspRect{track.x - 2.0f, track.y - 2.0f, track.w + 4.0f, track.h + 4.0f},
+                   radius + 2.0f);
+    }
+    SolidBrush bg(Color(alpha_byte((186.0f / 255.0f) * alpha), 6, 8, 12));
     fill_round(g, bg, track, radius);
-    Pen border(Color(alpha_byte((72.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+    Pen border(Color(alpha_byte((78.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
     stroke_round(g, border, EspRect{track.x + 0.5f, track.y + 0.5f, track.w - 1.0f, track.h - 1.0f}, radius);
 
     const EspRect inner{track.x + 1.0f, track.y + 1.0f, track.w - 2.0f, track.h - 2.0f};
@@ -143,7 +168,7 @@ void draw_bar(Graphics& g, const EspRect& track, float frac, float trail, const 
     if (trail > frac + 0.005f) {
         EspRect tfill = bar_fill_rect(inner, trail);
         if (tfill.h >= 2.0f) {
-            SolidBrush tb(Color(alpha_byte((150.0f / 255.0f) * alpha), 255, 244, 236));
+            SolidBrush tb(Color(alpha_byte((160.0f / 255.0f) * alpha), 255, 244, 236));
             fill_round(g, tb, tfill, std::min(radius, tfill.w * 0.5f));
         }
     }
@@ -153,17 +178,147 @@ void draw_bar(Graphics& g, const EspRect& track, float frac, float trail, const 
         fill.y = track.y + track.h - 3.0f;
         fill.h = 2.0f;
     }
-    const Rgba top_c = lighten(color, 0.22f);
+    const Rgba top_c = lighten(color, 0.24f);
     const Rgba bot_c = darken(color, 0.10f);
     LinearGradientBrush grad(PointF(fill.x, fill.y), PointF(fill.x, fill.y + fill.h),
-                             rgba(top_c, alpha), rgba(bot_c, alpha));
+                             rgba(top_c, alpha * pulse), rgba(bot_c, alpha * pulse));
     fill_round(g, grad, fill, std::min(radius, fill.w * 0.5f));
-    SolidBrush cap(Color(alpha_byte((170.0f / 255.0f) * alpha), 255, 255, 255));
+    SolidBrush cap(Color(alpha_byte((180.0f / 255.0f) * alpha), 255, 255, 255));
     g.FillRectangle(&cap, fill.x + 1.0f, fill.y, std::max(0.0f, fill.w - 2.0f), 1.0f);
+
+    // 1.7.0: soft light sweep on a healthy bar.
+    if (animate && frac > 0.6f && fill.h > 12.0f) {
+        const float phase = std::fmod(time * 0.5f, 1.0f);
+        const float band_h = 16.0f;
+        const float half = band_h * 0.5f;
+        const float by = fill.y + phase * (fill.h + band_h) - band_h;
+        const BYTE sweep_a = alpha_byte((58.0f / 255.0f) * alpha);
+        GraphicsPath clip;
+        build_round_rect(clip, fill, std::min(radius, fill.w * 0.5f));
+        g.SetClip(&clip);
+        LinearGradientBrush top(PointF(fill.x, by), PointF(fill.x, by + half), Color(0, 255, 255, 255),
+                                Color(sweep_a, 255, 255, 255));
+        g.FillRectangle(&top, fill.x, by, fill.w, half);
+        LinearGradientBrush bot(PointF(fill.x, by + half), PointF(fill.x, by + band_h),
+                                Color(sweep_a, 255, 255, 255), Color(0, 255, 255, 255));
+        g.FillRectangle(&bot, fill.x, by + half, fill.w, half);
+        g.ResetClip();
+    }
+}
+
+// 1.7.0: small vector icons for the status chips.
+void draw_chip_icon(Graphics& g, int icon, float cx, float cy, float r, const Rgba& color, float alpha) {
+    const Color c = rgba(color, alpha);
+    SolidBrush br(c);
+    Pen pen(c, 1.4f);
+    pen.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    switch (icon) {
+        case 0: {  // flash: 4-point star
+            const float k = r * 0.30f;
+            PointF pts[8] = {PointF(cx, cy - r),       PointF(cx + k, cy - k),
+                             PointF(cx + r, cy),       PointF(cx + k, cy + k),
+                             PointF(cx, cy + r),       PointF(cx - k, cy + k),
+                             PointF(cx - r, cy),       PointF(cx - k, cy - k)};
+            g.FillPolygon(&br, pts, 8);
+            break;
+        }
+        case 1: {  // scoped: crosshair
+            g.DrawEllipse(&pen, cx - r * 0.70f, cy - r * 0.70f, r * 1.40f, r * 1.40f);
+            g.DrawLine(&pen, cx, cy - r, cx, cy - r * 0.35f);
+            g.DrawLine(&pen, cx, cy + r * 0.35f, cx, cy + r);
+            g.DrawLine(&pen, cx - r, cy, cx - r * 0.35f, cy);
+            g.DrawLine(&pen, cx + r * 0.35f, cy, cx + r, cy);
+            g.FillEllipse(&br, cx - 1.0f, cy - 1.0f, 2.0f, 2.0f);
+            break;
+        }
+        case 2: {  // defusing: clock
+            g.DrawEllipse(&pen, cx - r * 0.82f, cy - r * 0.82f, r * 1.64f, r * 1.64f);
+            g.DrawLine(&pen, cx, cy, cx, cy - r * 0.52f);
+            g.DrawLine(&pen, cx, cy, cx + r * 0.42f, cy + r * 0.14f);
+            break;
+        }
+        case 3: {  // reload: circular arrow
+            g.DrawArc(&pen, cx - r * 0.78f, cy - r * 0.78f, r * 1.56f, r * 1.56f, -55.0f, 290.0f);
+            const float a = -55.0f * 3.14159265f / 180.0f;
+            const float ex = cx + r * 0.78f * std::cos(a);
+            const float ey = cy + r * 0.78f * std::sin(a);
+            PointF tri[3] = {PointF(ex + 2.0f, ey - 2.6f), PointF(ex + 2.4f, ey + 1.8f),
+                             PointF(ex - 1.8f, ey + 0.6f)};
+            g.FillPolygon(&br, tri, 3);
+            break;
+        }
+        case 4: {  // C4: bomb
+            g.FillEllipse(&br, cx - r * 0.72f, cy - r * 0.28f, r * 1.44f, r * 1.44f);
+            g.DrawLine(&pen, cx + r * 0.34f, cy - r * 0.34f, cx + r * 0.70f, cy - r * 0.86f);
+            g.FillEllipse(&br, cx + r * 0.62f, cy - r * 1.12f, 2.2f, 2.2f);
+            break;
+        }
+        case 5: {  // planting: bomb inside a ring
+            g.DrawEllipse(&pen, cx - r, cy - r, r * 2.0f, r * 2.0f);
+            g.FillEllipse(&br, cx - r * 0.42f, cy - r * 0.22f, r * 0.84f, r * 0.84f);
+            g.FillEllipse(&br, cx + r * 0.20f, cy - r * 0.62f, 1.8f, 1.8f);
+            break;
+        }
+        case 6: {  // kit: plus in a square
+            const float s = r * 0.82f;
+            g.DrawRectangle(&pen, cx - s, cy - s, s * 2.0f, s * 2.0f);
+            g.DrawLine(&pen, cx - s * 0.48f, cy, cx + s * 0.48f, cy);
+            g.DrawLine(&pen, cx, cy - s * 0.48f, cx, cy + s * 0.48f);
+            break;
+        }
+        default: {
+            g.FillEllipse(&br, cx - r * 0.5f, cy - r * 0.5f, r, r);
+            break;
+        }
+    }
+}
+
+void draw_brand_mark(Graphics& g, float x, float y, float size, float alpha) {
+    const EspRect r{x, y, size, size};
+    LinearGradientBrush fill(PointF(x, y), PointF(x + size, y + size),
+                             Color(alpha_byte(alpha), 111, 195, 255),
+                             Color(alpha_byte(alpha), 46, 123, 214));
+    fill_round(g, fill, r, size * 0.30f);
+    Pen hi(Color(alpha_byte(0.38f * alpha), 255, 255, 255), 1.0f);
+    stroke_round(g, hi, EspRect{x + 0.5f, y + 0.5f, size - 1.0f, size - 1.0f}, size * 0.30f);
+    const float cx = x + size * 0.5f;
+    const float cy = y + size * 0.5f;
+    Pen p(Color(alpha_byte(0.96f * alpha), 255, 255, 255), 1.6f);
+    p.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    const float a = size * 0.30f;
+    const float b = size * 0.15f;
+    g.DrawLine(&p, cx - a, cy - a, cx - b, cy - a);
+    g.DrawLine(&p, cx - a, cy - a, cx - a, cy - b);
+    g.DrawLine(&p, cx + a, cy - a, cx + b, cy - a);
+    g.DrawLine(&p, cx + a, cy - a, cx + a, cy - b);
+    g.DrawLine(&p, cx - a, cy + a, cx - b, cy + a);
+    g.DrawLine(&p, cx - a, cy + a, cx - a, cy + b);
+    g.DrawLine(&p, cx + a, cy + a, cx + b, cy + a);
+    g.DrawLine(&p, cx + a, cy + a, cx + a, cy + b);
+    SolidBrush dot(Color(alpha_byte(alpha), 255, 255, 255));
+    g.FillEllipse(&dot, cx - 1.6f, cy - 1.6f, 3.2f, 3.2f);
+}
+
+void draw_bomb_icon(Graphics& g, float cx, float cy, float r, const Rgba& color, float alpha) {
+    SolidBrush br(rgba(color, alpha));
+    Pen pen(rgba(color, alpha), 1.6f);
+    pen.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    g.FillEllipse(&br, cx - r * 0.78f, cy - r * 0.35f, r * 1.56f, r * 1.56f);
+    g.DrawLine(&pen, cx + r * 0.34f, cy - r * 0.42f, cx + r * 0.70f, cy - r * 0.94f);
+    SolidBrush spark(rgba(lighten(color, 0.5f), alpha));
+    g.FillEllipse(&spark, cx + r * 0.60f, cy - r * 1.16f, r * 0.44f, r * 0.44f);
+}
+
+void draw_shield_icon(Graphics& g, float cx, float cy, float r, const Rgba& color, float alpha) {
+    PointF pts[5] = {PointF(cx - r, cy - r * 0.9f), PointF(cx + r, cy - r * 0.9f),
+                     PointF(cx + r, cy + r * 0.15f), PointF(cx, cy + r * 1.15f),
+                     PointF(cx - r, cy + r * 0.15f)};
+    SolidBrush br(rgba(color, alpha));
+    g.FillPolygon(&br, pts, 5);
 }
 
 void draw_corners(Graphics& g, const Pen& pen, float left, float top, float width, float height) {
-    const float arm = std::clamp(std::min(width, height) * 0.24f, 6.0f, 20.0f);
+    const float arm = std::clamp(std::min(width, height) * 0.26f, 7.0f, 22.0f);
     g.DrawLine(&pen, left, top, left + arm, top);
     g.DrawLine(&pen, left, top, left, top + arm);
     g.DrawLine(&pen, left + width - arm, top, left + width, top);
@@ -208,7 +363,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     if (height > 2.0f) {
         LinearGradientBrush fill(PointF(left, top), PointF(left, top + height),
                                  Color(0, accent.r, accent.g, accent.b),
-                                 Color(alpha_byte((24.0f / 255.0f) * alpha), accent.r, accent.g, accent.b));
+                                 Color(alpha_byte((28.0f / 255.0f) * alpha), accent.r, accent.g, accent.b));
         g.FillRectangle(&fill, left, top, width, height);
     }
 
@@ -260,6 +415,12 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
 
     const Color accent_c = rgba(accent, alpha);
     if (cfg.corner_box) {
+        if (a.spotted_mix > 0.02f) {
+            Pen glow(Color(alpha_byte((72.0f / 255.0f) * alpha * a.spotted_mix), accent.r, accent.g, accent.b),
+                     6.0f);
+            glow.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            draw_corners(g, glow, left, top, width, height);
+        }
         Pen key(Color(alpha_byte((118.0f / 255.0f) * alpha), 0, 0, 0), 4.2f);
         key.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
         Pen pen(accent_c, 2.0f);
@@ -267,45 +428,59 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         draw_corners(g, key, left, top, width, height);
         draw_corners(g, pen, left, top, width, height);
     } else if (cfg.box) {
+        if (a.spotted_mix > 0.02f) {
+            Pen glow(Color(alpha_byte((72.0f / 255.0f) * alpha * a.spotted_mix), accent.r, accent.g, accent.b),
+                     6.0f);
+            stroke_round(g, glow, EspRect{left, top, width, height}, 4.0f);
+        }
         Pen key(Color(alpha_byte((118.0f / 255.0f) * alpha), 0, 0, 0), 4.2f);
         Pen pen(accent_c, 2.0f);
-        stroke_round(g, key, EspRect{left, top, width, height}, 3.0f);
-        stroke_round(g, pen, EspRect{left, top, width, height}, 3.0f);
+        stroke_round(g, key, EspRect{left, top, width, height}, 4.0f);
+        stroke_round(g, pen, EspRect{left, top, width, height}, 4.0f);
     }
 
     if (cfg.health_bar) {
-        const EspRect track{left - 8.0f, top, 4.0f, height};
-        draw_bar(g, track, a.health_frac, a.health_trail, health_color(p.health), alpha);
+        const EspRect track{left - 9.0f, top, 5.0f, height};
+        const bool low = p.health <= 30;
+        draw_bar(g, track, a.health_frac, a.health_trail, health_color(p.health), alpha, time, animate, low);
         if (height >= 46.0f) {
             const std::wstring hp = std::to_wstring(p.health);
-            draw_text(g, hp, fonts.mono, rgba(health_color(p.health), alpha),
-                      EspRect{track.x - 4.0f - 36.0f, top - 1.0f, 36.0f, 14.0f},
-                      StringAlignmentFar, StringAlignmentNear);
+            const SizeF hs = measure_text(g, hp, fonts.mono);
+            const float bw = std::max(26.0f, hs.Width + 12.0f);
+            const float bh = 16.0f;
+            const EspRect badge{track.x - 6.0f - bw, top - 1.0f, bw, bh};
+            draw_pill(g, badge, 5.0f, alpha, health_color(p.health), 0.45f);
+            draw_text(g, hp, fonts.mono, rgba(health_color(p.health), alpha), badge,
+                      StringAlignmentCenter, StringAlignmentCenter);
         }
     }
 
     if (cfg.armor_bar) {
-        const EspRect track{left + width + 4.0f, top, 4.0f, height};
-        draw_bar(g, track, a.armor_frac, a.armor_frac, Rgba{169, 199, 232, 255}, alpha);
+        const EspRect track{left + width + 5.0f, top, 4.0f, height};
+        draw_bar(g, track, a.armor_frac, a.armor_frac, Rgba{169, 199, 232, 255}, alpha, time, animate, false);
+        draw_shield_icon(g, track.x + 2.0f, top + 6.0f, 4.2f, Rgba{169, 199, 232, 255}, alpha);
     }
 
     if (cfg.name && p.name[0] != '\0') {
         const std::wstring wname = widen_ascii(p.name);
         const SizeF ts = measure_text(g, wname, fonts.name);
-        const float pill_w = std::min(ts.Width + 14.0f, 240.0f);
-        const EspRect pill{cx - pill_w * 0.5f, top - 6.0f - 18.0f, pill_w, 18.0f};
-        draw_pill(g, pill, 5.0f, alpha, accent, 0.35f);
+        const float dot = 4.0f;
+        const float pill_w = std::min(ts.Width + 14.0f + dot + 6.0f, 250.0f);
+        const EspRect pill{cx - pill_w * 0.5f, top - 8.0f - 20.0f, pill_w, 20.0f};
+        draw_pill(g, pill, 6.0f, alpha, accent, 0.35f);
+        SolidBrush db(rgba(accent, alpha));
+        g.FillEllipse(&db, pill.x + 7.0f, pill.y + (pill.h - dot) * 0.5f, dot, dot);
         draw_text(g, wname, fonts.name, rgba(text, alpha),
-                  EspRect{pill.x + 7.0f, pill.y, pill.w - 14.0f, pill.h},
+                  EspRect{pill.x + 7.0f + dot + 6.0f, pill.y, pill.w - (7.0f + dot + 6.0f) - 7.0f, pill.h},
                   StringAlignmentCenter, StringAlignmentCenter, true, true);
     }
 
     float info_bottom = top + height;
     const std::vector<InfoSegment> segs = info_segments(p, cfg, dist);
     if (!segs.empty()) {
-        const float pad_x = 8.0f;
-        const float sep = 12.0f;
-        const float info_h = 18.0f;
+        const float pad_x = 9.0f;
+        const float sep = 13.0f;
+        const float info_h = 20.0f;
         std::vector<SizeF> sizes;
         sizes.reserve(segs.size());
         float content_w = 0.0f;
@@ -316,13 +491,13 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         }
         content_w += sep * static_cast<float>(segs.size() - 1);
         const float pill_w = content_w + pad_x * 2.0f;
-        const EspRect pill{cx - pill_w * 0.5f, top + height + 6.0f, pill_w, info_h};
-        draw_pill(g, pill, 5.0f, alpha, accent, 0.30f);
+        const EspRect pill{cx - pill_w * 0.5f, top + height + 7.0f, pill_w, info_h};
+        draw_pill(g, pill, 6.0f, alpha, accent, 0.30f);
         float x = pill.x + pad_x;
         for (std::size_t i = 0; i < segs.size(); ++i) {
             if (i > 0) {
                 SolidBrush div(Color(alpha_byte((64.0f / 255.0f) * alpha), 255, 255, 255));
-                g.FillRectangle(&div, x + sep * 0.5f - 0.5f, pill.y + 5.0f, 1.0f, pill.h - 10.0f);
+                g.FillRectangle(&div, x + sep * 0.5f - 0.5f, pill.y + 6.0f, 1.0f, pill.h - 12.0f);
                 x += sep;
             }
             Rgba c = text;
@@ -346,17 +521,17 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
             float slide;
         };
         std::vector<ChipLayout> vis;
-        const float chip_h = 16.0f;
-        const float chip_pad = 6.0f;
-        const float dot_r = 2.2f;
-        const float dot_gap = 4.0f;
-        const float chip_gap = 4.0f;
+        const float chip_h = 18.0f;
+        const float chip_pad = 7.0f;
+        const float icon_r = 4.6f;
+        const float icon_gap = 5.0f;
+        const float chip_gap = 5.0f;
         for (int i = 0; i < n; ++i) {
             const int slot = chips[i].slot;
             const float ca = a.chip_alpha[slot];
             if (ca <= 0.01f) continue;
             const SizeF ts = measure_text(g, chips[i].label, fonts.chip);
-            const float w = chip_pad * 2.0f + dot_r * 2.0f + dot_gap + ts.Width;
+            const float w = chip_pad * 2.0f + icon_r * 2.0f + icon_gap + ts.Width;
             vis.push_back(ChipLayout{&chips[i], w, ca, a.chip_slide[slot]});
         }
         if (!vis.empty()) {
@@ -364,22 +539,25 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
             for (const auto& c : vis) total += c.w;
             total += chip_gap * static_cast<float>(vis.size() - 1);
             float x = cx - total * 0.5f;
-            const float base_y = info_bottom + 4.0f;
+            const float base_y = info_bottom + 5.0f;
             for (const auto& c : vis) {
                 const float slide = (1.0f - c.slide) * 4.0f;
                 const EspRect pill{x, base_y + slide, c.w, chip_h};
                 const Rgba cc = c.def->color;
                 const float ca = c.alpha * alpha;
-                SolidBrush fill(Color(alpha_byte((200.0f / 255.0f) * ca), 10, 12, 17));
+                SolidBrush glow(Color(alpha_byte((38.0f / 255.0f) * ca), cc.r, cc.g, cc.b));
+                fill_round(g, glow, EspRect{pill.x - 1.5f, pill.y - 1.5f, pill.w + 3.0f, pill.h + 3.0f},
+                           chip_h * 0.5f + 1.5f);
+                LinearGradientBrush fill(PointF(pill.x, pill.y), PointF(pill.x, pill.y + pill.h),
+                                         Color(alpha_byte((214.0f / 255.0f) * ca), 18, 22, 32),
+                                         Color(alpha_byte((190.0f / 255.0f) * ca), 8, 10, 16));
                 fill_round(g, fill, pill, chip_h * 0.5f);
-                Pen pen(rgba(cc, ca * 0.85f), 1.0f);
+                Pen pen(rgba(cc, ca * 0.80f), 1.0f);
                 stroke_round(g, pen, EspRect{pill.x + 0.5f, pill.y + 0.5f, pill.w - 1.0f, pill.h - 1.0f},
                              chip_h * 0.5f);
-                SolidBrush dot(rgba(cc, ca));
-                g.FillEllipse(&dot, pill.x + chip_pad, pill.y + (chip_h - dot_r * 2.0f) * 0.5f,
-                              dot_r * 2.0f, dot_r * 2.0f);
+                draw_chip_icon(g, c.def->icon, pill.x + chip_pad + icon_r, pill.y + chip_h * 0.5f, icon_r, cc, ca);
                 draw_text(g, c.def->label, fonts.chip, rgba(cc, ca),
-                          EspRect{pill.x + chip_pad + dot_r * 2.0f + dot_gap, pill.y, c.w, chip_h},
+                          EspRect{pill.x + chip_pad + icon_r * 2.0f + icon_gap, pill.y, c.w, chip_h},
                           StringAlignmentNear, StringAlignmentCenter);
                 x += c.w + chip_gap;
             }
@@ -414,85 +592,164 @@ void draw_bomb_card(Graphics& g, const BombEsp& bomb, float curtime, float alpha
     const Rgba accent = defused ? Rgba{86, 224, 122, 255}
                                 : (defusing && !too_late ? Rgba{111, 211, 255, 255}
                                                          : Rgba{255, 90, 90, 255});
-    const float card_w = 240.0f;
-    const float card_h = 62.0f;
+    const float card_w = 252.0f;
+    const float card_h = 64.0f;
     const float x = W * 0.5f - card_w * 0.5f;
     const float y = 54.0f;
     const bool urgent = bomb_urgent(bomb, curtime);
     const float pulse = (urgent && animate) ? 0.5f + 0.5f * std::sin(time * 9.0f) : 0.0f;
+    const EspRect card{x, y, card_w, card_h};
 
+    draw_shadow(g, card, 12.0f, alpha * 0.9f);
     if (urgent) {
-        SolidBrush glow(Color(alpha_byte(((30.0f + 30.0f * pulse) / 255.0f) * alpha), accent.r, accent.g, accent.b));
-        fill_round(g, glow, EspRect{x - 3.0f, y - 3.0f, card_w + 6.0f, card_h + 6.0f}, 12.0f);
+        SolidBrush glow(Color(alpha_byte(((30.0f + 30.0f * pulse) / 255.0f) * alpha), accent.r, accent.g,
+                              accent.b));
+        fill_round(g, glow, EspRect{x - 3.0f, y - 3.0f, card_w + 6.0f, card_h + 6.0f}, 15.0f);
     }
-    SolidBrush fill(glass(alpha, 198.0f));
-    fill_round(g, fill, EspRect{x, y, card_w, card_h}, 9.0f);
+    draw_glass(g, card, 12.0f, alpha, 200.0f);
     Pen border(rgba(accent, alpha * (0.55f + 0.45f * pulse)), 1.4f);
-    stroke_round(g, border, EspRect{x + 0.7f, y + 0.7f, card_w - 1.4f, card_h - 1.4f}, 9.0f);
+    stroke_round(g, border, EspRect{x + 0.7f, y + 0.7f, card_w - 1.4f, card_h - 1.4f}, 12.0f);
+
+    const EspRect badge{x + 12.0f, y + 10.0f, 28.0f, 28.0f};
+    SolidBrush bfill(rgba(accent, alpha * 0.16f));
+    fill_round(g, bfill, badge, 8.0f);
+    Pen bpen(rgba(accent, alpha * 0.40f), 1.0f);
+    stroke_round(g, bpen, EspRect{badge.x + 0.5f, badge.y + 0.5f, badge.w - 1.0f, badge.h - 1.0f}, 8.0f);
+    draw_bomb_icon(g, badge.x + badge.w * 0.5f, badge.y + badge.h * 0.5f + 1.0f, 7.5f, accent, alpha);
 
     const std::wstring title = bomb_title(bomb);
     draw_text(g, title, fonts.bomb_label, rgba(accent, alpha),
-              EspRect{x + 14.0f, y + 8.0f, 150.0f, 20.0f}, StringAlignmentNear, StringAlignmentCenter);
-    const BombTag tag = bomb_tag(bomb);
-    if (tag.show) {
-        const SizeF title_sz = measure_text(g, title, fonts.bomb_label);
-        const SizeF tag_sz = measure_text(g, tag.text, fonts.chip);
-        const float tag_w = tag_sz.Width + 10.0f;
-        const float tag_h = 14.0f;
-        const float tag_x = x + 14.0f + title_sz.Width + 6.0f;
-        const float tag_y = y + 11.0f;
-        SolidBrush tfill(Color(alpha_byte((190.0f / 255.0f) * alpha), 10, 12, 17));
-        fill_round(g, tfill, EspRect{tag_x, tag_y, tag_w, tag_h}, tag_h * 0.5f);
-        Pen tpen(rgba(tag.color, alpha * 0.85f), 1.0f);
-        stroke_round(g, tpen, EspRect{tag_x + 0.5f, tag_y + 0.5f, tag_w - 1.0f, tag_h - 1.0f},
-                     tag_h * 0.5f);
-        draw_text(g, tag.text, fonts.chip, rgba(tag.color, alpha), EspRect{tag_x, tag_y, tag_w, tag_h},
-                  StringAlignmentCenter, StringAlignmentCenter);
-    }
+              EspRect{x + 48.0f, y + 8.0f, 110.0f, 18.0f}, StringAlignmentNear, StringAlignmentCenter);
     const std::wstring t = bomb_time_text(bomb, curtime);
-    draw_text(g, t, fonts.bomb_time, rgba(Rgba{245, 247, 250, 255}, alpha),
-              EspRect{x + card_w - 104.0f, y + 5.0f, 90.0f, 26.0f}, StringAlignmentFar,
+    const Rgba time_c = blend_color(Rgba{245, 247, 250, 255}, accent, urgent ? 0.20f + 0.25f * pulse : 0.0f);
+    draw_text(g, t, fonts.bomb_time, rgba(time_c, alpha),
+              EspRect{x + card_w - 14.0f - 84.0f, y + 4.0f, 84.0f, 28.0f}, StringAlignmentFar,
               StringAlignmentCenter);
 
+    float row_x = x + 48.0f;
+    const float row_y = y + 29.0f;
+    const float row_h = 14.0f;
+    const BombTag tag = bomb_tag(bomb);
+    if (tag.show) {
+        const SizeF tag_sz = measure_text(g, tag.text, fonts.chip);
+        const float tag_w = tag_sz.Width + 12.0f;
+        const EspRect tr{row_x, row_y, tag_w, row_h};
+        SolidBrush tfill(Color(alpha_byte((190.0f / 255.0f) * alpha), 10, 12, 17));
+        fill_round(g, tfill, tr, row_h * 0.5f);
+        Pen tpen(rgba(tag.color, alpha * 0.85f), 1.0f);
+        stroke_round(g, tpen, EspRect{tr.x + 0.5f, tr.y + 0.5f, tr.w - 1.0f, tr.h - 1.0f}, row_h * 0.5f);
+        draw_text(g, tag.text, fonts.chip, rgba(tag.color, alpha), tr, StringAlignmentCenter,
+                  StringAlignmentCenter);
+        row_x += tag_w + 6.0f;
+    }
     if (defusing && defuser_name && defuser_name[0] != '\0') {
-        const std::wstring who = L"by " + widen_ascii(defuser_name);
-        draw_text(g, who, fonts.small_font, rgba(Rgba{170, 180, 196, 255}, alpha * 0.95f),
-                  EspRect{x + 14.0f, y + 27.0f, card_w - 84.0f, 14.0f}, StringAlignmentNear,
-                  StringAlignmentCenter, true, true);
+        const float avail = x + card_w - 14.0f - row_x;
+        if (avail > 24.0f) {
+            SolidBrush dd(rgba(accent, alpha * 0.9f));
+            g.FillEllipse(&dd, row_x, row_y + (row_h - 4.0f) * 0.5f, 4.0f, 4.0f);
+            const std::wstring who = L"by " + widen_ascii(defuser_name);
+            draw_text(g, who, fonts.small_font, rgba(Rgba{170, 180, 196, 255}, alpha * 0.95f),
+                      EspRect{row_x + 9.0f, row_y, avail - 9.0f, row_h}, StringAlignmentNear,
+                      StringAlignmentCenter, true, true);
+        }
     }
 
-    const EspRect track{x + 14.0f, y + card_h - 16.0f, card_w - 28.0f, 4.0f};
-    SolidBrush tbg(Color(alpha_byte((46.0f / 255.0f) * alpha), 255, 255, 255));
-    fill_round(g, tbg, track, 2.0f);
+    const EspRect track{x + 14.0f, y + card_h - 13.0f, card_w - 28.0f, 5.0f};
+    SolidBrush tbg(Color(alpha_byte((52.0f / 255.0f) * alpha), 255, 255, 255));
+    fill_round(g, tbg, track, 2.5f);
     const float frac = bomb_progress(bomb, curtime);
     if (frac > 0.005f) {
-        const EspRect fillr{track.x, track.y, track.w * frac, track.h};
+        const float fw = std::max(track.h, track.w * frac);
+        const EspRect fillr{track.x, track.y, fw, track.h};
         LinearGradientBrush grad(PointF(fillr.x, fillr.y), PointF(fillr.x + fillr.w, fillr.y),
-                                 rgba(lighten(accent, 0.25f), alpha), rgba(accent, alpha));
-        fill_round(g, grad, fillr, 2.0f);
+                                 rgba(lighten(accent, 0.28f), alpha), rgba(accent, alpha));
+        fill_round(g, grad, fillr, 2.5f);
+        const float hx = track.x + std::clamp(track.w * frac, track.h * 0.5f, track.w - track.h * 0.5f);
+        const float hy = track.y + track.h * 0.5f;
+        const float dr = 3.2f + ((urgent && animate) ? 0.5f * pulse : 0.0f);
+        SolidBrush halo(rgba(accent, alpha * 0.40f));
+        g.FillEllipse(&halo, hx - dr * 2.0f, hy - dr * 2.0f, dr * 4.0f, dr * 4.0f);
+        SolidBrush head(rgba(Rgba{255, 255, 255, 255}, alpha));
+        g.FillEllipse(&head, hx - dr, hy - dr, dr * 2.0f, dr * 2.0f);
     }
+}
+
+void draw_paused_pill(Graphics& g, const Config& cfg, const RenderFonts& fonts, float W, float alpha,
+                      float time, bool animate) {
+    if (alpha <= 0.01f) return;
+    const std::wstring label = L"paused";
+    const std::wstring key = widen_ascii(cfg.toggle_key);
+    const std::wstring hint = L"to resume";
+    const SizeF label_sz = measure_text(g, label, fonts.small_font);
+    const SizeF key_sz = measure_text(g, key, fonts.key);
+    const SizeF hint_sz = measure_text(g, hint, fonts.small_font);
+    const float pad = 12.0f;
+    const float dot = 6.0f;
+    const float gap = 8.0f;
+    const float key_pad = 5.0f;
+    const float key_h = 17.0f;
+    const float key_w = key_sz.Width + key_pad * 2.0f;
+    const float h = 30.0f;
+    const float w = pad + dot + gap + label_sz.Width + gap + key_w + 6.0f + hint_sz.Width + pad;
+    const float x = W * 0.5f - w * 0.5f;
+    const float y = 54.0f;
+    const float cy = y + h * 0.5f;
+    const Rgba amber{255, 205, 74, 255};
+
+    draw_shadow(g, EspRect{x, y, w, h}, h * 0.5f, alpha * 0.9f);
+    draw_glass(g, EspRect{x, y, w, h}, h * 0.5f, alpha, 200.0f);
+    Pen border(rgba(amber, alpha * 0.42f), 1.0f);
+    stroke_round(g, border, EspRect{x + 0.5f, y + 0.5f, w - 1.0f, h - 1.0f}, h * 0.5f);
+
+    const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 4.0f) : 0.5f;
+    float cx = x + pad;
+    SolidBrush halo(rgba(amber, alpha * (0.12f + 0.14f * (1.0f - pulse))));
+    g.FillEllipse(&halo, cx - 3.0f, cy - 6.0f, 12.0f, 12.0f);
+    SolidBrush dotb(rgba(amber, alpha * 0.95f));
+    g.FillEllipse(&dotb, cx, cy - dot * 0.5f, dot, dot);
+    cx += dot + gap;
+    draw_text(g, label, fonts.small_font, rgba(cfg.text_color, alpha),
+              EspRect{cx, y, label_sz.Width + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter);
+    cx += label_sz.Width + gap;
+    const EspRect kr{cx, cy - key_h * 0.5f, key_w, key_h};
+    LinearGradientBrush kfill(PointF(kr.x, kr.y), PointF(kr.x, kr.y + kr.h),
+                              Color(alpha_byte((64.0f / 255.0f) * alpha), 255, 255, 255),
+                              Color(alpha_byte((26.0f / 255.0f) * alpha), 255, 255, 255));
+    fill_round(g, kfill, kr, 5.0f);
+    Pen kpen(Color(alpha_byte((96.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+    stroke_round(g, kpen, EspRect{kr.x + 0.5f, kr.y + 0.5f, kr.w - 1.0f, kr.h - 1.0f}, 5.0f);
+    draw_text(g, key, fonts.key, rgba(cfg.text_color, alpha), kr, StringAlignmentCenter,
+              StringAlignmentCenter);
+    cx += key_w + 6.0f;
+    draw_text(g, hint, fonts.small_font, rgba(muted_text(cfg), alpha),
+              EspRect{cx, y, hint_sz.Width + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter);
 }
 
 void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const RenderOptions& opt,
                  const RenderFonts& fonts, float time, int target_count) {
     if (!opt.draw_header) return;
     const float W = opt.width > 0.0f ? opt.width : 1920.0f;
-    const float pad_x = 10.0f;
-    const float h = 28.0f;
+    const float pad_x = 12.0f;
+    const float h = 32.0f;
     const float y = 12.0f;
     const float x = 14.0f;
-    const float dot_r = 3.5f;
+    const float mark = 18.0f;
     const float gap = 8.0f;
-    const float sep = 10.0f;
-    const float key_pad = 5.0f;
-    const float key_h = 17.0f;
-    const float key_label_gap = 4.0f;
-    const float key_group_gap = 9.0f;
+    const float sep = 12.0f;
+    const float key_pad = 6.0f;
+    const float key_h = 19.0f;
+    const float key_label_gap = 5.0f;
+    const float key_group_gap = 10.0f;
+    const float badge_pad = 7.0f;
+    const float badge_h = 18.0f;
+    const float dot_r = 3.0f;
+    const float dot_gap = 6.0f;
 
     const std::wstring brand = L"cs2-wraith";
-    const SizeF brand_sz = measure_text(g, brand, fonts.header);
+    const SizeF brand_sz = measure_text(g, brand, fonts.brand);
     const std::wstring state = cfg.enabled ? L"ON" : L"OFF";
-    const SizeF state_sz = measure_text(g, state, fonts.header);
+    const SizeF state_sz = measure_text(g, state, fonts.key);
+    const float badge_w = state_sz.Width + badge_pad * 2.0f;
 
     struct KeyHint {
         std::wstring key;
@@ -530,15 +787,18 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     const SizeF status_sz = measure_text(g, status, fonts.small_font);
     std::wstring note(opt.update_note);
     const SizeF note_sz = measure_text(g, note, fonts.small_font);
-    float note_w = note_sz.Width;
+    const float dot_part = dot_r * 2.0f + dot_gap;
+    float status_text_w = status_sz.Width;
+    float status_w = status.empty() ? 0.0f : dot_part + status_text_w;
+    float note_text_w = note_sz.Width;
+    float note_w = note.empty() ? 0.0f : dot_part + note_text_w;
 
-    float w = pad_x + dot_r * 2.0f + gap + brand_sz.Width + gap + state_sz.Width;
+    float w = pad_x + mark + gap + brand_sz.Width + gap + badge_w;
     w += sep * 2.0f;
     for (std::size_t i = 0; i < keys.size(); ++i) {
         w += keys[i].key_sz.Width + key_pad * 2.0f + key_label_gap + keys[i].label_sz.Width;
         if (i + 1 < keys.size()) w += key_group_gap;
     }
-    float status_w = status_sz.Width;
     if (!status.empty()) w += sep + status_w;
     if (!note.empty()) w += sep + note_w;
     w += pad_x;
@@ -546,56 +806,58 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     const float max_w = std::max(120.0f, W - 28.0f);
     if (w > max_w && !note.empty()) {
         const float avail = max_w - (w - note_w);
-        if (avail < 24.0f) {
+        if (avail < 24.0f + dot_part) {
             note.clear();
             w -= sep + note_w;
+            note_w = 0.0f;
         } else {
             note_w = avail;
+            note_text_w = avail - dot_part;
             w = max_w;
         }
     }
     if (w > max_w && !status.empty()) {
         const float avail = max_w - (w - status_w);
-        if (avail < 24.0f) {
+        if (avail < 24.0f + dot_part) {
             status.clear();
             w -= sep + status_w;
+            status_w = 0.0f;
         } else {
             status_w = avail;
+            status_text_w = avail - dot_part;
             w = max_w;
         }
     }
     if (w > max_w) w = max_w;
 
     const EspRect pill{x, y, w, h};
-    SolidBrush fill(glass(1.0f, 176.0f));
-    fill_round(g, fill, pill, 8.0f);
-    Pen border(Color(48, 255, 255, 255), 1.0f);
-    stroke_round(g, border, EspRect{x + 0.5f, y + 0.5f, w - 1.0f, h - 1.0f}, 8.0f);
+    draw_shadow(g, pill, 10.0f, 0.85f);
+    draw_glass(g, pill, 10.0f, 1.0f, 190.0f);
+    Pen border(Color(56, 255, 255, 255), 1.0f);
+    stroke_round(g, border, EspRect{x + 0.5f, y + 0.5f, w - 1.0f, h - 1.0f}, 10.0f);
 
     float cx = x + pad_x;
-    const bool live = snap.in_game && cfg.enabled && status.empty();
-    const float pulse = live ? 1.0f : (cfg.animations ? 0.5f + 0.5f * std::sin(time * 4.0f) : 0.5f);
-    const float pr = dot_r * (0.9f + 0.1f * pulse);
-    if (!live) {
-        SolidBrush halo(rgba(status_c, 0.10f + 0.16f * (1.0f - pulse)));
-        g.FillEllipse(&halo, cx + dot_r - pr * 2.0f, y + h * 0.5f - pr * 2.0f, pr * 4.0f, pr * 4.0f);
-    }
-    SolidBrush dot(rgba(status_c, 0.95f));
-    g.FillEllipse(&dot, cx + dot_r - pr, y + h * 0.5f - pr, pr * 2.0f, pr * 2.0f);
-    cx += dot_r * 2.0f + gap;
-
-    draw_text(g, brand, fonts.header, rgba(cfg.text_color, 1.0f),
+    const float cy = y + h * 0.5f;
+    draw_brand_mark(g, cx, cy - mark * 0.5f, mark, 1.0f);
+    cx += mark + gap;
+    draw_text(g, brand, fonts.brand, rgba(cfg.text_color, 1.0f),
               EspRect{cx, y, brand_sz.Width + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter);
     cx += brand_sz.Width + gap;
     const Rgba state_c = cfg.enabled ? Rgba{110, 231, 160, 255} : Rgba{255, 205, 74, 255};
-    draw_text(g, state, fonts.header, rgba(state_c, 1.0f),
-              EspRect{cx, y, state_sz.Width + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter);
-    cx += state_sz.Width;
+    const EspRect badge{cx, cy - badge_h * 0.5f, badge_w, badge_h};
+    SolidBrush bfill(rgba(state_c, 0.16f));
+    fill_round(g, bfill, badge, badge_h * 0.5f);
+    Pen bpen(rgba(state_c, 0.50f), 1.0f);
+    stroke_round(g, bpen, EspRect{badge.x + 0.5f, badge.y + 0.5f, badge.w - 1.0f, badge.h - 1.0f},
+                 badge_h * 0.5f);
+    draw_text(g, state, fonts.key, rgba(state_c, 1.0f), badge, StringAlignmentCenter,
+              StringAlignmentCenter, false);
+    cx += badge_w;
 
     auto draw_sep = [&]() {
         cx += sep * 0.5f;
-        SolidBrush sb(Color(54, 255, 255, 255));
-        g.FillRectangle(&sb, cx - 0.5f, y + 7.0f, 1.0f, h - 14.0f);
+        SolidBrush sb(Color(58, 255, 255, 255));
+        g.FillRectangle(&sb, cx - 0.5f, y + 8.0f, 1.0f, h - 16.0f);
         cx += sep * 0.5f;
     };
     draw_sep();
@@ -603,11 +865,12 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     for (std::size_t i = 0; i < keys.size(); ++i) {
         const auto& k = keys[i];
         const float kw = k.key_sz.Width + key_pad * 2.0f;
-        const EspRect kr{cx, y + (h - key_h) * 0.5f, kw, key_h};
-        SolidBrush kfill(Color(34, 255, 255, 255));
-        fill_round(g, kfill, kr, 4.0f);
-        Pen kpen(Color(64, 255, 255, 255), 1.0f);
-        stroke_round(g, kpen, EspRect{kr.x + 0.5f, kr.y + 0.5f, kr.w - 1.0f, kr.h - 1.0f}, 4.0f);
+        const EspRect kr{cx, cy - key_h * 0.5f, kw, key_h};
+        LinearGradientBrush kfill(PointF(kr.x, kr.y), PointF(kr.x, kr.y + kr.h),
+                                  Color(66, 255, 255, 255), Color(24, 255, 255, 255));
+        fill_round(g, kfill, kr, 5.0f);
+        Pen kpen(Color(92, 255, 255, 255), 1.0f);
+        stroke_round(g, kpen, EspRect{kr.x + 0.5f, kr.y + 0.5f, kr.w - 1.0f, kr.h - 1.0f}, 5.0f);
         draw_text(g, k.key, fonts.key, rgba(cfg.text_color, 1.0f), kr, StringAlignmentCenter,
                   StringAlignmentCenter);
         cx += kw + key_label_gap;
@@ -618,16 +881,25 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     }
     if (!status.empty()) {
         draw_sep();
+        const float pulse = cfg.animations ? 0.5f + 0.5f * std::sin(time * 4.0f) : 0.5f;
+        SolidBrush halo(rgba(status_c, 0.10f + 0.16f * (1.0f - pulse)));
+        g.FillEllipse(&halo, cx - dot_r, cy - dot_r * 2.0f, dot_r * 4.0f, dot_r * 4.0f);
+        SolidBrush sd(rgba(status_c, 0.95f));
+        g.FillEllipse(&sd, cx, cy - dot_r, dot_r * 2.0f, dot_r * 2.0f);
+        cx += dot_part;
         draw_text(g, status, fonts.small_font, rgba(status_c, 0.95f),
-                  EspRect{cx, y, status_w + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter, true,
-                  status_w < status_sz.Width - 0.5f);
-        cx += status_w;
+                  EspRect{cx, y, status_text_w + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter,
+                  true, status_text_w < status_sz.Width - 0.5f);
+        cx += status_text_w;
     }
     if (!note.empty()) {
         draw_sep();
+        SolidBrush nd(rgba(opt.note_color, 0.95f));
+        g.FillEllipse(&nd, cx, cy - dot_r, dot_r * 2.0f, dot_r * 2.0f);
+        cx += dot_part;
         draw_text(g, note, fonts.small_font, rgba(opt.note_color, 0.95f),
-                  EspRect{cx, y, note_w + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter, true,
-                  note_w < note_sz.Width - 0.5f);
+                  EspRect{cx, y, note_text_w + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter, true,
+                  note_text_w < note_sz.Width - 0.5f);
     }
 }
 
@@ -665,6 +937,10 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     if (anim.bomb_alpha > 0.01f) {
         draw_bomb_card(g, anim.last_bomb, anim.last_curtime, anim.bomb_alpha, anim.time, cfg.animations,
                        fonts, W, anim.defuser_name);
+    }
+
+    if (anim.paused_alpha > 0.01f) {
+        draw_paused_pill(g, cfg, fonts, W, anim.paused_alpha, anim.time, cfg.animations);
     }
 
     draw_header(g, snap, cfg, opt, fonts, anim.time, targets);

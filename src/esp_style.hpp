@@ -28,6 +28,13 @@ struct EspRect {
 
 inline float clamp01(float v) { return std::clamp(v, 0.0f, 1.0f); }
 
+// 1.7.0: scale the overlay UI with the game view height. 1080p = 1.0,
+// 4K = 2.0, small windowed views stop at 0.8.
+inline float ui_scale(float height) {
+    if (!(height > 0.0f)) return 1.0f;
+    return std::clamp(height / 1080.0f, 0.8f, 2.0f);
+}
+
 // Move current toward target for a time step. tau is the time to cover
 // about 63% of the gap. No jumps, no overshoot.
 inline float exp_approach(float current, float target, float dt, float tau) {
@@ -116,21 +123,22 @@ struct ChipDef {
     const wchar_t* label;
     Rgba color;
     int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4/planting, 5 kit
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit
 };
 
 inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[6]) {
     if (!enabled) return 0;
     int n = 0;
-    if (p.flashed) out[n++] = ChipDef{L"FLASH", Rgba{255, 190, 74, 255}, 0};
-    if (p.scoped) out[n++] = ChipDef{L"SCOPED", Rgba{111, 211, 255, 255}, 1};
-    if (p.defusing) out[n++] = ChipDef{L"DEFUSING", Rgba{255, 107, 94, 255}, 2};
-    if (p.reloading) out[n++] = ChipDef{L"RELOAD", Rgba{186, 170, 255, 255}, 3};
+    if (p.flashed) out[n++] = ChipDef{L"FLASH", Rgba{255, 190, 74, 255}, 0, 0};
+    if (p.scoped) out[n++] = ChipDef{L"SCOPED", Rgba{111, 211, 255, 255}, 1, 1};
+    if (p.defusing) out[n++] = ChipDef{L"DEFUSING", Rgba{255, 107, 94, 255}, 2, 2};
+    if (p.reloading) out[n++] = ChipDef{L"RELOAD", Rgba{186, 170, 255, 255}, 3, 3};
     if (p.planting) {
-        out[n++] = ChipDef{L"PLANTING", Rgba{255, 90, 90, 255}, 4};
+        out[n++] = ChipDef{L"PLANTING", Rgba{255, 90, 90, 255}, 4, 5};
     } else if (p.has_c4) {
-        out[n++] = ChipDef{L"C4", Rgba{255, 150, 70, 255}, 4};
+        out[n++] = ChipDef{L"C4", Rgba{255, 150, 70, 255}, 4, 4};
     }
-    if (p.has_kit) out[n++] = ChipDef{L"KIT", Rgba{86, 224, 200, 255}, 5};
+    if (p.has_kit) out[n++] = ChipDef{L"KIT", Rgba{86, 224, 200, 255}, 5, 6};
     return n;
 }
 
@@ -296,6 +304,7 @@ struct EspAnimator {
     char defuser_name[48]{};  // 1.6.0: shown on the bomb card while defusing
     float bomb_alpha = 0.0f;
     float defused_hold = 0.0f;
+    float paused_alpha = 0.0f;  // 1.7.0: centered "paused" pill when F8 turns it off
     float time = 0.0f;
 
     void reset() { *this = EspAnimator{}; }
@@ -306,6 +315,9 @@ struct EspAnimator {
         time += dt;
         std::array<bool, kMaxPlayers> seen{};
         const bool draw_enabled = snap.in_game && cfg.enabled;
+        const bool paused = snap.in_game && !cfg.enabled;
+        paused_alpha = animate ? exp_approach(paused_alpha, paused ? 1.0f : 0.0f, dt, 0.08f)
+                               : (paused ? 1.0f : 0.0f);
 
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
             const PlayerEsp& p = snap.players[i];

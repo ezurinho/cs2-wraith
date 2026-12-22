@@ -195,6 +195,66 @@ __declspec(noinline) void test_bomb_extras() {
     check(defanim.defuser_name[0] == '\0', "defuser name clears when defusing stops");
 }
 
+// 1.7.0: UI round rules: responsive scale, paused pill fade and chip icons.
+__declspec(noinline) void test_ui_round() {
+    using namespace wraith;
+    check(std::fabs(ui_scale(1080.0f) - 1.0f) < 0.0001f, "ui_scale 1080p is 1.0");
+    check(std::fabs(ui_scale(2160.0f) - 2.0f) < 0.0001f, "ui_scale 4K is 2.0");
+    check(std::fabs(ui_scale(1440.0f) - 4.0f / 3.0f) < 0.001f, "ui_scale 1440p is 1.33");
+    check(std::fabs(ui_scale(720.0f) - 0.8f) < 0.0001f, "ui_scale small view stops at 0.8");
+    check(std::fabs(ui_scale(4320.0f) - 2.0f) < 0.0001f, "ui_scale huge view stops at 2.0");
+    check(std::fabs(ui_scale(0.0f) - 1.0f) < 0.0001f, "ui_scale zero height is 1.0");
+    check(std::fabs(ui_scale(-100.0f) - 1.0f) < 0.0001f, "ui_scale bad height is 1.0");
+
+    Config cfg;
+    Snapshot snap;
+    snap.in_game = true;
+    EspAnimator anim;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.paused_alpha == 0.0f, "paused pill hidden while enabled");
+    cfg.enabled = false;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.paused_alpha > 0.95f, "paused pill fades in when disabled in game");
+    cfg.enabled = true;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.paused_alpha < 0.05f, "paused pill fades out when enabled again");
+    cfg.enabled = false;
+    cfg.animations = false;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.paused_alpha == 1.0f, "paused pill jumps in with animations off");
+    cfg.enabled = true;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.paused_alpha == 0.0f, "paused pill jumps out with animations off");
+    cfg.animations = true;
+    cfg.enabled = false;
+    snap.in_game = false;
+    for (int i = 0; i < 30; ++i) anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.paused_alpha < 0.05f, "paused pill hidden outside a match");
+
+    PlayerEsp p{};
+    ChipDef chips[6];
+    p.flashed = true;
+    check(player_chips(p, true, chips) == 1 && chips[0].icon == 0, "flash chip has the star icon");
+    p.flashed = false;
+    p.scoped = true;
+    check(player_chips(p, true, chips) == 1 && chips[0].icon == 1, "scoped chip has the crosshair icon");
+    p.scoped = false;
+    p.defusing = true;
+    check(player_chips(p, true, chips) == 1 && chips[0].icon == 2, "defusing chip has the clock icon");
+    p.defusing = false;
+    p.reloading = true;
+    check(player_chips(p, true, chips) == 1 && chips[0].icon == 3, "reload chip has the arrow icon");
+    p.reloading = false;
+    p.has_c4 = true;
+    check(player_chips(p, true, chips) == 1 && chips[0].icon == 4, "C4 chip has the bomb icon");
+    p.planting = true;
+    check(player_chips(p, true, chips) == 1 && chips[0].icon == 5, "planting chip has the ring icon");
+    p.planting = false;
+    p.has_c4 = false;
+    p.has_kit = true;
+    check(player_chips(p, true, chips) == 1 && chips[0].icon == 6, "kit chip has the plus icon");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -932,6 +992,7 @@ int main(int argc, char** argv) {
     }
 
     test_bomb_extras();
+    test_ui_round();
 
     // ---- world to screen ----
     {
@@ -1180,7 +1241,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.6.0"},
+            {"tag_name", "v1.7.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -1192,7 +1253,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.6.0" && info.tag == "v1.6.0", "release version from tag");
+        check(info.version == "1.7.0" && info.tag == "v1.7.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -1270,16 +1331,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.6.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.6.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.7.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.6.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.7.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -1312,13 +1373,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.6.0",
-                  ("check_and_stage stages 1.6.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.7.0",
+                  ("check_and_stage stages 1.7.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.6.0", "staged_update_version reads 1.6.0");
+            check(staged_update_version(stage_dir) == "1.7.0", "staged_update_version reads 1.7.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.6.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.7.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -1472,7 +1533,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.6.0";
+            uopt.current_version = "1.7.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1484,7 +1545,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.7.0";
+            uopt.current_version = "1.8.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1501,13 +1562,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.6.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.7.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.6.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -1516,39 +1577,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.6.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.6.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.6.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.8.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.6.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.6.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.6.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.7.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

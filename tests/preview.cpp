@@ -171,6 +171,8 @@ int main(int argc, char** argv) {
     bool update = false;
     bool defused = false;
     bool late = false;
+    bool four_k = false;
+    bool paused = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -179,6 +181,8 @@ int main(int argc, char** argv) {
         else if (a == "--update") update = true;
         else if (a == "--defused") defused = true;
         else if (a == "--late") late = true;
+        else if (a == "--4k") four_k = true;
+        else if (a == "--paused") paused = true;
         else out_path = a;
     }
 
@@ -199,6 +203,7 @@ int main(int argc, char** argv) {
         cfg.snapline = true;
         cfg.show_team = true;
     }
+    if (paused) cfg.enabled = false;
 
     Snapshot snap = idle ? Snapshot{} : make_scene(alt);
     if (defused) {
@@ -229,9 +234,12 @@ int main(int argc, char** argv) {
     {
         // Fonts live in this block so they are destroyed before GdiplusShutdown.
         RenderFonts fonts;
-        Bitmap canvas(static_cast<INT>(kW), static_cast<INT>(kH), PixelFormat32bppPARGB);
+        const int canvas_w = four_k ? static_cast<int>(kW) * 2 : static_cast<int>(kW);
+        const int canvas_h = four_k ? static_cast<int>(kH) * 2 : static_cast<int>(kH);
+        Bitmap canvas(canvas_w, canvas_h, PixelFormat32bppPARGB);
         Graphics g(&canvas);
         g.Clear(Color(0, 0, 0, 0));
+        if (four_k) g.ScaleTransform(2.0f, 2.0f);
         if (!no_bg) draw_mock_background(g);
 
         RenderOptions opt;

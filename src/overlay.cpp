@@ -327,6 +327,7 @@ void Overlay::render() {
     const Viewport vp = choose_viewport(snap.window, primary_w, primary_h);
     const float W = static_cast<float>(vp.w);
     const float H = static_cast<float>(vp.h);
+    const float scale = ui_scale(H);
 
     float dt = 0.0f;
     if (last_render_.time_since_epoch().count() != 0) {
@@ -343,10 +344,11 @@ void Overlay::render() {
         Graphics g(&canvas);
         g.Clear(Color(0, 0, 0, 0));
         g.TranslateTransform(static_cast<float>(vp.x - vx), static_cast<float>(vp.y - vy));
+        g.ScaleTransform(scale, scale);
 
         RenderOptions opt;
-        opt.width = W;
-        opt.height = H;
+        opt.width = W / scale;
+        opt.height = H / scale;
         opt.dt = dt;
         opt.draw_header = true;
         opt.status = status;
