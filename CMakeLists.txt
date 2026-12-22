@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cs2-wraith VERSION 1.1.0 LANGUAGES CXX)
+project(cs2-wraith VERSION 1.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,6 +16,7 @@ add_executable(cs2-wraith WIN32
     src/offsets.cpp
     src/process.cpp
     src/entities.cpp
+    src/esp_render.cpp
     src/overlay.cpp
 )
 target_include_directories(cs2-wraith PRIVATE src third_party)
@@ -36,3 +37,10 @@ add_executable(cs2-wraith-tests
 )
 target_include_directories(cs2-wraith-tests PRIVATE src third_party)
 add_test(NAME selftest COMMAND cs2-wraith-tests "${CMAKE_SOURCE_DIR}")
+
+add_executable(cs2-wraith-preview
+    tests/preview.cpp
+    src/esp_render.cpp
+)
+target_include_directories(cs2-wraith-preview PRIVATE src third_party)
+target_link_libraries(cs2-wraith-preview PRIVATE gdi32 gdiplus)

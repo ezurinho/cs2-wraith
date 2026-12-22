@@ -11,6 +11,7 @@
 
 #include "config.hpp"
 #include "entities.hpp"
+#include "esp_style.hpp"
 #include "firing.hpp"
 
 namespace wraith {
@@ -64,6 +65,9 @@ private:
     FiringTracker firing_;
     // render_fps throttle: earliest next PostMessage(kMsgFrame) is last_post_ + interval.
     std::chrono::steady_clock::time_point last_post_{};
+    // UI thread visual state: fades, bar smoothing, firing glow, bomb card.
+    EspAnimator anim_;
+    std::chrono::steady_clock::time_point last_render_{};
     std::wstring status_;
     Rgba status_color_{255, 255, 255, 200};
     Config cfg_{};

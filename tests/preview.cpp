@@ -1,0 +1,245 @@
+// Preview tool: draws a fake scene with the same esp_render code as the live
+// overlay and saves it as a PNG. No game, no window.
+
+#include <windows.h>
+
+#include <objidl.h>
+#include <gdiplus.h>
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "esp_render.hpp"
+#include "esp_style.hpp"
+
+using namespace Gdiplus;
+using namespace wraith;
+
+namespace {
+
+constexpr float kW = 1920.0f;
+constexpr float kH = 1080.0f;
+
+int get_encoder_clsid(const WCHAR* format, CLSID* clsid) {
+    UINT num = 0;
+    UINT size = 0;
+    GetImageEncodersSize(&num, &size);
+    if (size == 0) return -1;
+    std::vector<BYTE> buf(size);
+    auto* info = reinterpret_cast<ImageCodecInfo*>(buf.data());
+    GetImageEncoders(num, size, info);
+    for (UINT i = 0; i < num; ++i) {
+        if (wcscmp(info[i].MimeType, format) == 0) {
+            *clsid = info[i].Clsid;
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+Vec3 world_at(float sx, float sy, float z) {
+    return Vec3{2.0f * sx / kW - 1.0f, 1.0f - 2.0f * sy / kH, z};
+}
+
+void draw_mock_background(Graphics& g) {
+    LinearGradientBrush sky(PointF(0, 0), PointF(0, kH * 0.55f), Color(255, 118, 158, 205),
+                            Color(255, 222, 208, 182));
+    g.FillRectangle(&sky, 0.0f, 0.0f, kW, kH * 0.55f);
+    LinearGradientBrush ground(PointF(0, kH * 0.55f), PointF(0, kH), Color(255, 190, 164, 118),
+                               Color(255, 96, 80, 58));
+    g.FillRectangle(&ground, 0.0f, kH * 0.55f, kW, kH * 0.45f);
+
+    SolidBrush white(Color(255, 240, 238, 230));
+    g.FillRectangle(&white, kW * 0.06f, kH * 0.34f, kW * 0.18f, kH * 0.30f);
+    SolidBrush dark(Color(255, 26, 24, 24));
+    g.FillRectangle(&dark, kW * 0.58f, kH * 0.30f, kW * 0.16f, kH * 0.42f);
+    SolidBrush crate(Color(255, 122, 92, 54));
+    g.FillRectangle(&crate, kW * 0.30f, kH * 0.62f, kW * 0.12f, kH * 0.16f);
+    SolidBrush crate2(Color(255, 78, 62, 42));
+    g.FillRectangle(&crate2, kW * 0.78f, kH * 0.58f, kW * 0.14f, kH * 0.22f);
+    SolidBrush sun(Color(255, 255, 250, 230));
+    g.FillEllipse(&sun, kW * 0.40f, kH * 0.08f, 90.0f, 90.0f);
+}
+
+void set_text(char* dst, std::size_t size, const char* text) {
+    std::snprintf(dst, size, "%s", text);
+}
+
+PlayerEsp make_player(int index, const char* name, const char* weapon, int clip, int health, int armor,
+                      int team, bool teammate, float cx, float top, float bottom, float dist) {
+    PlayerEsp p{};
+    p.index = index;
+    set_text(p.name, sizeof(p.name), name);
+    set_text(p.weapon, sizeof(p.weapon), weapon);
+    p.clip = clip;
+    p.health = health;
+    p.armor = armor;
+    p.team = team;
+    p.teammate = teammate;
+    p.ping = 12 + index * 7;
+    p.money = 800 + index * 650;
+
+    const float eye_to_feet = (bottom - top) / 1.1f;
+    const float eye_y = top + eye_to_feet * 0.10f;
+    p.origin = world_at(cx, bottom, dist);
+    p.head = world_at(cx, eye_y, dist);
+
+    const float width = std::clamp((bottom - top) * 0.42f, 8.0f, 220.0f);
+    const float left = cx - width * 0.5f;
+    struct BonePt {
+        int id;
+        float nx;
+        float ny;
+    };
+    const BonePt layout[] = {
+        {1, 0.50f, 0.52f},  {3, 0.50f, 0.44f},  {4, 0.50f, 0.36f},  {23, 0.50f, 0.28f},
+        {6, 0.50f, 0.22f},  {7, 0.50f, 0.13f},  {9, 0.36f, 0.25f},  {10, 0.28f, 0.38f},
+        {11, 0.24f, 0.50f}, {13, 0.64f, 0.25f}, {14, 0.72f, 0.38f}, {15, 0.76f, 0.50f},
+        {17, 0.42f, 0.55f}, {18, 0.40f, 0.74f}, {19, 0.38f, 0.94f}, {20, 0.58f, 0.55f},
+        {21, 0.60f, 0.74f}, {22, 0.62f, 0.94f},
+    };
+    for (const auto& bp : layout) {
+        p.bones[bp.id] = world_at(left + bp.nx * width, top + bp.ny * (bottom - top), dist);
+    }
+    p.has_bones = true;
+    return p;
+}
+
+Snapshot make_scene(bool alt) {
+    Snapshot snap;
+    snap.in_game = true;
+    snap.view.m[0] = snap.view.m[5] = snap.view.m[10] = snap.view.m[15] = 1.0f;
+    snap.curtime = 100.0f;
+    snap.local_team = 2;
+    snap.local_origin = Vec3{0.0f, 0.0f, 0.0f};
+
+    auto add = [&](PlayerEsp p) {
+        p.shots_fired = 0;
+        snap.players[snap.player_count++] = p;
+    };
+
+    PlayerEsp p1 = make_player(0, "Vitaliy", "AK-47", 30, 100, 100, 3, false, 300.0f, 250.0f, 640.0f, 24.0f);
+    add(p1);
+    PlayerEsp p2 = make_player(1, "s1mple", "AWP", 5, 60, 80, 3, false, 760.0f, 330.0f, 600.0f, 41.0f);
+    p2.spotted = true;
+    p2.scoped = true;
+    add(p2);
+    PlayerEsp p3 = make_player(2, "device", "M4A1-S", 20, 64, 100, 3, false, 1180.0f, 300.0f, 700.0f, 12.0f);
+    p3.defusing = true;
+    add(p3);
+    PlayerEsp p4 = make_player(3, "NiKo", "DEAGLE", 7, 45, 0, 3, false, 1620.0f, 420.0f, 620.0f, 33.0f);
+    p4.flashed = true;
+    add(p4);
+    PlayerEsp p5 = make_player(4, "ropz", "GLOCK", 20, 100, 0, 3, false, 980.0f, 520.0f, 590.0f, 52.0f);
+    add(p5);
+
+    if (alt) {
+        PlayerEsp tm = make_player(5, "rofl", "M4A4", 25, 100, 100, 2, true, 520.0f, 420.0f, 760.0f, 9.0f);
+        add(tm);
+    }
+
+    snap.bomb.valid = true;
+    snap.bomb.ticking = true;
+    snap.bomb.site = 0;
+    if (alt) {
+        snap.bomb.being_defused = true;
+        snap.bomb.defuse_countdown = snap.curtime + 4.2f;
+        snap.bomb.blow_time = snap.curtime + 6.1f;
+    } else {
+        snap.bomb.blow_time = snap.curtime + 12.4f;
+    }
+    return snap;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    std::filesystem::path out_path = "preview.png";
+    bool alt = false;
+    bool no_bg = false;
+    bool idle = false;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--alt") alt = true;
+        else if (a == "--no-bg") no_bg = true;
+        else if (a == "--idle") idle = true;
+        else out_path = a;
+    }
+
+    GdiplusStartupInput input;
+    ULONG_PTR token = 0;
+    if (GdiplusStartup(&token, &input, nullptr) != Ok) {
+        std::printf("GdiplusStartup failed\n");
+        return 1;
+    }
+
+    Config cfg;
+    if (alt) {
+        cfg.box = true;
+        cfg.corner_box = false;
+        cfg.armor_bar = true;
+        cfg.money = true;
+        cfg.ping = true;
+        cfg.snapline = true;
+        cfg.show_team = true;
+    }
+
+    Snapshot snap = idle ? Snapshot{} : make_scene(alt);
+    EspAnimator anim;
+    if (idle) {
+        for (int i = 0; i < 20; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+    } else {
+        for (int i = 0; i < 40; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+        snap.players[1].health = 23;  // a hit just landed: show the damage trail
+        for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.016f);
+        snap.players[0].firing = true;
+        anim.update(snap, cfg, kW, kH, 0.016f);
+    }
+
+    int rc = 0;
+    {
+        Bitmap canvas(static_cast<INT>(kW), static_cast<INT>(kH), PixelFormat32bppPARGB);
+        Graphics g(&canvas);
+        g.Clear(Color(0, 0, 0, 0));
+        if (!no_bg) draw_mock_background(g);
+
+        RenderOptions opt;
+        opt.width = kW;
+        opt.height = kH;
+        opt.dt = 0.0f;
+        opt.draw_header = true;
+        opt.status = idle ? L"waiting for cs2.exe" : L"";
+        opt.status_color = Rgba{255, 205, 74, 220};
+        render_scene(g, snap, cfg, anim, opt);
+
+        CLSID png{};
+        if (get_encoder_clsid(L"image/png", &png) < 0) {
+            std::printf("PNG encoder not found\n");
+            rc = 1;
+        } else {
+            const std::wstring wpath = out_path.wstring();
+            if (canvas.Save(wpath.c_str(), &png, nullptr) != Ok) {
+                std::printf("failed to save %s\n", out_path.string().c_str());
+                rc = 1;
+            }
+        }
+    }
+
+    if (rc == 0) {
+        std::error_code ec;
+        const auto bytes = std::filesystem::file_size(out_path, ec);
+        if (ec || bytes < 5000) {
+            std::printf("output missing or too small: %s\n", out_path.string().c_str());
+            rc = 1;
+        } else {
+            std::printf("wrote %s (%d bytes)\n", out_path.string().c_str(),
+                        static_cast<int>(bytes));
+        }
+    }
+
+    GdiplusShutdown(token);
+    return rc;
+}
