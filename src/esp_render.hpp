@@ -14,8 +14,9 @@
 namespace wraith {
 
 struct RenderOptions {
-    // Game view in primary-screen pixels. The caller moves the Graphics
-    // origin so (0, 0) is the top-left corner of the main monitor.
+    // Game view in pixels: the CS2 client area, or the primary monitor when
+    // no game window is found. The caller moves the Graphics origin so (0, 0)
+    // is the top-left corner of the game view.
     float width = 1920.0f;
     float height = 1080.0f;
     float dt = 0.0f;
@@ -23,7 +24,9 @@ struct RenderOptions {
     std::wstring_view status;
     Rgba status_color{255, 205, 74, 220};
     // 1.3.0: auto-update note and the install hotkey cap in the header.
+    // 1.4.0: the same slot shows a config reload error in red.
     std::wstring_view update_note;
+    Rgba note_color{111, 211, 255, 235};
     bool update_ready = false;
 };
 

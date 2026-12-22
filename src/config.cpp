@@ -91,6 +91,47 @@ bool read_int(const json& j, const char* key, int lo, int hi, int& out) {
 
 }  // namespace
 
+FileStamp file_stamp(const std::filesystem::path& file) {
+    std::error_code ec;
+    const auto mtime = std::filesystem::last_write_time(file, ec);
+    if (ec) return FileStamp{};
+    const uintmax_t size = std::filesystem::file_size(file, ec);
+    if (ec) return FileStamp{};
+    FileStamp s;
+    s.exists = true;
+    s.size = size;
+    s.mtime = static_cast<int64_t>(mtime.time_since_epoch().count());
+    return s;
+}
+
+bool ConfigWatcher::poll(const FileStamp& stamp, int64_t now_ms, int64_t settle_ms) {
+    if (!started) {
+        started = true;
+        seen = stamp;
+        return false;
+    }
+    if (stamp == seen) {
+        has_pending = false;
+        return false;
+    }
+    if (!has_pending || stamp != pending) {
+        pending = stamp;
+        pending_ms = now_ms;
+        has_pending = true;
+        return false;
+    }
+    if (now_ms - pending_ms < settle_ms) return false;
+    seen = stamp;
+    has_pending = false;
+    return true;
+}
+
+Config merge_reloaded_config(const Config& runtime, bool old_file_enabled, const Config& fresh) {
+    Config out = fresh;
+    if (fresh.enabled == old_file_enabled) out.enabled = runtime.enabled;
+    return out;
+}
+
 uint32_t vk_from_name(std::string_view name) {
     const std::string key = upper(name);
     for (const auto& k : kKeys) {

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "esp_render.hpp"
+#include "window_track.hpp"
 
 namespace wraith {
 namespace {
@@ -174,6 +175,14 @@ void Overlay::set_update_note(const std::wstring& text, bool ready) {
     if (hwnd_) PostMessageW(hwnd_, kMsgFrame, 0, 0);
 }
 
+void Overlay::set_config_note(const std::wstring& text) {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        config_note_ = text;
+    }
+    if (hwnd_) PostMessageW(hwnd_, kMsgFrame, 0, 0);
+}
+
 bool Overlay::pump() {
     MSG msg{};
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -229,6 +238,7 @@ LRESULT Overlay::handle_message(UINT msg, WPARAM wp, LPARAM lp) {
         case kMsgFrame:
             render();
             return 0;
+        case WM_DPICHANGED:
         case WM_DISPLAYCHANGE: {
             const int x = GetSystemMetrics(SM_XVIRTUALSCREEN);
             const int y = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -260,6 +270,7 @@ void Overlay::render() {
     std::wstring status;
     Rgba status_color;
     std::wstring update_note;
+    std::wstring config_note;
     bool update_ready = false;
     {
         std::lock_guard<std::mutex> lock(mu_);
@@ -268,6 +279,7 @@ void Overlay::render() {
         status = status_;
         status_color = status_color_;
         update_note = update_note_;
+        config_note = config_note_;
         update_ready = update_ready_.load();
         // The latch clears only now that a frame carrying the flag is drawn;
         // submits between PostMessage and this copy keep the transition alive.
@@ -280,15 +292,16 @@ void Overlay::render() {
     const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     if (!ensure_surface(width, height)) return;
 
-    // The game's view matrix maps to its own viewport, not the whole virtual
-    // desktop. Assume a fullscreen game on the primary monitor (whose origin
-    // is (0,0) in virtual-screen coordinates) and translate the canvas so
-    // drawing coordinates stay in that space while the surface still covers
-    // every monitor.
+    // The game's view matrix maps to the CS2 client area, not the whole
+    // virtual desktop. Follow the game window when it is known (windowed,
+    // borderless or any monitor); fall back to the primary monitor. The
+    // surface still covers every monitor, so move the drawing origin to the
+    // game view inside it.
     const int primary_w = GetSystemMetrics(SM_CXSCREEN);
     const int primary_h = GetSystemMetrics(SM_CYSCREEN);
-    const float W = static_cast<float>(primary_w > 0 ? primary_w : width);
-    const float H = static_cast<float>(primary_h > 0 ? primary_h : height);
+    const Viewport vp = choose_viewport(snap.window, primary_w, primary_h);
+    const float W = static_cast<float>(vp.w);
+    const float H = static_cast<float>(vp.h);
 
     const auto now = std::chrono::steady_clock::now();
     float dt = 0.0f;
@@ -305,7 +318,7 @@ void Overlay::render() {
                       static_cast<BYTE*>(dib_bits_));
         Graphics g(&canvas);
         g.Clear(Color(0, 0, 0, 0));
-        g.TranslateTransform(-static_cast<float>(vx), -static_cast<float>(vy));
+        g.TranslateTransform(static_cast<float>(vp.x - vx), static_cast<float>(vp.y - vy));
 
         RenderOptions opt;
         opt.width = W;
@@ -314,7 +327,13 @@ void Overlay::render() {
         opt.draw_header = true;
         opt.status = status;
         opt.status_color = status_color;
-        opt.update_note = update_note;
+        if (!config_note.empty()) {
+            opt.update_note = config_note;
+            opt.note_color = Rgba{255, 107, 94, 235};
+        } else {
+            opt.update_note = update_note;
+            opt.note_color = Rgba{111, 211, 255, 235};
+        }
         opt.update_ready = update_ready;
         render_scene(g, snap, cfg, anim_, opt);
     }

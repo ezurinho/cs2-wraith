@@ -115,15 +115,16 @@ inline EspRect bar_fill_rect(const EspRect& track, float frac) {
 struct ChipDef {
     const wchar_t* label;
     Rgba color;
-    int slot = 0;  // 0 = flash, 1 = scoped, 2 = defusing (indexes PlayerAnim::chip_alpha)
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload (indexes PlayerAnim::chip_alpha)
 };
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[3]) {
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[4]) {
     if (!enabled) return 0;
     int n = 0;
     if (p.flashed) out[n++] = ChipDef{L"FLASH", Rgba{255, 190, 74, 255}, 0};
     if (p.scoped) out[n++] = ChipDef{L"SCOPED", Rgba{111, 211, 255, 255}, 1};
     if (p.defusing) out[n++] = ChipDef{L"DEFUSING", Rgba{255, 107, 94, 255}, 2};
+    if (p.reloading) out[n++] = ChipDef{L"RELOAD", Rgba{186, 170, 255, 255}, 3};
     return n;
 }
 
@@ -166,18 +167,33 @@ inline float defuse_remaining(const BombEsp& b, float curtime) {
     return std::max(0.0f, b.defuse_countdown - curtime);
 }
 
-// Part of the 40 s fuse or 10 s defuse time that is left (0..1).
+// 1.4.0: total fuse and defuse lengths from the game, with safe defaults.
+inline float bomb_timer_length(const BombEsp& b) {
+    return (b.timer_length >= 5.0f && b.timer_length <= 120.0f) ? b.timer_length : 40.0f;
+}
+
+inline float bomb_defuse_length(const BombEsp& b) {
+    return (b.defuse_length >= 1.0f && b.defuse_length <= 30.0f) ? b.defuse_length : 10.0f;
+}
+
+// 5 s defuse = defuse kit, 10 s = no kit.
+inline bool bomb_has_kit(const BombEsp& b) { return bomb_defuse_length(b) <= 5.5f; }
+
+// Part of the fuse or defuse time that is left (0..1).
 inline float bomb_progress(const BombEsp& b, float curtime) {
-    if (b.being_defused) return clamp01(defuse_remaining(b, curtime) / 10.0f);
-    return clamp01(bomb_remaining(b, curtime) / 40.0f);
+    if (b.defused) return 1.0f;
+    if (b.being_defused) return clamp01(defuse_remaining(b, curtime) / bomb_defuse_length(b));
+    return clamp01(bomb_remaining(b, curtime) / bomb_timer_length(b));
 }
 
 inline std::wstring bomb_title(const BombEsp& b) {
+    if (b.defused) return L"DEFUSED";
     if (b.being_defused) return L"DEFUSING";
     return b.site == 1 ? L"C4 \u00B7 SITE B" : L"C4 \u00B7 SITE A";
 }
 
 inline std::wstring bomb_time_text(const BombEsp& b, float curtime) {
+    if (b.defused) return L"0.0s";
     wchar_t buf[32]{};
     const float left = b.being_defused ? defuse_remaining(b, curtime) : bomb_remaining(b, curtime);
     std::swprintf(buf, 32, L"%.1fs", left);
@@ -185,9 +201,13 @@ inline std::wstring bomb_time_text(const BombEsp& b, float curtime) {
 }
 
 inline bool bomb_urgent(const BombEsp& b, float curtime) {
+    if (b.defused) return false;
     if (b.being_defused) return true;
     return bomb_remaining(b, curtime) <= 5.0f;
 }
+
+// How long the DEFUSED card stays before it fades out.
+inline constexpr float kBombDefusedHold = 2.5f;
 
 struct PlayerAnim {
     bool active = false;
@@ -199,8 +219,8 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[3] = {0.0f, 0.0f, 0.0f};
-    float chip_slide[3] = {0.0f, 0.0f, 0.0f};
+    float chip_alpha[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_slide[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     bool has_health = false;
     bool has_armor = false;
 };
@@ -213,6 +233,7 @@ struct EspAnimator {
     BombEsp last_bomb{};
     float last_curtime = 0.0f;
     float bomb_alpha = 0.0f;
+    float defused_hold = 0.0f;
     float time = 0.0f;
 
     void reset() { *this = EspAnimator{}; }
@@ -280,8 +301,8 @@ struct EspAnimator {
             a.has_health = true;
             a.has_armor = true;
 
-            const bool flags[3] = {p.flashed, p.scoped, p.defusing};
-            for (int c = 0; c < 3; ++c) {
+            const bool flags[4] = {p.flashed, p.scoped, p.defusing, p.reloading};
+            for (int c = 0; c < 4; ++c) {
                 const float target = (cfg.status_flags && flags[c]) ? 1.0f : 0.0f;
                 if (!animate) {
                     a.chip_alpha[c] = target;
@@ -302,7 +323,7 @@ struct EspAnimator {
             }
             a.alpha = exp_approach(a.alpha, 0.0f, dt, 0.085f);
             a.fire_glow *= std::exp(-dt / 0.16f);
-            for (int c = 0; c < 3; ++c) {
+            for (int c = 0; c < 4; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }
@@ -310,15 +331,26 @@ struct EspAnimator {
         }
 
         const bool bomb_on = draw_enabled && cfg.bomb && snap.bomb.valid;
-        if (bomb_on) {
+        const bool bomb_live = bomb_on && !snap.bomb.defused;
+        const bool bomb_defused = bomb_on && snap.bomb.defused;
+        if (bomb_live) {
             last_bomb = snap.bomb;
             last_curtime = snap.curtime;
+            defused_hold = 0.0f;
             bomb_alpha = animate ? exp_approach(bomb_alpha, 1.0f, dt, 0.07f) : 1.0f;
-        } else if (!animate) {
-            bomb_alpha = 0.0f;
+        } else if (bomb_defused && defused_hold < kBombDefusedHold) {
+            last_bomb = snap.bomb;
+            last_curtime = snap.curtime;
+            defused_hold += dt;
+            bomb_alpha = animate ? exp_approach(bomb_alpha, 1.0f, dt, 0.07f) : 1.0f;
         } else {
-            bomb_alpha = exp_approach(bomb_alpha, 0.0f, dt, 0.09f);
-            if (bomb_alpha < 0.02f) bomb_alpha = 0.0f;
+            if (!bomb_defused) defused_hold = 0.0f;
+            if (!animate) {
+                bomb_alpha = 0.0f;
+            } else {
+                bomb_alpha = exp_approach(bomb_alpha, 0.0f, dt, 0.09f);
+                if (bomb_alpha < 0.02f) bomb_alpha = 0.0f;
+            }
         }
     }
 };

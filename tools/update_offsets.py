@@ -53,6 +53,7 @@ SCHEMA_FIELDS = {
     "CCSPlayerController_InGameMoneyServices": ("m_iAccount",),
     "CPlayer_WeaponServices": ("m_hActiveWeapon",),
     "C_BasePlayerWeapon": ("m_iClip1",),
+    "C_CSWeaponBase": ("m_bInReload",),
     "CGameSceneNode": ("m_vecAbsOrigin",),
     "CSkeletonInstance": ("m_modelState",),
     "EntitySpottedState_t": ("m_bSpotted", "m_bSpottedByMask"),
@@ -65,6 +66,9 @@ SCHEMA_FIELDS = {
         "m_flC4Blow",
         "m_bBeingDefused",
         "m_flDefuseCountDown",
+        "m_flDefuseLength",
+        "m_flTimerLength",
+        "m_bBombDefused",
     ),
 }
 
