@@ -163,6 +163,38 @@ Snapshot make_scene(bool alt) {
     return snap;
 }
 
+// 1.9.0: spread the scene over the radar range (1800 units) and keep the
+// same screen view by dividing the view matrix x/y scale.
+void scale_scene(Snapshot& snap, float k) {
+    auto scale_xy = [k](Vec3& v) {
+        v.x *= k;
+        v.y *= k;
+    };
+    for (int i = 0; i < snap.player_count; ++i) {
+        PlayerEsp& p = snap.players[i];
+        scale_xy(p.origin);
+        scale_xy(p.head);
+        for (int b = 0; b < kBoneCount; ++b) scale_xy(p.bones[b]);
+    }
+    scale_xy(snap.local_origin);
+    scale_xy(snap.bomb.origin);
+    for (int i = 0; i < snap.world_count; ++i) scale_xy(snap.world[i].origin);
+    snap.view.m[0] /= k;
+    snap.view.m[5] /= k;
+}
+
+void aim_player_at_local(PlayerEsp& p, const Vec3& local_eye) {
+    const float dx = local_eye.x - p.head.x;
+    const float dy = local_eye.y - p.head.y;
+    const float dz = local_eye.z - p.head.z;
+    const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (!(len > 0.01f)) return;
+    p.pitch = -std::asin(dz / len) * 180.0f / 3.14159265f;
+    p.yaw = std::atan2(dy, dx) * 180.0f / 3.14159265f;
+    p.has_angles = true;
+    p.aiming_at_you = true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -179,7 +211,10 @@ int main(int argc, char** argv) {
     bool dropped = false;
     bool advanced = false;
     bool radar = false;
+    bool radar_fixed = false;
     bool kit = false;
+    bool look = false;
+    bool spectators = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -194,7 +229,10 @@ int main(int argc, char** argv) {
         else if (a == "--dropped") dropped = true;
         else if (a == "--advanced") advanced = true;
         else if (a == "--radar") radar = true;
+        else if (a == "--radar-fixed") radar_fixed = true;
         else if (a == "--kit") kit = true;
+        else if (a == "--look") look = true;
+        else if (a == "--spectators") spectators = true;
         else out_path = a;
     }
 
@@ -215,10 +253,13 @@ int main(int argc, char** argv) {
         cfg.snapline = true;
         cfg.show_team = true;
     }
-    if (alt || world || advanced || radar || kit) cfg.advanced_ui = true;
+    if (alt || world || advanced || radar || radar_fixed || kit || look || spectators) {
+        cfg.advanced_ui = true;
+    }
     if (paused) cfg.enabled = false;
-    if (radar) {
+    if (radar || radar_fixed) {
         cfg.radar = true;
+        cfg.radar_rotate = !radar_fixed;
         cfg.kits = false;
         cfg.grenades = false;
         cfg.distance = false;
@@ -233,8 +274,18 @@ int main(int argc, char** argv) {
     if (kit) {
         cfg.grenades = false;
     }
+    if (look) {
+        cfg.look_lines = true;
+        cfg.aim_warning = true;
+        cfg.distance = false;
+        cfg.offscreen_arrows = false;
+        cfg.max_distance = 60000.0f;
+    }
+    if (spectators) {
+        cfg.spectators = true;
+    }
 
-    Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar);
+    Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar || radar_fixed);
     if (defused) {
         snap.bomb.being_defused = false;
         snap.bomb.defused = true;
@@ -291,33 +342,12 @@ int main(int argc, char** argv) {
         k.origin = world_at(900.0f, 500.0f, 20.0f);
         snap.world[snap.world_count++] = k;
     }
-    if (radar) {
-        // 1.9.0: spread the scene over the radar range (1800 units) and keep
-        // the same screen view by dividing the view matrix x/y scale.
-        const float k = 1500.0f;
-        auto scale_xy = [k](Vec3& v) {
-            v.x *= k;
-            v.y *= k;
-        };
-        for (int i = 0; i < snap.player_count; ++i) {
-            PlayerEsp& p = snap.players[i];
-            scale_xy(p.origin);
-            scale_xy(p.head);
-            for (int b = 0; b < kBoneCount; ++b) scale_xy(p.bones[b]);
-        }
-        scale_xy(snap.local_origin);
-        scale_xy(snap.bomb.origin);
-        for (int i = 0; i < snap.world_count; ++i) scale_xy(snap.world[i].origin);
-        snap.view.m[0] /= k;
-        snap.view.m[5] /= k;
-        snap.local_yaw = 35.0f;
-
+    if (radar || radar_fixed) {
         WorldEsp smoke{};
         smoke.kind = WorldKind::Smoke;
         smoke.origin = world_at(520.0f, 760.0f, 30.0f);
         smoke.active_effect = true;
         smoke.effect_tick = static_cast<int>((snap.curtime - 5.0f) * kGameTickRate);
-        scale_xy(smoke.origin);
         snap.world[snap.world_count++] = smoke;
         WorldEsp fire{};
         fire.kind = WorldKind::Fire;
@@ -326,19 +356,39 @@ int main(int argc, char** argv) {
         fire.fire_lifetime = 7.0f;
         fire.fire_count = 4;
         fire.active_effect = true;
-        scale_xy(fire.origin);
         snap.world[snap.world_count++] = fire;
         WorldEsp radar_kit{};
         radar_kit.kind = WorldKind::DefuseKit;
         radar_kit.origin = world_at(400.0f, 300.0f, 20.0f);
-        scale_xy(radar_kit.origin);
         snap.world[snap.world_count++] = radar_kit;
         PlayerEsp far_player = make_player(7, "far-away", "AK-47", 30, 100, 100, 3, false, 2100.0f,
                                            380.0f, 620.0f, 28.0f);
-        scale_xy(far_player.origin);
-        scale_xy(far_player.head);
-        for (int b = 0; b < kBoneCount; ++b) scale_xy(far_player.bones[b]);
         snap.players[snap.player_count++] = far_player;
+    }
+    if (radar || radar_fixed || look) {
+        scale_scene(snap, 1500.0f);
+        snap.local_yaw = 35.0f;
+    }
+    if (look) {
+        const Vec3 local_eye{snap.local_origin.x, snap.local_origin.y, snap.local_origin.z + 64.0f};
+        aim_player_at_local(snap.players[0], local_eye);
+        aim_player_at_local(snap.players[2], local_eye);
+        snap.players[1].pitch = 0.0f;
+        snap.players[1].yaw = 180.0f;
+        snap.players[1].has_angles = true;
+        snap.players[3].pitch = 10.0f;
+        snap.players[3].yaw = 90.0f;
+        snap.players[3].has_angles = true;
+        snap.players[4].pitch = 15.0f;
+        snap.players[4].yaw = 270.0f;
+        snap.players[4].has_angles = true;
+    }
+    if (spectators) {
+        const char* names[] = {"Vitaliy", "s1mple", "device", "NiKo", "ropz", "rofl"};
+        for (const char* n : names) {
+            std::snprintf(snap.spectators[snap.spectator_count], 33, "%s", n);
+            ++snap.spectator_count;
+        }
     }
     EspAnimator anim;
     if (idle) {

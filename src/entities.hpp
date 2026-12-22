@@ -14,6 +14,7 @@ namespace wraith {
 constexpr int kMaxPlayers = 64;
 constexpr int kBoneCount = 24;
 constexpr int kMaxWorldEsp = 32;
+constexpr int kMaxSpectators = 8;
 constexpr uint16_t kC4ItemIndex = 49;
 
 struct PlayerEsp {
@@ -30,6 +31,10 @@ struct PlayerEsp {
     bool has_helmet = false;  // 1.9.0: controller m_bPawnHasHelmet
     bool has_c4 = false;    // 1.6.0: active weapon is the C4
     bool planting = false;  // 1.6.0: C4 m_bStartedArming
+    bool has_angles = false;  // 1.10.0: pawn m_angEyeAngles read ok
+    bool aiming_at_you = false;  // 1.10.0: enemy eye angles point at the local player
+    float pitch = 0.0f;     // 1.10.0: m_angEyeAngles.x
+    float yaw = 0.0f;       // 1.10.0: m_angEyeAngles.y
 
     bool has_bones = false;
     int health = 0;
@@ -89,6 +94,9 @@ struct Snapshot {
     int player_count = 0;
     WorldEsp world[kMaxWorldEsp]{};
     int world_count = 0;
+    // 1.10.0: dead players whose observer target is the local player.
+    char spectators[kMaxSpectators][33]{};
+    int spectator_count = 0;
 };
 
 // 1.8.0: the entity list is a chunk array. Slot `idx` lives in chunk

@@ -90,6 +90,9 @@ OPTIONAL_FIELDS = {
         "m_nFireEffectTickBegin",
         "m_bFireIsBurning",
     ),
+    # 1.10.0: spectator list (observer services and target).
+    "C_BasePlayerPawn": ("m_pObserverServices",),
+    "CPlayer_ObserverServices": ("m_hObserverTarget",),
 }
 
 # Values that are pointers inside a sub-object, not schema fields. The bone

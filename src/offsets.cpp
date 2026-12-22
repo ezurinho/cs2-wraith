@@ -191,6 +191,12 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     havePawnEyeAngles = pullFieldOptional(fields, "C_CSPlayerPawn.m_angEyeAngles", pawnEyeAngles);
     haveControllerHelmet =
         pullFieldOptional(fields, "CCSPlayerController.m_bPawnHasHelmet", controllerHelmet);
+    // 1.10.0: optional fields for the spectator list.
+    const bool haveObserverServices =
+        pullFieldOptional(fields, "C_BasePlayerPawn.m_pObserverServices", pawnObserverServices);
+    const bool haveObserverTargetField =
+        pullFieldOptional(fields, "CPlayer_ObserverServices.m_hObserverTarget", observerTarget);
+    haveObserverTarget = haveObserverServices && haveObserverTargetField;
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

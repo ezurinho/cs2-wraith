@@ -77,6 +77,10 @@ struct Offsets {
     uint32_t pawnEyeAngles = 0;
     bool haveControllerHelmet = false;
     uint32_t controllerHelmet = 0;
+    // 1.10.0: optional fields — spectator list (observer services + target).
+    bool haveObserverTarget = false;
+    uint32_t pawnObserverServices = 0;
+    uint32_t observerTarget = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

@@ -266,6 +266,11 @@ void draw_chip_icon(Graphics& g, int icon, float cx, float cy, float r, const Rg
             g.DrawLine(&pen, cx, cy - s * 0.48f, cx, cy + s * 0.48f);
             break;
         }
+        case 7: {  // aiming: bullseye
+            g.DrawEllipse(&pen, cx - r * 0.85f, cy - r * 0.85f, r * 1.7f, r * 1.7f);
+            g.FillEllipse(&br, cx - r * 0.32f, cy - r * 0.32f, r * 0.64f, r * 0.64f);
+            break;
+        }
         default: {
             g.FillEllipse(&br, cx - r * 0.5f, cy - r * 0.5f, r, r);
             break;
@@ -490,6 +495,40 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     const Rgba muted = muted_text(cfg);
     const float dist = distance_3d(p.origin, snap.local_origin);
 
+    // 1.10.0: short line from the player's eyes showing where they look.
+    if (cfg.look_lines && p.has_angles) {
+        const Vec3 dir = look_dir(p.pitch, p.yaw);
+        const Vec3 start = p.head;
+        const Vec3 end{start.x + dir.x * kLookLineLen, start.y + dir.y * kLookLineLen,
+                       start.z + dir.z * kLookLineLen};
+        Vec2 s{};
+        Vec2 e{};
+        if (snap.view.world_to_screen(start, W, H, s) && snap.view.world_to_screen(end, W, H, e)) {
+            const float lx = e.x - s.x;
+            const float ly = e.y - s.y;
+            const float len = std::sqrt(lx * lx + ly * ly);
+            if (len > 4.0f) {
+                const Rgba lc = p.aiming_at_you ? Rgba{255, 90, 90, 255} : accent;
+                const float la = alpha * (p.aiming_at_you ? 0.95f : 0.72f);
+                Pen outline(Color(alpha_byte(0.55f * la), 0, 0, 0), 3.4f);
+                outline.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                g.DrawLine(&outline, s.x, s.y, e.x, e.y);
+                Pen line(rgba(lc, la), p.aiming_at_you ? 1.9f : 1.5f);
+                line.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                g.DrawLine(&line, s.x, s.y, e.x, e.y);
+                const float ux = lx / len;
+                const float uy = ly / len;
+                const float ah = 7.0f;
+                const float aw = 3.6f;
+                PointF tri[3] = {PointF(e.x + ux * ah, e.y + uy * ah),
+                                 PointF(e.x - uy * aw, e.y + ux * aw),
+                                 PointF(e.x + uy * aw, e.y - ux * aw)};
+                SolidBrush head(rgba(lc, la));
+                g.FillPolygon(&head, tri, 3);
+            }
+        }
+    }
+
     if (cfg.snapline) {
         const float dx = b.feet_x - W * 0.5f;
         const float dy = b.feet_y - H;
@@ -660,8 +699,8 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     }
 
     if (cfg.status_flags) {
-        ChipDef chips[6];
-        const int n = player_chips(p, true, chips);
+        ChipDef chips[7];
+        const int n = player_chips(p, true, chips, cfg.aim_warning);
         struct ChipLayout {
             const ChipDef* def;
             float w;
@@ -1103,6 +1142,8 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     const float cx = r.x + r.w * 0.5f;
     const float cy = r.y + r.h * 0.5f;
     const float radius = r.w * 0.5f - 6.0f;
+    const float range = std::max(1.0f, cfg.radar_range);
+    const float yaw_used = radar_yaw(snap.local_yaw, cfg.radar_rotate);
 
     draw_shadow(g, r, r.w * 0.5f, alpha * 0.9f);
     LinearGradientBrush bg(PointF(r.x, r.y), PointF(r.x, r.y + r.h),
@@ -1119,23 +1160,26 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     g.DrawLine(&cross, cx - radius, cy, cx + radius, cy);
     g.DrawLine(&cross, cx, cy - radius, cx, cy + radius);
 
-    // North tick: north is +Y, so it sits at rel = yaw - 90 deg.
-    const float yaw = snap.local_yaw * 3.14159265f / 180.0f;
-    const float nrel = yaw - 1.5707963f;
-    const float nx = cx + std::sin(nrel) * (radius - 9.0f);
-    const float ny = cy - std::cos(nrel) * (radius - 9.0f);
-    draw_text(g, L"N", fonts.chip, rgba(muted_text(cfg), alpha * 0.9f),
-              EspRect{nx - 8.0f, ny - 8.0f, 16.0f, 16.0f}, StringAlignmentCenter,
-              StringAlignmentCenter, false);
+    // 1.10.0: keep every marker inside the radar circle.
+    GraphicsPath clip;
+    clip.AddEllipse(r.x, r.y, r.w, r.h);
+    g.SetClip(&clip);
 
     // World entities: smokes and fires as soft circles, the rest as dots.
     for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
         const WorldEsp& w = snap.world[i];
-        const RadarPoint rp = radar_point(r, snap.local_origin, snap.local_yaw, w.origin, kRadarRange);
+        if (w.kind == WorldKind::DefuseKit) {
+            if (!cfg.kits) continue;
+        } else if (w.kind == WorldKind::DroppedC4) {
+            if (!cfg.bomb || !cfg.bomb_marker || snap.bomb.valid) continue;
+        } else if (!cfg.grenades) {
+            continue;
+        }
+        const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, w.origin, range);
         if (!rp.show) continue;
         const Rgba c = world_color(w.kind);
         if (w.kind == WorldKind::Smoke || w.kind == WorldKind::Fire) {
-            const float wr = (w.kind == WorldKind::Smoke ? 144.0f : 110.0f) * (radius / kRadarRange);
+            const float wr = (w.kind == WorldKind::Smoke ? 144.0f : 110.0f) * (radius / range);
             SolidBrush fill(rgba(c, alpha * 0.26f));
             g.FillEllipse(&fill, rp.x - wr, rp.y - wr, wr * 2.0f, wr * 2.0f);
             Pen pen(rgba(c, alpha * 0.70f), 1.0f);
@@ -1147,9 +1191,9 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         }
     }
 
-    // Planted bomb: pulsing dot colored by state.
-    if (snap.bomb.valid) {
-        const RadarPoint rp = radar_point(r, snap.local_origin, snap.local_yaw, snap.bomb.origin, kRadarRange);
+    // Planted bomb: blast zone ring and a pulsing dot colored by state.
+    if (cfg.bomb && snap.bomb.valid) {
+        const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, snap.bomb.origin, range);
         if (rp.show) {
             const bool defused = snap.bomb.defused;
             const bool defusing = snap.bomb.being_defused && !defused;
@@ -1157,6 +1201,15 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             const Rgba bc = defused ? Rgba{86, 224, 122, 255}
                                     : (defusing && !too_late ? Rgba{111, 211, 255, 255}
                                                              : Rgba{255, 90, 90, 255});
+            if (cfg.bomb_zone && !defused) {
+                const float zr = radar_zone_radius(radius, range);
+                if (zr > 1.0f) {
+                    SolidBrush zfill(rgba(Rgba{255, 90, 90, 255}, alpha * 0.10f));
+                    g.FillEllipse(&zfill, rp.x - zr, rp.y - zr, zr * 2.0f, zr * 2.0f);
+                    Pen zpen(rgba(Rgba{255, 90, 90, 255}, alpha * 0.55f), 1.2f);
+                    g.DrawEllipse(&zpen, rp.x - zr, rp.y - zr, zr * 2.0f, zr * 2.0f);
+                }
+            }
             const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 6.0f) : 0.5f;
             SolidBrush halo(rgba(bc, alpha * (0.18f + 0.20f * pulse)));
             g.FillEllipse(&halo, rp.x - 8.0f, rp.y - 8.0f, 16.0f, 16.0f);
@@ -1171,7 +1224,8 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
         const PlayerEsp& p = snap.players[i];
         if (p.teammate && !cfg.show_team) continue;
-        const RadarPoint rp = radar_point(r, snap.local_origin, snap.local_yaw, p.origin, kRadarRange);
+        if (!p.teammate && !cfg.show_enemies) continue;
+        const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, p.origin, range);
         if (!rp.show) continue;
         Rgba c = p.teammate ? cfg.team_color : cfg.enemy_color;
         if (!p.teammate && cfg.spotted_color && p.spotted) {
@@ -1183,14 +1237,99 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         Pen pen(Color(alpha_byte(0.75f * alpha), 0, 0, 0), 1.2f);
         g.DrawEllipse(&pen, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
     }
+    g.ResetClip();
 
-    // Local player arrow at the center, facing up.
-    PointF tri[3] = {PointF(cx, cy - 6.5f), PointF(cx - 4.5f, cy + 4.5f), PointF(cx + 4.5f, cy + 4.5f)};
+    // North tick: north is +Y, so it sits at rel = yaw - 90 deg.
+    const float nrel = yaw_used * kDeg2Rad - 1.5707963f;
+    const float nx = cx + std::sin(nrel) * (radius - 9.0f);
+    const float ny = cy - std::cos(nrel) * (radius - 9.0f);
+    draw_text(g, L"N", fonts.chip, rgba(muted_text(cfg), alpha * 0.9f),
+              EspRect{nx - 8.0f, ny - 8.0f, 16.0f, 16.0f}, StringAlignmentCenter,
+              StringAlignmentCenter, false);
+
+    // Local player arrow at the center. It points up when the radar turns
+    // with the player, and turns with the yaw when north is fixed.
+    const float rot = radar_arrow_rot(snap.local_yaw, cfg.radar_rotate) * kDeg2Rad;
+    const float cr = std::cos(rot);
+    const float sr = std::sin(rot);
+    auto rot_pt = [&](float x, float y) { return PointF(cx + x * cr - y * sr, cy + x * sr + y * cr); };
+    PointF tri[3] = {rot_pt(0.0f, -6.5f), rot_pt(-4.5f, 4.5f), rot_pt(4.5f, 4.5f)};
     Pen loutline(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 2.6f);
     loutline.SetLineJoin(LineJoinRound);
     g.DrawPolygon(&loutline, tri, 3);
     SolidBrush lfill(rgba(cfg.text_color, alpha));
     g.FillPolygon(&lfill, tri, 3);
+}
+
+// 1.10.0: small card under the header with the players watching you.
+void draw_spectators(Graphics& g, const Snapshot& snap, const Config& cfg, const RenderFonts& fonts,
+                     float alpha, float time, bool animate) {
+    if (alpha <= 0.01f || snap.spectator_count <= 0) return;
+    const float pad_x = 10.0f;
+    const float pad_y = 8.0f;
+    const float title_h = 14.0f;
+    const float row_h = 15.0f;
+    const int max_rows = 5;
+    const int shown = std::min(snap.spectator_count, max_rows);
+    const int extra = snap.spectator_count - shown;
+    const std::wstring title = L"SPECTATORS";
+    const std::wstring count = std::to_wstring(snap.spectator_count);
+    const SizeF title_sz = measure_text(g, title, fonts.chip);
+    const SizeF count_sz = measure_text(g, count, fonts.chip);
+    const float eye_w = 12.0f;
+    const float title_w = eye_w + 5.0f + title_sz.Width + 6.0f + count_sz.Width;
+    float name_w = 0.0f;
+    for (int i = 0; i < shown; ++i) {
+        name_w = std::max(name_w,
+                          measure_text(g, widen_ascii(snap.spectators[i]), fonts.small_font).Width);
+    }
+    std::wstring more;
+    if (extra > 0) {
+        more = L"+" + std::to_wstring(extra) + L" more";
+        name_w = std::max(name_w, measure_text(g, more, fonts.small_font).Width);
+    }
+    const float inner_w = std::clamp(std::max(title_w, name_w), 96.0f, 220.0f);
+    const float w = inner_w + pad_x * 2.0f;
+    const int rows = shown + (extra > 0 ? 1 : 0);
+    const float h = pad_y * 2.0f + title_h + static_cast<float>(rows) * row_h;
+    const EspRect card{14.0f, 52.0f, w, h};
+
+    draw_shadow(g, card, 10.0f, alpha * 0.85f);
+    draw_glass(g, card, 10.0f, alpha, 190.0f);
+    Pen border(Color(alpha_byte((56.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+    stroke_round(g, border, EspRect{card.x + 0.5f, card.y + 0.5f, card.w - 1.0f, card.h - 1.0f}, 10.0f);
+
+    const Rgba amber{255, 205, 74, 255};
+    const Rgba muted = muted_text(cfg);
+    const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 3.0f) : 0.5f;
+    const float ex = card.x + pad_x + eye_w * 0.5f;
+    const float ey = card.y + pad_y + title_h * 0.5f;
+    Pen eye(rgba(amber, alpha * (0.75f + 0.25f * pulse)), 1.3f);
+    g.DrawEllipse(&eye, ex - 5.5f, ey - 3.4f, 11.0f, 6.8f);
+    SolidBrush pupil(rgba(amber, alpha));
+    g.FillEllipse(&pupil, ex - 2.0f, ey - 2.0f, 4.0f, 4.0f);
+
+    const float tx = card.x + pad_x + eye_w + 5.0f;
+    draw_text(g, title, fonts.chip, rgba(muted, alpha),
+              EspRect{tx, card.y + pad_y, title_sz.Width + 2.0f, title_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    draw_text(g, count, fonts.chip, rgba(amber, alpha),
+              EspRect{tx + title_sz.Width + 6.0f, card.y + pad_y, count_sz.Width + 2.0f, title_h},
+              StringAlignmentNear, StringAlignmentCenter, false);
+
+    float y = card.y + pad_y + title_h;
+    for (int i = 0; i < shown; ++i) {
+        const std::wstring name = widen_ascii(snap.spectators[i]);
+        draw_text(g, name, fonts.small_font, rgba(cfg.text_color, alpha),
+                  EspRect{card.x + pad_x, y, inner_w, row_h}, StringAlignmentNear,
+                  StringAlignmentCenter, true, true);
+        y += row_h;
+    }
+    if (extra > 0) {
+        draw_text(g, more, fonts.small_font, rgba(muted, alpha),
+                  EspRect{card.x + pad_x, y, inner_w, row_h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+    }
 }
 
 }  // namespace
@@ -1307,6 +1446,10 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
 
     if (anim.radar_alpha > 0.01f) {
         draw_radar(g, snap, cfg, fonts, W, anim.radar_alpha, anim.time, cfg.animations);
+    }
+
+    if (anim.spectator_alpha > 0.01f) {
+        draw_spectators(g, snap, cfg, fonts, anim.spectator_alpha, anim.time, cfg.animations);
     }
 
     if (anim.bomb_alpha > 0.01f) {

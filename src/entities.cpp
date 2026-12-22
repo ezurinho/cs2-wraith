@@ -201,6 +201,7 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             out.local_yaw = angles[1];
         }
     }
+    const Vec3 local_eye{out.local_origin.x, out.local_origin.y, out.local_origin.z + 64.0f};
 
     for (int i = 0; i < kMaxPlayers; ++i) {
         const uintptr_t controller = read_entity(proc, entity_list, off, static_cast<uint32_t>(i + 1));
@@ -221,7 +222,31 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         if (!proc.read(pawn + off.pawnHealth, health)) continue;
         proc.read(pawn + off.pawnLifeState, life_state);
         proc.read(pawn + off.pawnTeam, team);
-        if (life_state != 0 || health <= 0 || health > 1000) continue;
+        if (life_state != 0 || health <= 0 || health > 1000) {
+            // 1.10.0: a dead player may be watching the local player.
+            if (off.haveObserverTarget && life_state != 0 && out.spectator_count < kMaxSpectators) {
+                uintptr_t obs = 0;
+                if (proc.read(pawn + off.pawnObserverServices, obs) && obs != 0) {
+                    uint32_t target = 0;
+                    if (proc.read(obs + off.observerTarget, target) && target != 0 &&
+                        target != 0xFFFFFFFFu) {
+                        const uintptr_t tgt = resolve_handle(proc, entity_list, off, target);
+                        if (tgt != 0 && tgt == local_pawn) {
+                            char raw_name[33]{};
+                            proc.read_raw(controller + off.controllerSanitizedName, raw_name, 32);
+                            if (raw_name[0] == '\0') {
+                                proc.read_raw(controller + off.controllerName, raw_name, 32);
+                            }
+                            copy_text(raw_name, out.spectators[out.spectator_count], 33);
+                            if (out.spectators[out.spectator_count][0] != '\0') {
+                                ++out.spectator_count;
+                            }
+                        }
+                    }
+                }
+            }
+            continue;
+        }
 
         uintptr_t scene = 0;
         if (!proc.read(pawn + off.pawnSceneNode, scene) || scene == 0) continue;
@@ -261,6 +286,18 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             int shots = 0;
             if (proc.read(pawn + off.pawnShotsFired, shots)) {
                 p.shots_fired = shots;  // kept raw: the delta is the firing state
+            }
+        }
+        if (off.havePawnEyeAngles) {
+            float angles[3]{};
+            if (proc.read_raw(pawn + off.pawnEyeAngles, angles, sizeof(angles)) &&
+                std::isfinite(angles[0]) && std::isfinite(angles[1])) {
+                p.pitch = angles[0];
+                p.yaw = angles[1];
+                p.has_angles = true;
+                if (!p.teammate) {
+                    p.aiming_at_you = aiming_at(p.head, p.pitch, p.yaw, local_eye, kAimWarnRange);
+                }
             }
         }
 

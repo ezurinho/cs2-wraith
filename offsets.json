@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-22T22:43:41Z",
+  "generated_utc": "2026-12-22T23:36:50Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -60,7 +60,9 @@
     "C_Inferno.m_fireCount": 6728,
     "C_Inferno.m_nFireLifetime": 6736,
     "C_Inferno.m_nFireEffectTickBegin": 6748,
-    "C_Inferno.m_bFireIsBurning": 5896
+    "C_Inferno.m_bFireIsBurning": 5896,
+    "C_BasePlayerPawn.m_pObserverServices": 4872,
+    "CPlayer_ObserverServices.m_hObserverTarget": 76
   },
   "relative": {
     "model_state_bones": 128,

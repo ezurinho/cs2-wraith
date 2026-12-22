@@ -37,6 +37,11 @@ struct Config {
     bool offscreen_arrows = true;  // 1.8.0: edge arrows for enemies outside the view
     bool radar = true;           // 1.9.0: top-right radar (Advanced mode)
     bool kits = true;            // 1.9.0: marker on a dropped defuse kit (Advanced mode)
+    bool look_lines = true;      // 1.10.0: line showing where a player looks (Advanced)
+    bool aim_warning = true;     // 1.10.0: AIMING chip when an enemy looks at you (Advanced)
+    bool spectators = true;      // 1.10.0: list of players watching you (Advanced)
+    bool bomb_zone = true;       // 1.10.0: C4 blast radius on the radar (Advanced)
+    bool radar_rotate = true;    // 1.10.0: radar turns with the player, else north up
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse
@@ -44,6 +49,7 @@ struct Config {
     bool advanced_ui = false;   // 1.8.0: false = Simple, true = Advanced (saved as ui_mode)
 
     float max_distance = 3000.0f;
+    float radar_range = 1800.0f;  // 1.10.0: radar world radius in game units
     int reader_hz = 120;
     int render_fps = 90;
 

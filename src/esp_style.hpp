@@ -50,6 +50,10 @@ inline Config effective_config(const Config& cfg) {
     out.grenades = false;
     out.radar = false;
     out.kits = false;
+    out.look_lines = false;
+    out.aim_warning = false;
+    out.spectators = false;
+    out.bomb_zone = false;
     return out;
 }
 
@@ -140,11 +144,11 @@ inline EspRect bar_fill_rect(const EspRect& track, float frac) {
 struct ChipDef {
     const wchar_t* label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4/planting, 5 kit
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4/planting, 5 kit, 6 aiming
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming
 };
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[6]) {
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[7], bool aim_enabled = true) {
     if (!enabled) return 0;
     int n = 0;
     if (p.flashed) out[n++] = ChipDef{L"FLASH", Rgba{255, 190, 74, 255}, 0, 0};
@@ -157,6 +161,7 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[6]) {
         out[n++] = ChipDef{L"C4", Rgba{255, 150, 70, 255}, 4, 4};
     }
     if (p.has_kit) out[n++] = ChipDef{L"KIT", Rgba{86, 224, 200, 255}, 5, 6};
+    if (p.aiming_at_you && aim_enabled) out[n++] = ChipDef{L"AIMING", Rgba{255, 90, 90, 255}, 6, 7};
     return n;
 }
 
@@ -425,14 +430,15 @@ inline RadarPoint radar_point(const EspRect& r, const Vec3& local, float yaw_deg
                               float range) {
     RadarPoint out{};
     if (!(r.w > 0.0f) || !(r.h > 0.0f) || !(range > 0.0f)) return out;
+    const float radius = r.w * 0.5f - 6.0f;
+    if (!(radius > 0.0f)) return out;
     const float dx = pos.x - local.x;
     const float dy = pos.y - local.y;
     if (!std::isfinite(dx) || !std::isfinite(dy)) return out;
     const float dist = std::sqrt(dx * dx + dy * dy);
-    const float radius = r.w * 0.5f - 6.0f;
     const float scale = radius / range;
     const float world_angle = std::atan2(dy, dx);
-    const float yaw = yaw_deg * 3.14159265f / 180.0f;
+    const float yaw = yaw_deg * kDeg2Rad;
     const float rel = yaw - world_angle;
     float px = std::sin(rel) * dist * scale;
     float py = -std::cos(rel) * dist * scale;
@@ -448,6 +454,24 @@ inline RadarPoint radar_point(const EspRect& r, const Vec3& local, float yaw_deg
     return out;
 }
 
+// 1.10.0: radar options. Fixed north-up maps the world with yaw 90 (north
+// is +Y). The local arrow turns by (90 - yaw) degrees clockwise from up.
+inline constexpr float kC4BlastRadius = 500.0f;
+inline constexpr float kLookLineLen = 90.0f;
+
+inline float radar_yaw(float local_yaw, bool rotate) {
+    return rotate ? local_yaw : 90.0f;
+}
+
+inline float radar_arrow_rot(float local_yaw, bool rotate) {
+    return rotate ? 0.0f : (90.0f - local_yaw);
+}
+
+inline float radar_zone_radius(float radius, float range) {
+    if (!(radius > 0.0f) || !(range > 0.0f)) return 0.0f;
+    return kC4BlastRadius * (radius / range);
+}
+
 struct PlayerAnim {
     bool active = false;
     PlayerEsp player{};
@@ -458,8 +482,8 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float chip_slide[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_alpha[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_slide[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     bool has_health = false;
     bool has_armor = false;
 };
@@ -477,6 +501,7 @@ struct EspAnimator {
     float paused_alpha = 0.0f;  // 1.7.0: centered "paused" pill when F8 turns it off
     float arrow_alpha[kMaxPlayers]{};  // 1.8.0: edge arrow fade for off-screen enemies
     float radar_alpha = 0.0f;  // 1.9.0: radar fade in and out
+    float spectator_alpha = 0.0f;  // 1.10.0: spectator card fade in and out
     float time = 0.0f;
 
     void reset() { *this = EspAnimator{}; }
@@ -493,6 +518,9 @@ struct EspAnimator {
         const bool radar_on = draw_enabled && cfg.radar;
         radar_alpha = animate ? exp_approach(radar_alpha, radar_on ? 1.0f : 0.0f, dt, 0.10f)
                               : (radar_on ? 1.0f : 0.0f);
+        const bool spectators_on = draw_enabled && cfg.spectators && snap.spectator_count > 0;
+        spectator_alpha = animate ? exp_approach(spectator_alpha, spectators_on ? 1.0f : 0.0f, dt, 0.10f)
+                                  : (spectators_on ? 1.0f : 0.0f);
 
         std::array<bool, kMaxPlayers> arrow_seen{};
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
@@ -561,10 +589,12 @@ struct EspAnimator {
             a.has_health = true;
             a.has_armor = true;
 
-            const bool flags[6] = {p.flashed, p.scoped, p.defusing, p.reloading,
-                                   p.has_c4 || p.planting, p.has_kit};
-            for (int c = 0; c < 6; ++c) {
-                const float target = (cfg.status_flags && flags[c]) ? 1.0f : 0.0f;
+            const bool flags[7] = {p.flashed, p.scoped, p.defusing, p.reloading,
+                                   p.has_c4 || p.planting, p.has_kit, p.aiming_at_you};
+            for (int c = 0; c < 7; ++c) {
+                const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
+                                       : (cfg.status_flags && flags[c]);
+                const float target = on ? 1.0f : 0.0f;
                 if (!animate) {
                     a.chip_alpha[c] = target;
                     a.chip_slide[c] = target;
@@ -591,7 +621,7 @@ struct EspAnimator {
             }
             a.alpha = exp_approach(a.alpha, 0.0f, dt, 0.085f);
             a.fire_glow *= std::exp(-dt / 0.16f);
-            for (int c = 0; c < 6; ++c) {
+            for (int c = 0; c < 7; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }

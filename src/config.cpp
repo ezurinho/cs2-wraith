@@ -225,6 +225,11 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "offscreen_arrows", next.offscreen_arrows) &&  // 1.8.0
         read_bool(j, "radar", next.radar) &&                        // 1.9.0
         read_bool(j, "kits", next.kits) &&                          // 1.9.0
+        read_bool(j, "look_lines", next.look_lines) &&              // 1.10.0
+        read_bool(j, "aim_warning", next.aim_warning) &&            // 1.10.0
+        read_bool(j, "spectators", next.spectators) &&              // 1.10.0
+        read_bool(j, "bomb_zone", next.bomb_zone) &&                // 1.10.0
+        read_bool(j, "radar_rotate", next.radar_rotate) &&          // 1.10.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -259,6 +264,19 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         }
         next.max_distance = v;
     }
+    if (j.contains("radar_range")) {
+        const auto& rr = j["radar_range"];
+        if (!rr.is_number()) {
+            err = "config.json: radar_range must be a number";
+            return false;
+        }
+        const float v = rr.get<float>();
+        if (!(v >= 600.0f && v <= 4000.0f)) {
+            err = "config.json: radar_range out of range (600..4000)";
+            return false;
+        }
+        next.radar_range = v;
+    }
     *this = next;
     return true;
 }
@@ -286,6 +304,12 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"offscreen_arrows", offscreen_arrows},  // 1.8.0
         {"radar", radar},                        // 1.9.0
         {"kits", kits},                          // 1.9.0
+        {"look_lines", look_lines},              // 1.10.0
+        {"aim_warning", aim_warning},            // 1.10.0
+        {"spectators", spectators},              // 1.10.0
+        {"bomb_zone", bomb_zone},                // 1.10.0
+        {"radar_rotate", radar_rotate},          // 1.10.0
+        {"radar_range", radar_range},            // 1.10.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0
         {"animations", animations},      // 1.2.0
