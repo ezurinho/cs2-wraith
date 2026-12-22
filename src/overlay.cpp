@@ -182,6 +182,17 @@ void Overlay::set_config_note(const std::wstring& text) {
     if (hwnd_) PostMessageW(hwnd_, kMsgFrame, 0, 0);
 }
 
+void Overlay::set_toast(const std::wstring& text, Rgba color, int duration_ms) {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        const int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count();
+        toast_.show(text, color, now_ms, duration_ms);
+    }
+    if (hwnd_) PostMessageW(hwnd_, kMsgFrame, 0, 0);
+}
+
 bool Overlay::pump() {
     MSG msg{};
     while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -210,8 +221,11 @@ Config Overlay::config() const {
 }
 
 void Overlay::set_config(const Config& cfg) {
-    std::lock_guard<std::mutex> lock(mu_);
-    cfg_ = cfg;
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        cfg_ = cfg;
+    }
+    if (hwnd_) PostMessageW(hwnd_, kMsgFrame, 0, 0);
 }
 
 bool Overlay::enabled() const {
@@ -264,12 +278,18 @@ LRESULT Overlay::handle_message(UINT msg, WPARAM wp, LPARAM lp) {
 void Overlay::render() {
     if (!hwnd_) return;
 
+    const auto now = std::chrono::steady_clock::now();
+    const int64_t now_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
+
     Snapshot snap;
     Config cfg;
     std::wstring status;
     Rgba status_color;
     std::wstring update_note;
     std::wstring config_note;
+    std::wstring toast_text;
+    Rgba toast_color{255, 255, 255, 235};
     bool update_ready = false;
     {
         std::lock_guard<std::mutex> lock(mu_);
@@ -280,6 +300,12 @@ void Overlay::render() {
         update_note = update_note_;
         config_note = config_note_;
         update_ready = update_ready_.load();
+        if (toast_.active(now_ms)) {
+            toast_text = toast_.text;
+            toast_color = toast_.color;
+        } else if (!toast_.text.empty()) {
+            toast_.clear();
+        }
         // The latch clears only now that a frame carrying the flag is drawn;
         // submits between PostMessage and this copy keep the transition alive.
         firing_.consume();
@@ -302,7 +328,6 @@ void Overlay::render() {
     const float W = static_cast<float>(vp.w);
     const float H = static_cast<float>(vp.h);
 
-    const auto now = std::chrono::steady_clock::now();
     float dt = 0.0f;
     if (last_render_.time_since_epoch().count() != 0) {
         dt = std::chrono::duration<float>(now - last_render_).count();
@@ -329,6 +354,9 @@ void Overlay::render() {
         if (!config_note.empty()) {
             opt.update_note = config_note;
             opt.note_color = Rgba{255, 107, 94, 235};
+        } else if (!toast_text.empty()) {
+            opt.update_note = toast_text;
+            opt.note_color = toast_color;
         } else {
             opt.update_note = update_note;
             opt.note_color = Rgba{111, 211, 255, 235};

@@ -123,6 +123,11 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
             Offsets fresh;
             if (fresh.load(offsets_path, rel_err)) {
                 off = fresh;
+                overlay->set_toast(L"offsets reloaded", Rgba{120, 235, 160, 235});
+            } else {
+                overlay->set_toast(L"offsets reload failed: " +
+                                       std::wstring(rel_err.begin(), rel_err.end()),
+                                   Rgba{255, 107, 94, 235}, 4000);
             }
             proc.close();
             process_ok = false;
@@ -309,6 +314,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                     file_enabled = fresh.enabled;
                     overlay.set_config(merged);
                     overlay.set_config_note(L"");
+                    overlay.set_toast(L"config reloaded", Rgba{120, 235, 160, 235}, 1500);
                     shared.reader_hz.store(merged.reader_hz);
                     toggle_vk = vk_from_name(merged.toggle_key);
                     reload_vk = vk_from_name(merged.reload_key);

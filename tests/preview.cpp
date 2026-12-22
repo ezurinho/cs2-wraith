@@ -14,6 +14,7 @@
 
 #include "esp_render.hpp"
 #include "esp_style.hpp"
+#include "update.hpp"
 
 using namespace Gdiplus;
 using namespace wraith;
@@ -122,6 +123,7 @@ Snapshot make_scene(bool alt) {
     };
 
     PlayerEsp p1 = make_player(0, "Vitaliy", "AK-47", 30, 100, 100, 3, false, 300.0f, 250.0f, 640.0f, 24.0f);
+    p1.has_kit = true;
     add(p1);
     PlayerEsp p2 = make_player(1, "s1mple", "AWP", 5, 60, 80, 3, false, 760.0f, 330.0f, 600.0f, 41.0f);
     p2.spotted = true;
@@ -129,16 +131,19 @@ Snapshot make_scene(bool alt) {
     add(p2);
     PlayerEsp p3 = make_player(2, "device", "M4A1-S", 20, 64, 100, 3, false, 1180.0f, 300.0f, 700.0f, 12.0f);
     p3.defusing = true;
+    p3.has_kit = true;
     add(p3);
     PlayerEsp p4 = make_player(3, "NiKo", "DEAGLE", 7, 45, 0, 3, false, 1620.0f, 420.0f, 620.0f, 33.0f);
     p4.flashed = true;
     add(p4);
-    PlayerEsp p5 = make_player(4, "ropz", "GLOCK", 20, 100, 0, 3, false, 980.0f, 520.0f, 590.0f, 52.0f);
-    p5.reloading = true;
+    PlayerEsp p5 = make_player(4, "ropz", "C4", -1, 100, 0, 3, false, 980.0f, 520.0f, 590.0f, 52.0f);
+    p5.has_c4 = true;
+    p5.planting = true;
     add(p5);
 
     if (alt) {
         PlayerEsp tm = make_player(5, "rofl", "M4A4", 25, 100, 100, 2, true, 520.0f, 420.0f, 760.0f, 9.0f);
+        tm.has_kit = true;
         add(tm);
     }
 
@@ -165,6 +170,7 @@ int main(int argc, char** argv) {
     bool idle = false;
     bool update = false;
     bool defused = false;
+    bool late = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -172,6 +178,7 @@ int main(int argc, char** argv) {
         else if (a == "--idle") idle = true;
         else if (a == "--update") update = true;
         else if (a == "--defused") defused = true;
+        else if (a == "--late") late = true;
         else out_path = a;
     }
 
@@ -198,6 +205,14 @@ int main(int argc, char** argv) {
         snap.bomb.being_defused = false;
         snap.bomb.defused = true;
         snap.bomb.ticking = false;
+    }
+    if (late) {
+        snap.bomb.being_defused = true;
+        snap.bomb.defused = false;
+        snap.bomb.ticking = true;
+        snap.bomb.defuse_length = 10.0f;
+        snap.bomb.defuse_countdown = snap.curtime + 8.0f;
+        snap.bomb.blow_time = snap.curtime + 2.1f;
     }
     EspAnimator anim;
     if (idle) {
@@ -227,7 +242,7 @@ int main(int argc, char** argv) {
         opt.status = idle ? L"waiting for cs2.exe" : L"";
         opt.status_color = Rgba{255, 205, 74, 220};
         if (update) {
-            opt.update_note = L"update 1.5.0 ready";
+            opt.update_note = L"update " + widen_ascii(kWraithVersion) + L" ready";
             opt.update_ready = true;
         }
         render_scene(g, snap, cfg, anim, opt, fonts);

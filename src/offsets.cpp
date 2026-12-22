@@ -160,6 +160,12 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveC4DefuseLength = pullFieldOptional(fields, "C_PlantedC4.m_flDefuseLength", c4DefuseLength);
     haveC4TimerLength = pullFieldOptional(fields, "C_PlantedC4.m_flTimerLength", c4TimerLength);
     haveC4Defused = pullFieldOptional(fields, "C_PlantedC4.m_bBombDefused", c4Defused);
+    // 1.6.0: optional fields, same fail-soft rule.
+    haveControllerDefuser =
+        pullFieldOptional(fields, "CCSPlayerController.m_bPawnHasDefuser", controllerDefuser);
+    haveC4Arming = pullFieldOptional(fields, "C_C4.m_bStartedArming", c4StartedArming);
+    haveC4CannotBeDefused =
+        pullFieldOptional(fields, "C_PlantedC4.m_bCannotBeDefused", c4CannotBeDefused);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

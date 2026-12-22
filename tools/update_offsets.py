@@ -75,7 +75,9 @@ REQUIRED_FIELDS = {
 OPTIONAL_FIELDS = {
     "C_CSPlayerPawn": ("m_flFlashDuration", "m_bIsScoped", "m_iShotsFired"),
     "C_CSWeaponBase": ("m_bInReload",),
-    "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused"),
+    "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
+    "CCSPlayerController": ("m_bPawnHasDefuser",),
+    "C_C4": ("m_bStartedArming",),
 }
 
 # Values that are pointers inside a sub-object, not schema fields. The bone

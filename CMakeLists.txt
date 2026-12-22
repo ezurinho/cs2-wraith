@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cs2-wraith VERSION 1.5.0 LANGUAGES CXX)
+project(cs2-wraith VERSION 1.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,6 +42,10 @@ add_executable(cs2-wraith-tests
 )
 target_include_directories(cs2-wraith-tests PRIVATE src third_party)
 target_link_libraries(cs2-wraith-tests PRIVATE winhttp bcrypt ws2_32)
+if(MSVC)
+    # The selftest keeps many Snapshot objects on the stack; give it room.
+    target_link_options(cs2-wraith-tests PRIVATE /STACK:4194304)
+endif()
 add_test(NAME selftest COMMAND cs2-wraith-tests "${CMAKE_SOURCE_DIR}")
 
 add_executable(cs2-wraith-preview
