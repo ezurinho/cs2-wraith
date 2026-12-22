@@ -19,6 +19,7 @@ struct PlayerEsp {
     bool flashed = false;   // 1.1.0: flash duration above 0
     bool scoped = false;    // 1.1.0: m_bIsScoped
     int shots_fired = -1;   // 1.1.0: -1 when the offsets do not carry it
+    bool firing = false;    // 1.1.0: set by update_firing_state from the shots delta
 
     bool has_bones = false;
     int health = 0;
@@ -56,6 +57,15 @@ struct Snapshot {
     PlayerEsp players[kMaxPlayers]{};
     int player_count = 0;
 };
+
+// Address of entity slot `idx` in the chunked entity list. The chunk size is
+// derived from entityChunkShift instead of assuming 512 slots per chunk.
+inline uintptr_t entity_entry(uintptr_t entity_list, const Offsets& off, uint32_t idx) {
+    const uint32_t mask = (1u << off.entityChunkShift) - 1u;
+    const uintptr_t chunk = entity_list + off.entityListStart +
+                            static_cast<uintptr_t>(off.entityChunkStride) * (idx >> off.entityChunkShift);
+    return chunk + static_cast<uintptr_t>(off.entityStride) * (idx & mask);
+}
 
 // One pass over the entity list. Returns false when the player is not in a
 // match yet; `out` is cleared in that case so nothing stale is drawn.

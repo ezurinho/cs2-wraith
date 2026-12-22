@@ -26,10 +26,8 @@ void copy_text(const char* src, char* dst, size_t dst_size) {
 uintptr_t resolve_handle(const Process& proc, uintptr_t entity_list, const Offsets& off, uint32_t handle) {
     const uint32_t idx = handle & 0x7FFF;
     if (idx == 0 || idx == 0x7FFF) return 0;
-    const uintptr_t chunk = entity_list + off.entityListStart + off.entityChunkStride * (idx >> off.entityChunkShift);
-    const uintptr_t entry = chunk + static_cast<uintptr_t>(off.entityStride) * (idx & 0x1FF);
     uintptr_t ptr = 0;
-    if (!proc.read(entry, ptr)) return 0;
+    if (!proc.read(entity_entry(entity_list, off, idx), ptr)) return 0;
     return ptr;
 }
 
@@ -119,9 +117,7 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
     }
 
     for (int i = 0; i < kMaxPlayers; ++i) {
-        const uintptr_t chunk = entity_list + off.entityListStart +
-                                off.entityChunkStride * (static_cast<uintptr_t>(i) >> off.entityChunkShift);
-        const uintptr_t controller_addr = chunk + static_cast<uintptr_t>(off.entityStride) * (i + 1);
+        const uintptr_t controller_addr = entity_entry(entity_list, off, static_cast<uint32_t>(i + 1));
         uintptr_t controller = 0;
         if (!proc.read(controller_addr, controller) || controller == 0) continue;
         if (controller == local_controller) continue;
@@ -178,8 +174,9 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         }
         if (off.havePawnShots) {
             int shots = 0;
-            proc.read(pawn + off.pawnShotsFired, shots);
-            p.shots_fired = shots;  // kept raw: the delta is the firing state
+            if (proc.read(pawn + off.pawnShotsFired, shots)) {
+                p.shots_fired = shots;  // kept raw: the delta is the firing state
+            }
         }
 
         char raw_name[33]{};

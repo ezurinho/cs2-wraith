@@ -17,8 +17,8 @@ code caves, no thread creation in the game, no writes to game memory.
 - Status chips: FLASH / SCOPED / DEFUSING when the flags are on (config: `status_flags`)
 - Firing dot over the box while the player's shots counter keeps rising (config: `firing_dot`)
 - Planted C4 info: site, time to blow, defuse countdown
-- Per-frame snapshot read by a reader thread; UI thread renders at its own pace
-- Everything tunable in `config.json`, hotkeys: `F8` toggle, `F9` reload offsets, `END` exit
+- Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps`
+- Everything tunable in `config.json`, hotkeys: `F8` toggle, `F9` reload offsets, `END` exit (configurable; the header shows the active keys)
 
 ## Build
 
@@ -49,6 +49,12 @@ only the fields cs2-wraith reads and fails loudly if any of them disappeared
 from the dump. If the game updates and an offset is wrong, the reader stops
 drawing that entity instead of reading garbage.
 
+Regenerate after every CS2 update (and whenever the overlay stops lining up
+with players); `generated_utc` in `offsets.json` records the dump age. The
+three 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`) are
+optional on load: a stale dump without them turns those features off instead
+of refusing to start.
+
 ## Config
 
 `config.json` next to the exe. Unknown or malformed values are rejected as a
@@ -72,6 +78,8 @@ whole file; ranges are enforced on load.
   "snapline": false,
   "spotted_color": true,
   "bomb": true,
+  "status_flags": true,
+  "firing_dot": true,
   "max_distance": 3000.0,
   "reader_hz": 120,
   "render_fps": 90,
@@ -84,6 +92,19 @@ whole file; ranges are enforced on load.
   "text_color": "#F2F2F2"
 }
 ```
+
+`reader_hz` (30..1000) is the memory-read poll rate; `render_fps` (30..360)
+caps how often the overlay redraws — frames read between redraws are coalesced
+into the latest snapshot.
+
+### Multi-monitor
+
+The overlay window covers the whole virtual desktop (positioned at
+`SM_XVIRTUALSCREEN`/`SM_YVIRTUALSCREEN`), but the view matrix is projected
+against the primary monitor's resolution, assuming the game runs fullscreen on
+the primary monitor. A windowed game or a game on a secondary monitor will be
+offset; a fullscreen game on the primary monitor lines up on any monitor
+layout.
 
 ## How it reads the game
 
@@ -126,6 +147,7 @@ src/main.cpp          hotkeys, reader thread, message pump
 src/process.*         read-only process handle + module base
 src/entities.*        snapshot of players, weapon, bones, bomb
 src/overlay.*         layered window + GDI+ renderer
+src/firing.hpp        shots_fired delta -> firing dot state
 src/config.*          JSON config load/save/validate
 src/offsets.*         offsets.json loader
 src/math.hpp          world-to-screen

@@ -6,10 +6,13 @@
 #include <gdiplus.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cwchar>
 #include <string>
+
+#include "firing.hpp"
 
 namespace wraith {
 namespace {
@@ -79,6 +82,16 @@ Rgba health_color(int health) {
     return Rgba{255, 74, 74, 255};
 }
 
+std::wstring widen_ascii(const std::string& s) {
+    std::wstring out;
+    out.reserve(s.size());
+    for (const char c : s) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        out.push_back(u < 128 ? static_cast<wchar_t>(u) : L'?');
+    }
+    return out;
+}
+
 void draw_player(Graphics& g, const Snapshot& snap, const Config& cfg, const PlayerEsp& p,
                 bool firing,
                  float W, float H, const Font& name_font, const Font& small_font) {
@@ -103,7 +116,7 @@ void draw_player(Graphics& g, const Snapshot& snap, const Config& cfg, const Pla
     const float width = std::clamp(height * 0.42f, 8.0f, 220.0f);
     const float left = (eye.x + feet.x) * 0.5f - width * 0.5f;
 
-    if (left > W + width || left + width < -width || top > H + height || bottom < -height) return;
+    if (left > W + width || left + width < 0.0f || top > H + height || bottom < -height) return;
 
     Rgba color = p.teammate ? cfg.team_color : cfg.enemy_color;
     if (cfg.spotted_color && !p.teammate && p.spotted) {
@@ -160,7 +173,6 @@ void draw_player(Graphics& g, const Snapshot& snap, const Config& cfg, const Pla
 
     const float text_w = std::max(width + 90.0f, 120.0f);
     const float text_x = (left + width * 0.5f) - text_w * 0.5f;
-    const float text_cy = text_x + text_w * 0.5f;
 
     if (cfg.name && p.name[0] != '\0') {
         wchar_t wname[48]{};
@@ -217,7 +229,6 @@ void draw_player(Graphics& g, const Snapshot& snap, const Config& cfg, const Pla
         SolidBrush dot(Color(230, 255, 120, 60));
         g.FillEllipse(&dot, left + width * 0.5f - 3.0f, top - 8.0f, 6.0f, 6.0f);
     }
-    (void)text_cy;
 }
 
 }  // namespace
@@ -339,20 +350,24 @@ bool Overlay::ensure_surface(int width, int height) {
 
 void Overlay::submit(const Snapshot& frame) {
     if (!hwnd_) return;
+    bool post = false;
     {
         std::lock_guard<std::mutex> lock(mu_);
         // 1.1.0: a rising shots_fired marks the player as firing this frame;
-        // the dot drops when the count stops moving.
-        for (int i = 0; i < frame.player_count && i < 64; ++i) {
-            const PlayerEsp& p = frame.players[i];
-            if (p.shots_fired < 0) continue;
-            if (last_shots_[i] >= 0 && p.shots_fired > last_shots_[i]) firing_[i] = true;
-            else if (p.shots_fired == last_shots_[i]) firing_[i] = false;
-            last_shots_[i] = p.shots_fired;
-        }
+        // the dot drops when the count stops moving or resets. The flag rides
+        // the snapshot copy so render() never touches the tracking state.
         frame_ = frame;
+        update_firing_state(frame_, last_shots_);
+        // render_fps: coalesce frames instead of posting one message per read.
+        const auto now = std::chrono::steady_clock::now();
+        const int fps = std::clamp(cfg_.render_fps, 1, 1000);
+        const auto interval = std::chrono::microseconds(1000000 / fps);
+        if (now - last_post_ >= interval) {
+            last_post_ = now;
+            post = true;
+        }
     }
-    PostMessageW(hwnd_, kMsgFrame, 0, 0);
+    if (post) PostMessageW(hwnd_, kMsgFrame, 0, 0);
 }
 
 void Overlay::set_status(const std::wstring& text, Rgba color) {
@@ -452,12 +467,21 @@ void Overlay::render() {
         status_color = status_color_;
     }
 
+    const int vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
     const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
     const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     if (!ensure_surface(width, height)) return;
 
-    const float W = static_cast<float>(width);
-    const float H = static_cast<float>(height);
+    // The game's view matrix maps to its own viewport, not the whole virtual
+    // desktop. Assume a fullscreen game on the primary monitor (whose origin
+    // is (0,0) in virtual-screen coordinates) and translate the canvas so
+    // drawing coordinates stay in that space while the surface still covers
+    // every monitor.
+    const int primary_w = GetSystemMetrics(SM_CXSCREEN);
+    const int primary_h = GetSystemMetrics(SM_CYSCREEN);
+    const float W = static_cast<float>(primary_w > 0 ? primary_w : width);
+    const float H = static_cast<float>(primary_h > 0 ? primary_h : height);
 
     {
         // PixelFormat32bppPARGB makes GDI+ write premultiplied pixels, which
@@ -469,6 +493,7 @@ void Overlay::render() {
         g.SetPixelOffsetMode(PixelOffsetModeHalf);
         g.SetTextRenderingHint(TextRenderingHintAntiAlias);
         g.Clear(Color(0, 0, 0, 0));
+        g.TranslateTransform(-static_cast<float>(vx), -static_cast<float>(vy));
 
         Font name_font(L"Segoe UI", 12.0f, FontStyleBold, UnitPixel);
         Font small_font(L"Segoe UI", 10.5f, FontStyleBold, UnitPixel);
@@ -476,7 +501,7 @@ void Overlay::render() {
 
         if (snap.in_game && cfg.enabled) {
             for (int i = 0; i < snap.player_count; ++i) {
-                draw_player(g, snap, cfg, snap.players[i], cfg.firing_dot && firing_[i],
+                draw_player(g, snap, cfg, snap.players[i], cfg.firing_dot && snap.players[i].firing,
                             W, H, name_font, small_font);
             }
 
@@ -501,7 +526,8 @@ void Overlay::render() {
         if (snap.in_game) {
             header += L"  ·  in match";
         }
-        header += L"  ·  F8 toggle  F9 reload  END exit";
+        header += L"  ·  " + widen_ascii(cfg.toggle_key) + L" toggle  " +
+                  widen_ascii(cfg.reload_key) + L" reload  " + widen_ascii(cfg.exit_key) + L" exit";
         if (!status.empty()) {
             header += L"  ·  ";
             header += status;
@@ -510,7 +536,7 @@ void Overlay::render() {
                   StringAlignmentNear);
     }
 
-    POINT dst{0, 0};
+    POINT dst{vx, vy};
     SIZE size{surface_w_, surface_h_};
     POINT src{0, 0};
     BLENDFUNCTION blend{};
