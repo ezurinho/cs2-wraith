@@ -33,6 +33,15 @@ struct Offsets {
     uint32_t pawnScoped = 0;
     bool havePawnShots = false;
     uint32_t pawnShotsFired = 0;
+    // 1.4.0: optional fields — reload chip and the bomb card lengths/state.
+    bool haveWeaponReload = false;
+    uint32_t weaponInReload = 0;
+    bool haveC4DefuseLength = false;
+    uint32_t c4DefuseLength = 0;
+    bool haveC4TimerLength = false;
+    uint32_t c4TimerLength = 0;
+    bool haveC4Defused = false;
+    uint32_t c4Defused = 0;
 
     uint32_t controllerPawn = 0;
     uint32_t controllerName = 0;

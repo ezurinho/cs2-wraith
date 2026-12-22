@@ -134,6 +134,7 @@ Snapshot make_scene(bool alt) {
     p4.flashed = true;
     add(p4);
     PlayerEsp p5 = make_player(4, "ropz", "GLOCK", 20, 100, 0, 3, false, 980.0f, 520.0f, 590.0f, 52.0f);
+    p5.reloading = true;
     add(p5);
 
     if (alt) {
@@ -147,6 +148,7 @@ Snapshot make_scene(bool alt) {
     if (alt) {
         snap.bomb.being_defused = true;
         snap.bomb.defuse_countdown = snap.curtime + 4.2f;
+        snap.bomb.defuse_length = 5.0f;
         snap.bomb.blow_time = snap.curtime + 6.1f;
     } else {
         snap.bomb.blow_time = snap.curtime + 12.4f;
@@ -162,12 +164,14 @@ int main(int argc, char** argv) {
     bool no_bg = false;
     bool idle = false;
     bool update = false;
+    bool defused = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
         else if (a == "--no-bg") no_bg = true;
         else if (a == "--idle") idle = true;
         else if (a == "--update") update = true;
+        else if (a == "--defused") defused = true;
         else out_path = a;
     }
 
@@ -190,6 +194,11 @@ int main(int argc, char** argv) {
     }
 
     Snapshot snap = idle ? Snapshot{} : make_scene(alt);
+    if (defused) {
+        snap.bomb.being_defused = false;
+        snap.bomb.defused = true;
+        snap.bomb.ticking = false;
+    }
     EspAnimator anim;
     if (idle) {
         for (int i = 0; i < 20; ++i) anim.update(snap, cfg, kW, kH, 0.05f);

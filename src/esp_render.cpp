@@ -340,7 +340,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     }
 
     if (cfg.status_flags) {
-        ChipDef chips[3];
+        ChipDef chips[4];
         const int n = player_chips(p, true, chips);
         struct ChipLayout {
             const ChipDef* def;
@@ -411,8 +411,10 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
 void draw_bomb_card(Graphics& g, const BombEsp& bomb, float curtime, float alpha, float time,
                     bool animate, const Fonts& fonts, float W) {
     if (alpha <= 0.01f) return;
-    const bool defusing = bomb.being_defused;
-    const Rgba accent = defusing ? Rgba{111, 211, 255, 255} : Rgba{255, 90, 90, 255};
+    const bool defused = bomb.defused;
+    const bool defusing = bomb.being_defused && !defused;
+    const Rgba accent = defused ? Rgba{86, 224, 122, 255}
+                                : (defusing ? Rgba{111, 211, 255, 255} : Rgba{255, 90, 90, 255});
     const float card_w = 224.0f;
     const float card_h = 62.0f;
     const float x = W * 0.5f - card_w * 0.5f;
@@ -432,6 +434,24 @@ void draw_bomb_card(Graphics& g, const BombEsp& bomb, float curtime, float alpha
     const std::wstring title = bomb_title(bomb);
     draw_text(g, title, fonts.bomb_label, rgba(accent, alpha),
               EspRect{x + 14.0f, y + 8.0f, 130.0f, 20.0f}, StringAlignmentNear, StringAlignmentCenter);
+    if (defusing) {
+        const bool kit = bomb_has_kit(bomb);
+        const std::wstring tag = kit ? L"KIT" : L"NO KIT";
+        const SizeF title_sz = measure_text(g, title, fonts.bomb_label);
+        const SizeF tag_sz = measure_text(g, tag, fonts.chip);
+        const float tag_w = tag_sz.Width + 10.0f;
+        const float tag_h = 14.0f;
+        const float tag_x = x + 14.0f + title_sz.Width + 6.0f;
+        const float tag_y = y + 11.0f;
+        const Rgba tag_c = kit ? Rgba{111, 211, 255, 255} : Rgba{255, 190, 74, 255};
+        SolidBrush tfill(Color(alpha_byte((190.0f / 255.0f) * alpha), 10, 12, 17));
+        fill_round(g, tfill, EspRect{tag_x, tag_y, tag_w, tag_h}, tag_h * 0.5f);
+        Pen tpen(rgba(tag_c, alpha * 0.85f), 1.0f);
+        stroke_round(g, tpen, EspRect{tag_x + 0.5f, tag_y + 0.5f, tag_w - 1.0f, tag_h - 1.0f},
+                     tag_h * 0.5f);
+        draw_text(g, tag, fonts.chip, rgba(tag_c, alpha), EspRect{tag_x, tag_y, tag_w, tag_h},
+                  StringAlignmentCenter, StringAlignmentCenter);
+    }
     const std::wstring t = bomb_time_text(bomb, curtime);
     draw_text(g, t, fonts.bomb_time, rgba(Rgba{245, 247, 250, 255}, alpha),
               EspRect{x + card_w - 104.0f, y + 5.0f, 90.0f, 26.0f}, StringAlignmentFar,
@@ -601,7 +621,7 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     }
     if (!note.empty()) {
         draw_sep();
-        draw_text(g, note, fonts.small_font, rgba(Rgba{111, 211, 255, 235}, 0.95f),
+        draw_text(g, note, fonts.small_font, rgba(opt.note_color, 0.95f),
                   EspRect{cx, y, note_w + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter, true,
                   note_w < note_sz.Width - 0.5f);
     }

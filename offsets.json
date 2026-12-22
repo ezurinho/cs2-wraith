@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-22T07:05:54Z",
+  "generated_utc": "2026-12-22T14:47:46Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -30,6 +30,7 @@
     "CCSPlayerController_InGameMoneyServices.m_iAccount": 64,
     "CPlayer_WeaponServices.m_hActiveWeapon": 96,
     "C_BasePlayerWeapon.m_iClip1": 6440,
+    "C_CSWeaponBase.m_bInReload": 6780,
     "CGameSceneNode.m_vecAbsOrigin": 200,
     "CSkeletonInstance.m_modelState": 320,
     "EntitySpottedState_t.m_bSpotted": 8,
@@ -41,7 +42,10 @@
     "C_PlantedC4.m_nBombSite": 4748,
     "C_PlantedC4.m_flC4Blow": 4792,
     "C_PlantedC4.m_bBeingDefused": 4804,
-    "C_PlantedC4.m_flDefuseCountDown": 4824
+    "C_PlantedC4.m_flDefuseCountDown": 4824,
+    "C_PlantedC4.m_flDefuseLength": 4820,
+    "C_PlantedC4.m_flTimerLength": 4800,
+    "C_PlantedC4.m_bBombDefused": 4828
   },
   "relative": {
     "model_state_bones": 128,

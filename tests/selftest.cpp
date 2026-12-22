@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -21,9 +22,11 @@
 #include "entities.hpp"
 #include "esp_style.hpp"
 #include "firing.hpp"
+#include "game_window.hpp"
 #include "math.hpp"
 #include "offsets.hpp"
 #include "update.hpp"
+#include "window_track.hpp"
 
 namespace {
 
@@ -173,24 +176,21 @@ int main(int argc, char** argv) {
     check(off.havePawnFlash && off.pawnFlashDuration > 0, "flash duration offset present");
     check(off.havePawnScoped && off.pawnScoped > 0, "scoped offset present");
     check(off.havePawnShots && off.pawnShotsFired > 0, "shots fired offset present");
+    // 1.4.0: reload chip and bomb card fields ride the real offsets.json too.
+    check(off.haveWeaponReload && off.weaponInReload > 0, "weapon reload offset present");
+    check(off.haveC4DefuseLength && off.c4DefuseLength > 0, "C4 defuse length offset present");
+    check(off.haveC4TimerLength && off.c4TimerLength > 0, "C4 timer length offset present");
+    check(off.haveC4Defused && off.c4Defused > 0, "C4 defused offset present");
     // An offsets file without the optional fields still loads, features off.
     {
         std::ifstream src(offsets_path);
         std::stringstream body;
         body << src.rdbuf();
         const std::string original = body.str();
-        auto strip_field = [](std::string text, const char* key) {
-            const std::size_t at = text.find(key);
-            if (at == std::string::npos) return text;
-            const std::size_t line_end = text.find('\n', at);
-            const std::size_t prev_nl = text.rfind('\n', at);
-            const std::size_t line_start = prev_nl == std::string::npos ? 0 : prev_nl;
-            if (line_end == std::string::npos) {
-                text.erase(line_start);
-            } else {
-                text.erase(line_start, line_end - line_start);
-            }
-            return text;
+        auto strip_field = [](const std::string& text, const char* key) {
+            nlohmann::json doc = nlohmann::json::parse(text);
+            doc["fields"].erase(key);
+            return doc.dump(2) + "\n";
         };
         const char* flash_key = "C_CSPlayerPawn.m_flFlashDuration";
         check(original.find(flash_key) != std::string::npos,
@@ -208,14 +208,17 @@ int main(int argc, char** argv) {
 
         std::string none_text = original;
         for (const char* key : {"C_CSPlayerPawn.m_flFlashDuration", "C_CSPlayerPawn.m_bIsScoped",
-                                "C_CSPlayerPawn.m_iShotsFired"}) {
+                                "C_CSPlayerPawn.m_iShotsFired", "C_CSWeaponBase.m_bInReload",
+                                "C_PlantedC4.m_flDefuseLength", "C_PlantedC4.m_flTimerLength",
+                                "C_PlantedC4.m_bBombDefused"}) {
             none_text = strip_field(none_text, key);
         }
         const auto none_path = tmp_dir / "no-optional-offsets.json";
         std::ofstream(none_path) << none_text;
         Offsets none;
         check(none.load(none_path, soft_err) && !none.havePawnFlash && !none.havePawnScoped &&
-                  !none.havePawnShots,
+                  !none.havePawnShots && !none.haveWeaponReload && !none.haveC4DefuseLength &&
+                  !none.haveC4TimerLength && !none.haveC4Defused,
               "all optional fields absent loads with features off");
         check(none.pawnHealth == off.pawnHealth && none.entityStride == off.entityStride,
               "core fields still load without optional fields");
@@ -308,6 +311,50 @@ int main(int argc, char** argv) {
         eo.entityChunkShift = 4;  // 16 slots per chunk
         check(entity_entry(base, eo, 20) == base + 0x10 + 0x8 + 0x70 * 4,
               "entity slot addressing follows entityChunkShift");
+    }
+
+    // ---- window tracking (1.4.0) ----
+    {
+        std::vector<WindowCandidate> wins;
+        check(!pick_game_window(wins).valid, "no windows gives no game window");
+        WindowCandidate hidden{};
+        hidden.visible = false;
+        hidden.rect = WindowRect{true, 0, 0, 1920, 1080};
+        wins.push_back(hidden);
+        check(!pick_game_window(wins).valid, "hidden window is ignored");
+        WindowCandidate minimized{};
+        minimized.visible = true;
+        minimized.minimized = true;
+        minimized.rect = WindowRect{true, 0, 0, 1920, 1080};
+        wins.push_back(minimized);
+        check(!pick_game_window(wins).valid, "minimized window is ignored");
+        WindowCandidate tiny{};
+        tiny.visible = true;
+        tiny.rect = WindowRect{true, 10, 10, 32, 32};
+        wins.push_back(tiny);
+        check(!pick_game_window(wins).valid, "tiny window is ignored");
+        WindowCandidate helper{};
+        helper.visible = true;
+        helper.rect = WindowRect{true, 100, 100, 400, 300};
+        wins.push_back(helper);
+        WindowCandidate game{};
+        game.visible = true;
+        game.rect = WindowRect{true, 1920, 0, 1280, 720};
+        wins.push_back(game);
+        const WindowRect picked = pick_game_window(wins);
+        check(picked.valid && picked.x == 1920 && picked.y == 0 && picked.w == 1280 && picked.h == 720,
+              "largest visible window wins");
+        const Viewport vp = choose_viewport(picked, 1920, 1080);
+        check(vp.x == 1920 && vp.y == 0 && vp.w == 1280 && vp.h == 720,
+              "viewport follows the game window");
+        const Viewport fallback = choose_viewport(WindowRect{}, 2560, 1440);
+        check(fallback.x == 0 && fallback.y == 0 && fallback.w == 2560 && fallback.h == 1440,
+              "viewport falls back to the primary monitor");
+        const Viewport zero = choose_viewport(WindowRect{}, 0, 0);
+        check(zero.w == 1920 && zero.h == 1080, "viewport fallback keeps a sane size");
+        check(!find_game_window(0).valid, "pid 0 has no game window");
+        check(!find_game_window(GetCurrentProcessId()).valid,
+              "console process has no visible game window");
     }
 
     // ---- firing state (1.1.0) ----
@@ -493,21 +540,29 @@ int main(int argc, char** argv) {
         check(segs.size() == 1 && segs[0].text == L"AK-47", "unknown clip omits the clip segment");
 
         // Chips.
-        ChipDef chips[3];
+        ChipDef chips[4];
         check(player_chips(p, true, chips) == 0, "clean player has no chips");
         p.flashed = true;
         p.scoped = true;
         p.defusing = true;
-        check(player_chips(p, true, chips) == 3, "three chips when all flags on");
+        check(player_chips(p, true, chips) == 3, "three chips when three flags on");
         check(std::wstring(chips[0].label) == L"FLASH" && std::wstring(chips[1].label) == L"SCOPED" &&
                   std::wstring(chips[2].label) == L"DEFUSING",
               "chip order is FLASH, SCOPED, DEFUSING");
         check(chips[0].slot == 0 && chips[1].slot == 1 && chips[2].slot == 2,
               "chips carry their animation slot");
+        p.reloading = true;
+        check(player_chips(p, true, chips) == 4 && std::wstring(chips[3].label) == L"RELOAD" &&
+                  chips[3].slot == 3,
+              "reload chip is last with slot 3");
         p.flashed = false;
         p.defusing = false;
-        check(player_chips(p, true, chips) == 1 && chips[0].slot == 1,
-              "scoped-only chip keeps its animation slot");
+        check(player_chips(p, true, chips) == 2 && chips[0].slot == 1 && chips[1].slot == 3,
+              "scoped and reload chips keep their animation slots");
+        p.scoped = false;
+        check(player_chips(p, true, chips) == 1 && chips[0].slot == 3,
+              "reload-only chip keeps its animation slot");
+        p.reloading = false;
         check(player_chips(p, false, chips) == 0, "status_flags off hides chips");
 
         // Bomb formatting.
@@ -529,6 +584,35 @@ int main(int argc, char** argv) {
         check(bomb_time_text(bomb, 100.0f) == L"4.2s", "defuse countdown text");
         check(std::fabs(bomb_progress(bomb, 100.0f) - 0.42f) < 0.001f, "defuse progress fraction");
         check(bomb_urgent(bomb, 100.0f), "defusing is always urgent");
+
+        // 1.4.0: real fuse and defuse lengths, kit tag and defused state.
+        BombEsp fast = bomb;
+        fast.being_defused = false;
+        fast.defused = false;
+        fast.timer_length = 20.0f;
+        fast.blow_time = 110.0f;
+        check(std::fabs(bomb_progress(fast, 100.0f) - 0.5f) < 0.001f, "bomb progress uses timer_length");
+        fast.timer_length = 0.0f;
+        check(std::fabs(bomb_progress(fast, 100.0f) - 10.0f / 40.0f) < 0.001f,
+              "bad timer_length falls back to 40s");
+        BombEsp kit = bomb;
+        kit.defuse_length = 5.0f;
+        kit.defuse_countdown = 102.5f;
+        check(bomb_has_kit(kit), "5s defuse is a kit");
+        check(std::fabs(bomb_progress(kit, 100.0f) - 0.5f) < 0.001f, "kit defuse progress uses 5s");
+        kit.defuse_length = 10.0f;
+        check(!bomb_has_kit(kit), "10s defuse is no kit");
+        check(std::fabs(bomb_progress(kit, 100.0f) - 0.25f) < 0.001f, "no-kit defuse progress uses 10s");
+        kit.defuse_length = 0.0f;
+        check(!bomb_has_kit(kit) && std::fabs(bomb_progress(kit, 100.0f) - 0.25f) < 0.001f,
+              "bad defuse_length falls back to 10s");
+        BombEsp done = bomb;
+        done.defused = true;
+        done.being_defused = false;
+        check(bomb_title(done) == L"DEFUSED", "defused title");
+        check(bomb_time_text(done, 100.0f) == L"0.0s", "defused time text");
+        check(!bomb_urgent(done, 100.0f), "defused card is not urgent");
+        check(bomb_progress(done, 100.0f) == 1.0f, "defused bar is full");
 
         // Animator: fade in, smoothing, firing glow, fade out, animations off.
         auto make_snap = [](std::initializer_list<PlayerEsp> players) {
@@ -600,6 +684,12 @@ int main(int argc, char** argv) {
         check(anim.players[4].chip_alpha[0] > 0.0f && anim.players[4].chip_alpha[0] < 1.0f,
               "chip fades in");
         check(anim.players[4].chip_alpha[1] == 0.0f, "inactive chip stays hidden");
+        PlayerEsp rp = mk(4, 40, false);
+        rp.reloading = true;
+        Snapshot s5b = make_snap({rp});
+        anim.update(s5b, acfg, 1920.0f, 1080.0f, 0.016f);
+        check(anim.players[4].chip_alpha[3] > 0.0f && anim.players[4].chip_alpha[3] < 1.0f,
+              "reload chip fades in");
 
         // Disappearance fades out then deactivates.
         Snapshot empty = make_snap({});
@@ -636,6 +726,25 @@ int main(int argc, char** argv) {
         check(banim.bomb_alpha > 0.99f && banim.last_bomb.valid, "bomb card settles visible");
         banim.update(empty, acfg, 1920.0f, 1080.0f, 0.016f);
         check(banim.bomb_alpha < 1.0f, "bomb card fades out");
+
+        // 1.4.0: defused card shows for a short hold, then fades out.
+        Snapshot sd = make_snap({});
+        sd.bomb.valid = true;
+        sd.bomb.defused = true;
+        sd.bomb.ticking = false;
+        sd.curtime = 100.0f;
+        EspAnimator danim;
+        for (int i = 0; i < 10; ++i) danim.update(sd, acfg, 1920.0f, 1080.0f, 0.05f);
+        check(danim.bomb_alpha > 0.9f && danim.last_bomb.defused, "defused card shows");
+        for (int i = 0; i < 60; ++i) danim.update(sd, acfg, 1920.0f, 1080.0f, 0.05f);
+        check(danim.bomb_alpha < 0.05f, "defused card fades out after the hold");
+        Snapshot sb2 = make_snap({});
+        sb2.bomb.valid = true;
+        sb2.bomb.ticking = true;
+        sb2.bomb.blow_time = 110.0f;
+        sb2.curtime = 100.0f;
+        for (int i = 0; i < 10; ++i) danim.update(sb2, acfg, 1920.0f, 1080.0f, 0.05f);
+        check(danim.bomb_alpha > 0.9f && !danim.last_bomb.defused, "new ticking bomb shows again");
     }
 
     // ---- world to screen ----
@@ -762,10 +871,71 @@ int main(int argc, char** argv) {
               ("save creates missing parent directories: " + nerr).c_str());
     }
 
+    // ---- live config reload (1.4.0) ----
+    {
+        const auto watch_path = tmp_dir / "watch-config.json";
+        std::filesystem::remove(watch_path, ec);
+        std::ofstream(watch_path) << "{\"enabled\": true}";
+        const FileStamp s1 = file_stamp(watch_path);
+        check(s1.exists && s1.size > 0, "file stamp reads an existing file");
+        check(!file_stamp(tmp_dir / "no-such-config.json").exists, "missing file stamp is empty");
+
+        ConfigWatcher watcher;
+        check(!watcher.poll(s1, 0), "first poll only records the starting file");
+        check(!watcher.poll(s1, 250), "unchanged file does not reload");
+        std::ofstream(watch_path) << "{\"enabled\": false, \"box\": true}";
+        const FileStamp s2 = file_stamp(watch_path);
+        check(s2 != s1, "file stamp changes after a write");
+        check(!watcher.poll(s2, 500), "first look at a new stamp waits");
+        check(!watcher.poll(s2, 550), "reload waits for the settle time");
+        check(watcher.poll(s2, 700), "stable new stamp asks for a reload");
+        check(!watcher.poll(s2, 950), "same stamp does not reload twice");
+        std::ofstream(watch_path) << "{\"enabled\": false, \"box\": true, \"name\": false}";
+        const FileStamp s3 = file_stamp(watch_path);
+        check(!watcher.poll(s3, 1000), "next change waits again");
+        check(watcher.poll(s3, 1200), "next stable change reloads");
+
+        // A half-written file that changes again restarts the wait.
+        std::ofstream(watch_path)
+            << "{\"enabled\": false, \"box\": true, \"name\": false, \"ping\": true}";
+        const FileStamp s4 = file_stamp(watch_path);
+        check(!watcher.poll(s4, 1300), "first look at half-written file waits");
+        std::ofstream(watch_path)
+            << "{\"enabled\": false, \"box\": true, \"name\": false, \"ping\": true, \"money\": true}";
+        const FileStamp s5 = file_stamp(watch_path);
+        check(!watcher.poll(s5, 1400), "changed again restarts the wait");
+        check(watcher.poll(s5, 1600), "settled file reloads");
+
+        // Reload keeps the F8 toggle when the file's enabled value did not change.
+        Config runtime;
+        runtime.enabled = false;  // toggled off with F8
+        Config fresh_cfg;
+        fresh_cfg.enabled = true;
+        fresh_cfg.box = true;
+        Config merged = merge_reloaded_config(runtime, true, fresh_cfg);
+        check(!merged.enabled && merged.box, "reload keeps the runtime toggle");
+        fresh_cfg.enabled = false;
+        merged = merge_reloaded_config(runtime, true, fresh_cfg);
+        check(!merged.enabled, "file enabled change applies");
+        runtime.enabled = true;
+        fresh_cfg.enabled = false;
+        merged = merge_reloaded_config(runtime, false, fresh_cfg);
+        check(merged.enabled, "runtime toggle stays on when the file did not change enabled");
+
+        // Reload starts from defaults, so a key removed from the file resets.
+        const auto partial_cfg = tmp_dir / "partial-config.json";
+        std::ofstream(partial_cfg) << "{\"enabled\": false}";
+        Config reloaded;
+        std::string rerr;
+        check(reloaded.load(partial_cfg, rerr), "partial config loads");
+        check(!reloaded.enabled && !reloaded.box && reloaded.max_distance == 3000.0f,
+              "reload starts from defaults for missing keys");
+    }
+
     // ---- auto-update (1.3.0) ----
     {
         Semver sv;
-        check(parse_semver("1.3.0", sv) && sv.major == 1 && sv.minor == 3 && sv.patch == 0, "semver plain");
+        check(parse_semver("1.4.0", sv) && sv.major == 1 && sv.minor == 4 && sv.patch == 0, "semver plain");
         check(parse_semver("v1.2.9", sv) && sv.major == 1 && sv.minor == 2 && sv.patch == 9, "semver with v");
         check(!parse_semver("1.2", sv), "semver short rejected");
         check(!parse_semver("1.2.3-beta", sv), "semver prerelease rejected");
@@ -824,7 +994,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.3.0"},
+            {"tag_name", "v1.4.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -836,7 +1006,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.3.0" && info.tag == "v1.3.0", "release version from tag");
+        check(info.version == "1.4.0" && info.tag == "v1.4.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -914,16 +1084,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.3.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.4.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.3.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.4.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -952,17 +1122,17 @@ int main(int argc, char** argv) {
         {
             UpdateOptions uopt;
             uopt.exe_dir = stage_dir;
-            uopt.current_version = "1.2.0";
+            uopt.current_version = "1.3.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.3.0",
-                  ("check_and_stage stages 1.3.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.4.0",
+                  ("check_and_stage stages 1.4.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.3.0", "staged_update_version reads 1.3.0");
+            check(staged_update_version(stage_dir) == "1.4.0", "staged_update_version reads 1.4.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.3.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.4.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -994,7 +1164,7 @@ int main(int argc, char** argv) {
 
             ApplyOptions aopt;
             aopt.exe_dir = apply_dir;
-            aopt.current_version = "1.2.0";
+            aopt.current_version = "1.3.0";
             aopt.restart = true;
             bool launched = false;
             aopt.launch_exe = [&](const std::filesystem::path& exe) { launched = exe.filename() == "cs2-wraith.exe"; };
@@ -1045,7 +1215,7 @@ int main(int argc, char** argv) {
             std::ofstream(rb_dir / "offsets.json", std::ios::binary) << old_offsets;
             ApplyOptions aopt;
             aopt.exe_dir = rb_dir;
-            aopt.current_version = "1.2.0";
+            aopt.current_version = "1.3.0";
             int calls = 0;
             aopt.verify_exe = [&](const std::filesystem::path&, const std::string&) {
                 ++calls;
@@ -1083,7 +1253,7 @@ int main(int argc, char** argv) {
             std::ofstream(bad_dir / "cs2-wraith.exe", std::ios::binary) << "old exe bytes";
             ApplyOptions aopt;
             aopt.exe_dir = bad_dir;
-            aopt.current_version = "1.2.0";
+            aopt.current_version = "1.3.0";
             aopt.verify_exe = [](const std::filesystem::path&, const std::string&) { return true; };
             const int rc = run_apply_update(aopt);
             check(rc == 1, "tampered staged exe is refused");
@@ -1101,7 +1271,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / ("update-" + name);
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.2.0";
+            uopt.current_version = "1.3.0";
             uopt.release_url = base + release_path;
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1116,7 +1286,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.3.0";
+            uopt.current_version = "1.4.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1128,7 +1298,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.4.0";
+            uopt.current_version = "1.5.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -1137,7 +1307,7 @@ int main(int argc, char** argv) {
         {
             UpdateOptions uopt;
             uopt.exe_dir = tmp_dir / "update-badurl";
-            uopt.current_version = "1.2.0";
+            uopt.current_version = "1.3.0";
             uopt.release_url = "http://evil.example/releases/latest";
             const UpdateResult res = check_and_stage(uopt);
             check(res.state == UpdateResult::State::Failed && res.message.find("not allowed") != std::string::npos,
@@ -1145,13 +1315,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.3.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.4.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -1160,32 +1330,32 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.5.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.3.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.4.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

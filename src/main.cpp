@@ -13,10 +13,12 @@
 
 #include "config.hpp"
 #include "entities.hpp"
+#include "game_window.hpp"
 #include "offsets.hpp"
 #include "overlay.hpp"
 #include "process.hpp"
 #include "update.hpp"
+#include "window_track.hpp"
 
 namespace {
 
@@ -71,9 +73,25 @@ void show_error(const std::wstring& title, const std::wstring& text) {
 struct Shared {
     std::atomic<bool> running{true};
     std::atomic<bool> reload{false};
+    std::atomic<int> reader_hz{120};
 };
 
-void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offsets_path, int reader_hz) {
+// Per-monitor v2: window and screen metrics come back in real pixels, so the
+// overlay lines up on scaled displays (125%, 150%). Must run before any
+// window or metric call.
+void enable_dpi_awareness() {
+    using SetDpiContextFn = BOOL(WINAPI*)(HANDLE);
+    const HMODULE user32 = GetModuleHandleW(L"user32.dll");
+    const auto set_ctx =
+        user32 ? reinterpret_cast<SetDpiContextFn>(
+                     reinterpret_cast<void*>(GetProcAddress(user32, "SetProcessDpiAwarenessContext")))
+               : nullptr;
+    // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 is (HANDLE)-4.
+    if (set_ctx && set_ctx(reinterpret_cast<HANDLE>(static_cast<intptr_t>(-4)))) return;
+    SetProcessDPIAware();
+}
+
+void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offsets_path) {
     Offsets off;
     std::string err;
     if (!off.load(offsets_path, err)) {
@@ -82,16 +100,24 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
         return;
     }
 
-    const int hz = std::clamp(reader_hz, 1, 1000);
-    const auto period = std::chrono::microseconds(1000000 / hz);
+    int hz = std::clamp(shared->reader_hz.load(), 30, 1000);
+    auto period = std::chrono::microseconds(1000000 / hz);
     auto next_tick = std::chrono::steady_clock::now();
 
     Process proc;
     bool process_ok = false;
     bool client_ok = false;
     uintptr_t client = 0;
+    WindowRect game_window{};
+    auto next_window_check = std::chrono::steady_clock::now();
 
     while (shared->running.load()) {
+        const int want_hz = std::clamp(shared->reader_hz.load(), 30, 1000);
+        if (want_hz != hz) {
+            hz = want_hz;
+            period = std::chrono::microseconds(1000000 / hz);
+        }
+
         if (shared->reload.exchange(false)) {
             std::string rel_err;
             Offsets fresh;
@@ -113,11 +139,14 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
             }
             process_ok = true;
             client_ok = false;
+            game_window = WindowRect{};
+            next_window_check = std::chrono::steady_clock::now();
         }
 
         if (!proc.alive()) {
             proc.close();
             process_ok = false;
+            game_window = WindowRect{};
             overlay->submit(Snapshot{});
             continue;
         }
@@ -133,6 +162,13 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
             client_ok = true;
         }
 
+        // The game window can move or resize; refresh it a few times a second.
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= next_window_check) {
+            game_window = find_game_window(proc.pid());
+            next_window_check = now + std::chrono::milliseconds(250);
+        }
+
         Snapshot snap;
         if (read_frame(proc, client, off, snap)) {
             overlay->set_status(L"", Rgba{120, 235, 160, 225});
@@ -141,15 +177,16 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
             snap = empty;
             overlay->set_status(L"not in match", Rgba{255, 205, 74, 220});
         }
+        snap.window = game_window;
         overlay->submit(snap);
         // Deadline-based cadence: read+submit time counts toward the period,
         // and a slow iteration resyncs instead of bursting to catch up.
         next_tick += period;
-        const auto now = std::chrono::steady_clock::now();
-        if (next_tick > now) {
-            std::this_thread::sleep_for(next_tick - now);
+        const auto after = std::chrono::steady_clock::now();
+        if (next_tick > after) {
+            std::this_thread::sleep_for(next_tick - after);
         } else {
-            next_tick = now;
+            next_tick = after;
         }
     }
     proc.close();
@@ -165,6 +202,10 @@ void update_thread(Shared* shared, Overlay* overlay, std::filesystem::path dir) 
     };
     wait_ms(5000);
     while (shared->running.load()) {
+        if (!overlay->config().auto_update) {
+            wait_ms(60000);
+            continue;
+        }
         UpdateOptions uopt;
         uopt.exe_dir = dir;
         const UpdateResult res = check_and_stage(uopt);
@@ -184,6 +225,7 @@ void update_thread(Shared* shared, Overlay* overlay, std::filesystem::path dir) 
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    enable_dpi_awareness();
     const Options opt = parse_args(__argc, __wargv);
 
     if (opt.show_version) {
@@ -228,17 +270,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
 
     Shared shared;
+    shared.reader_hz.store(cfg.reader_hz);
     timeBeginPeriod(1);
-    std::thread reader(&reader_thread, &shared, &overlay, opt.offsets, cfg.reader_hz);
-    std::thread updater;
-    if (cfg.auto_update) {
-        updater = std::thread(&update_thread, &shared, &overlay, dir);
-    }
+    std::thread reader(&reader_thread, &shared, &overlay, opt.offsets);
+    std::thread updater(&update_thread, &shared, &overlay, dir);
 
-    const uint32_t toggle_vk = vk_from_name(cfg.toggle_key);
-    const uint32_t reload_vk = vk_from_name(cfg.reload_key);
-    const uint32_t exit_vk = vk_from_name(cfg.exit_key);
-    const uint32_t update_vk = vk_from_name(cfg.update_key);
+    uint32_t toggle_vk = vk_from_name(cfg.toggle_key);
+    uint32_t reload_vk = vk_from_name(cfg.reload_key);
+    uint32_t exit_vk = vk_from_name(cfg.exit_key);
+    uint32_t update_vk = vk_from_name(cfg.update_key);
+
+    // 1.4.0: live config reload. Poll config.json a few times a second; a
+    // changed file waits until it stops changing, then loads. A bad file keeps
+    // the old config and shows the error in the header until it is fixed.
+    ConfigWatcher watcher;
+    bool file_enabled = cfg.enabled;
+    const auto watch_start = std::chrono::steady_clock::now();
+    watcher.poll(file_stamp(opt.config), 0);
+    auto next_watch = watch_start + std::chrono::milliseconds(250);
 
     bool prev_toggle = false;
     bool prev_reload = false;
@@ -246,6 +295,32 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     bool prev_update = false;
 
     while (overlay.pump()) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= next_watch) {
+            next_watch = now + std::chrono::milliseconds(250);
+            const FileStamp stamp = file_stamp(opt.config);
+            const int64_t ms =
+                std::chrono::duration_cast<std::chrono::milliseconds>(now - watch_start).count();
+            if (watcher.poll(stamp, ms)) {
+                Config fresh;
+                std::string rerr;
+                if (fresh.load(opt.config, rerr)) {
+                    const Config merged = merge_reloaded_config(overlay.config(), file_enabled, fresh);
+                    file_enabled = fresh.enabled;
+                    overlay.set_config(merged);
+                    overlay.set_config_note(L"");
+                    shared.reader_hz.store(merged.reader_hz);
+                    toggle_vk = vk_from_name(merged.toggle_key);
+                    reload_vk = vk_from_name(merged.reload_key);
+                    exit_vk = vk_from_name(merged.exit_key);
+                    update_vk = vk_from_name(merged.update_key);
+                } else {
+                    overlay.set_config_note(L"config error: " +
+                                            std::wstring(rerr.begin(), rerr.end()));
+                }
+            }
+        }
+
         const bool t_down = toggle_vk && (GetAsyncKeyState(static_cast<int>(toggle_vk)) & 0x8000) != 0;
         const bool r_down = reload_vk && (GetAsyncKeyState(static_cast<int>(reload_vk)) & 0x8000) != 0;
         const bool e_down = exit_vk && (GetAsyncKeyState(static_cast<int>(exit_vk)) & 0x8000) != 0;
@@ -277,8 +352,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
 
     shared.running.store(false);
-    if (updater.joinable()) updater.join();
-    if (reader.joinable()) reader.join();
+    updater.join();
+    reader.join();
     timeEndPeriod(1);
     overlay.destroy();
     return 0;

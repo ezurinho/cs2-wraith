@@ -201,6 +201,12 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                     const uintptr_t item = weapon + off.econAttributeManager + off.attributeItem;
                     proc.read(item + off.itemDefinitionIndex, p.weapon_id);
                     proc.read(weapon + off.weaponClip, p.clip);
+                    if (off.haveWeaponReload) {
+                        uint8_t reloading = 0;
+                        if (proc.read(weapon + off.weaponInReload, reloading)) {
+                            p.reloading = reloading != 0;
+                        }
+                    }
                     const char* wn = weapon_name(p.weapon_id);
                     copy_text(wn, p.weapon, sizeof(p.weapon));
                 }
@@ -218,18 +224,36 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
     if (proc.read(client + off.dwPlantedC4, c4) && c4 != 0) {
         BombEsp b{};
         uint8_t ticking = 0;
-        if (proc.read(c4 + off.c4Ticking, ticking) && ticking != 0) {
+        uint8_t defused = 0;
+        proc.read(c4 + off.c4Ticking, ticking);
+        if (off.haveC4Defused) proc.read(c4 + off.c4Defused, defused);
+        if (ticking != 0 || defused != 0) {
             uintptr_t scene = 0;
             if (proc.read(c4 + off.pawnSceneNode, scene) && scene != 0 &&
                 proc.read(scene + off.sceneOrigin, b.origin) && sane_vec(b.origin)) {
                 b.valid = true;
-                b.ticking = true;
+                b.ticking = ticking != 0;
+                b.defused = defused != 0 && ticking == 0;
                 proc.read(c4 + off.c4Site, b.site);
                 proc.read(c4 + off.c4Blow, b.blow_time);
                 uint8_t defusing = 0;
                 proc.read(c4 + off.c4BeingDefused, defusing);
                 b.being_defused = defusing != 0;
                 proc.read(c4 + off.c4DefuseCountdown, b.defuse_countdown);
+                if (off.haveC4TimerLength) {
+                    float len = 0.0f;
+                    if (proc.read(c4 + off.c4TimerLength, len) && std::isfinite(len) && len >= 5.0f &&
+                        len <= 120.0f) {
+                        b.timer_length = len;
+                    }
+                }
+                if (off.haveC4DefuseLength) {
+                    float len = 0.0f;
+                    if (proc.read(c4 + off.c4DefuseLength, len) && std::isfinite(len) && len >= 1.0f &&
+                        len <= 30.0f) {
+                        b.defuse_length = len;
+                    }
+                }
                 out.bomb = b;
             }
         }

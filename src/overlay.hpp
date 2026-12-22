@@ -34,6 +34,8 @@ public:
     // 1.3.0: auto-update note for the header; ready adds the update hotkey.
     void set_update_note(const std::wstring& text, bool ready);
     bool update_ready() const { return update_ready_.load(); }
+    // 1.4.0: live config reload error shown in the header; empty clears it.
+    void set_config_note(const std::wstring& text);
 
     // For the UI thread: processes pending messages; false means WM_QUIT.
     bool pump();
@@ -74,6 +76,7 @@ private:
     std::wstring status_;
     Rgba status_color_{255, 255, 255, 200};
     std::wstring update_note_;
+    std::wstring config_note_;
     std::atomic<bool> update_ready_{false};
     Config cfg_{};
 };

@@ -58,6 +58,35 @@ struct Config {
     bool save(const std::filesystem::path& file, std::string& err) const;
 };
 
+// Change stamp for config.json: size and last write time.
+struct FileStamp {
+    bool exists = false;
+    uintmax_t size = 0;
+    int64_t mtime = 0;
+    bool operator==(const FileStamp& other) const {
+        return exists == other.exists && size == other.size && mtime == other.mtime;
+    }
+    bool operator!=(const FileStamp& other) const { return !(*this == other); }
+};
+
+FileStamp file_stamp(const std::filesystem::path& file);
+
+// Waits for a changed file to stop changing before asking for a reload, so a
+// half-written file is not parsed. Call poll() about every 250 ms.
+struct ConfigWatcher {
+    bool started = false;
+    FileStamp seen{};
+    FileStamp pending{};
+    bool has_pending = false;
+    int64_t pending_ms = 0;
+
+    bool poll(const FileStamp& stamp, int64_t now_ms, int64_t settle_ms = 150);
+};
+
+// Keeps the F8 on/off state across a reload when the file's "enabled" value
+// did not change. If the file changed "enabled", the file wins.
+Config merge_reloaded_config(const Config& runtime, bool old_file_enabled, const Config& fresh);
+
 // "F8" / "END" / "INSERT" ... -> VK code, 0 when unknown.
 uint32_t vk_from_name(std::string_view name);
 

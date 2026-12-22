@@ -21,9 +21,11 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Health bar with color fade, damage trail and number; optional armor bar
 - Name, weapon + clip, distance, money and ping on dark glass pills that fit the text
 - Optional spotted color (yellow when the game's own spotted flag is set), blended smoothly
-- Status chips as pills: FLASH / SCOPED / DEFUSING (config: `status_flags`)
+- Status chips as pills: FLASH / SCOPED / DEFUSING / RELOAD (config: `status_flags`). RELOAD shows while the enemy's active weapon is reloading.
 - Firing glow at the box corner while the player's shots counter keeps rising (config: `firing_dot`)
-- Planted C4 card: site, countdown and progress bar; pulses under 5 seconds and switches to cyan while defusing
+- Planted C4 card: site, countdown and progress bar from the game's own fuse and defuse lengths; shows `KIT` or `NO KIT` while defusing, pulses under 5 seconds, and shows `DEFUSED` for a moment
+- Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
+- Live config reload: edit `config.json` while it runs; a bad file keeps the old config and shows the error in the header
 - Header bar with state, key caps for the active hotkeys and live status
 - Auto-update: checks GitHub releases, verifies SHA-256, stages the new exe and offsets, installs on the next start or with `F10` (config: `auto_update`)
 - Smooth fades, bar smoothing, chip slide and glow fade; `animations: false` jumps to the end value
@@ -46,8 +48,8 @@ cmake --build build --config Release --parallel
 
 The exe and `offsets.json` end up in `build\Release\`. `config.json` is created
 next to the exe on first run. `cs2-wraith-preview` takes `--alt` (full boxes,
-armor, money, ping, snaplines, team), `--idle` (waiting header) and `--no-bg`
-(transparent PNG).
+armor, money, ping, snaplines, team), `--idle` (waiting header), `--update`
+(update ready note), `--defused` (defused C4 card) and `--no-bg` (transparent PNG).
 
 ## Auto-update
 
@@ -92,9 +94,10 @@ drawing that entity instead of reading garbage.
 
 Regenerate after every CS2 update (and whenever the overlay stops lining up
 with players); `generated_utc` in `offsets.json` records the dump age. The
-three 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`) are
-optional on load: a stale dump without them turns those features off instead
-of refusing to start.
+1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`) and the
+1.4.0 fields (`m_bInReload`, `m_flDefuseLength`, `m_flTimerLength`,
+`m_bBombDefused`) are optional on load: a stale dump without them turns those
+features off instead of refusing to start.
 
 ## Config
 
@@ -145,14 +148,18 @@ glow; `false` draws every frame at its end value. `auto_update` (default
 `true`) turns the GitHub update check on; `update_key` (default `F10`) installs a
 ready update and restarts.
 
-### Multi-monitor
+Edit `config.json` while the app runs: it reloads in about a second. A bad
+file is ignored and the header shows `config error: ...` until you fix it. Keys
+you remove go back to their default. The `F8` on/off state stays as you left it
+unless you change `enabled` in the file. `reader_hz`, `render_fps`, hotkeys and
+`auto_update` apply live too.
 
-The overlay window covers the whole virtual desktop (positioned at
-`SM_XVIRTUALSCREEN`/`SM_YVIRTUALSCREEN`), but the view matrix is projected
-against the primary monitor's resolution, assuming the game runs fullscreen on
-the primary monitor. A windowed game or a game on a secondary monitor will be
-offset; a fullscreen game on the primary monitor lines up on any monitor
-layout.
+### Window and monitors
+
+The overlay finds the CS2 window and draws inside its client area. Fullscreen,
+borderless and windowed all line up, on any monitor. If no game window is
+found, it uses the primary monitor. The app is per-monitor DPI aware, so
+scaled displays (125%, 150%) line up too.
 
 ## How it reads the game
 
@@ -191,14 +198,16 @@ Honest read, not marketing:
 ## Layout
 
 ```
-src/main.cpp          hotkeys, reader thread, message pump
+src/main.cpp          hotkeys, reader thread, message pump, config watch
 src/process.*         read-only process handle + module base
+src/game_window.*     finds the CS2 window client area
+src/window_track.hpp  pure window pick and viewport rules
 src/entities.*        snapshot of players, weapon, bones, bomb
 src/esp_style.hpp     pure layout, palette, formatting and animation state
 src/esp_render.*      GDI+ drawing shared by the overlay and the preview
 src/overlay.*         layered window, surface and message pump
 src/firing.hpp        shots_fired delta -> firing dot state
-src/config.*          JSON config load/save/validate
+src/config.*          JSON config load/save/validate + reload watcher
 src/offsets.*         offsets.json loader
 src/update.*          auto-update: check, download, verify, stage and apply
 src/math.hpp          world-to-screen
@@ -209,15 +218,20 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **278 checks, 0 failures** at 1.3.0.
-  It covers offsets loading, config ranges, math, the status flag paths, box/bar
-  layout, info segments, chips, bomb text, the animation logic and the auto-update
-  flow: semver, SHA-256, URL allowlist, release JSON, a local HTTP mock server with
-  redirects, download, staging, apply, backup, rollback and every fail-closed path.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **328 checks, 0 failures** at 1.4.0.
+  It covers offsets loading (including every optional field and the fail-soft
+  path), config ranges and live reload, math, window picking and viewport rules,
+  the status flag paths, box/bar layout, info segments, chips, bomb text, kit and
+  defused states, the animation logic and the auto-update flow: semver, SHA-256,
+  URL allowlist, release JSON, a local HTTP mock server with redirects, download,
+  staging, apply, backup, rollback and every fail-closed path.
 - The auto-update flow is tested offline against a local HTTP mock server on
   `127.0.0.1`. No real GitHub request runs during tests.
 - `cs2-wraith-preview.exe` draws the fake scene with the same `render_scene`
   code as the live overlay and writes a PNG; CI runs it on every push.
+- Window picking and viewport rules are tested headless; `find_game_window` is
+  checked against a process with no visible window. No live game window was
+  attached in this environment.
 - **Not tested against a live CS2 match or a live anti-cheat.** No game process was
   opened in this environment. The offsets come from a public dump; check them with
   the selftest and test on an account you can lose.

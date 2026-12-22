@@ -5,6 +5,7 @@
 #include "math.hpp"
 #include "offsets.hpp"
 #include "process.hpp"
+#include "window_track.hpp"
 
 namespace wraith {
 
@@ -20,6 +21,7 @@ struct PlayerEsp {
     bool scoped = false;    // 1.1.0: m_bIsScoped
     int shots_fired = -1;   // 1.1.0: -1 when the offsets do not carry it
     bool firing = false;    // 1.1.0: set by update_firing_state from the shots delta
+    bool reloading = false; // 1.4.0: active weapon m_bInReload
 
     bool has_bones = false;
     int health = 0;
@@ -40,9 +42,12 @@ struct BombEsp {
     bool valid = false;
     bool ticking = false;
     bool being_defused = false;
+    bool defused = false;         // 1.4.0: m_bBombDefused
     int site = 0;
     float blow_time = 0.0f;
     float defuse_countdown = 0.0f;
+    float timer_length = 40.0f;   // 1.4.0: m_flTimerLength (mp_c4timer)
+    float defuse_length = 10.0f;  // 1.4.0: m_flDefuseLength (5 with kit, 10 without)
     Vec3 origin{};
 };
 
@@ -53,6 +58,7 @@ struct Snapshot {
     Vec3 local_origin{};
     bool has_local = false;
     int local_team = 0;
+    WindowRect window{};  // 1.4.0: CS2 client area in virtual screen pixels
     BombEsp bomb{};
     PlayerEsp players[kMaxPlayers]{};
     int player_count = 0;

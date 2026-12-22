@@ -155,6 +155,11 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     havePawnFlash = pullFieldOptional(fields, "C_CSPlayerPawn.m_flFlashDuration", pawnFlashDuration);
     havePawnScoped = pullFieldOptional(fields, "C_CSPlayerPawn.m_bIsScoped", pawnScoped);
     havePawnShots = pullFieldOptional(fields, "C_CSPlayerPawn.m_iShotsFired", pawnShotsFired);
+    // 1.4.0: optional fields, same fail-soft rule.
+    haveWeaponReload = pullFieldOptional(fields, "C_CSWeaponBase.m_bInReload", weaponInReload);
+    haveC4DefuseLength = pullFieldOptional(fields, "C_PlantedC4.m_flDefuseLength", c4DefuseLength);
+    haveC4TimerLength = pullFieldOptional(fields, "C_PlantedC4.m_flTimerLength", c4TimerLength);
+    haveC4Defused = pullFieldOptional(fields, "C_PlantedC4.m_bBombDefused", c4Defused);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||
