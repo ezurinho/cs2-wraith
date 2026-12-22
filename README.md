@@ -29,7 +29,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Header bar with state, key caps for the active hotkeys and live status
 - Auto-update: checks GitHub releases, verifies SHA-256, stages the new exe and offsets, installs on the next start or with `F10` (config: `auto_update`)
 - Smooth fades, bar smoothing, chip slide and glow fade; `animations: false` jumps to the end value
-- Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps`
+- Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps` (frames between redraws are coalesced; fonts are built once and reused)
 - Everything tunable in `config.json`, hotkeys: `F8` toggle, `F9` reload offsets, `F10` install update (when ready), `END` exit (configurable; the header shows the active keys)
 
 ## Build
@@ -38,6 +38,7 @@ Requirements: Windows 10/11 x64, Visual Studio 2022/2026 with C++ desktop
 workload, CMake 3.20+.
 
 ```powershell
+python tools\test_update_offsets.py          # offline tests for the offsets generator
 cmake -S . -B build -A x64
 cmake --build build --config Release --parallel
 .\build\Release\cs2-wraith-tests.exe .        # selftest: offsets + config + math + ESP style
@@ -61,8 +62,9 @@ The app updates itself. No manual download.
   `cs2-wraith.exe` and (when the release has it) `offsets.json`, plus
   `SHA256SUMS.txt`.
 - Every file is checked before staging: exact size, SHA-256 against GitHub's
-  asset digest, the same hash in `SHA256SUMS.txt`, and the new exe must print
-  the new version with `--version`.
+  asset digest (the checksum file itself too), the same hash in
+  `SHA256SUMS.txt`, and the new exe must print the new version with
+  `--version`.
 - Only https URLs on the GitHub hosts are allowed. Redirects are followed by
   hand (max 5) and every hop is checked.
 - Fail closed: no digest, missing checksum file, hash or size mismatch, older
@@ -88,16 +90,35 @@ python tools\update_offsets.py
 ```
 
 Then press `F9` in-game (no restart) or restart the exe. The generator keeps
-only the fields cs2-wraith reads and fails loudly if any of them disappeared
-from the dump. If the game updates and an offset is wrong, the reader stops
-drawing that entity instead of reading garbage.
+only the fields cs2-wraith reads. A missing required field fails loudly and
+writes nothing. A missing optional field is skipped with a warning, so a
+stale dump still refreshes the rest and the feature turns off. If the game
+updates and an offset is wrong, the reader stops drawing that entity instead
+of reading garbage.
 
-Regenerate after every CS2 update (and whenever the overlay stops lining up
-with players); `generated_utc` in `offsets.json` records the dump age. The
-1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`) and the
+### When to regenerate
+
+- After every CS2 game update (patch or hotfix).
+- Whenever the overlay stops lining up with players or the bomb card looks
+  wrong.
+- After adding a new field to `src/offsets.cpp` and `tools/update_offsets.py`.
+
+Steps:
+
+1. Run `python tools\update_offsets.py`. It reads the live
+   [a2x/cs2-dumper](https://github.com/a2x/cs2-dumper) output and writes
+   `offsets.json`. `generated_utc` records the dump age.
+2. Run `python tools\test_update_offsets.py` (offline; checks the generator
+   lists match `src/offsets.cpp` and `offsets.json`).
+3. Run `cs2-wraith-tests.exe offsets.json` (checks the values load and are in
+   sane ranges).
+4. Press `F9` in-game or restart the exe.
+
+The 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`) and the
 1.4.0 fields (`m_bInReload`, `m_flDefuseLength`, `m_flTimerLength`,
 `m_bBombDefused`) are optional on load: a stale dump without them turns those
-features off instead of refusing to start.
+features off instead of refusing to start. The generator follows the same
+rule and prints a warning for each skipped optional field.
 
 ## Config
 
@@ -207,35 +228,47 @@ src/esp_style.hpp     pure layout, palette, formatting and animation state
 src/esp_render.*      GDI+ drawing shared by the overlay and the preview
 src/overlay.*         layered window, surface and message pump
 src/firing.hpp        shots_fired delta -> firing dot state
+src/frame_pace.hpp    render_fps pacing with a deadline (coalesces frames)
 src/config.*          JSON config load/save/validate + reload watcher
 src/offsets.*         offsets.json loader
 src/update.*          auto-update: check, download, verify, stage and apply
 src/math.hpp          world-to-screen
 tools/update_offsets.py
+tools/test_update_offsets.py
 tests/selftest.cpp
 tests/preview.cpp     fake-scene PNG renderer (no game)
 ```
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **328 checks, 0 failures** at 1.4.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **344 checks, 0 failures** at 1.5.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips, bomb text, kit and
-  defused states, the animation logic and the auto-update flow: semver, SHA-256,
-  URL allowlist, release JSON, a local HTTP mock server with redirects, download,
-  staging, apply, backup, rollback and every fail-closed path.
+  defused states, the animation logic, the `render_fps` frame pacer and the
+  auto-update flow: semver, SHA-256, URL allowlist, release JSON, a local HTTP
+  mock server with redirects, download, staging, apply, backup, rollback and
+  every fail-closed path (including a checksum file without a GitHub digest).
+- `python tools/test_update_offsets.py` runs offline (11 tests): parent-chain
+  lookup, missing required field fails, missing optional field is skipped with a
+  warning, and the generator field lists match `src/offsets.cpp` and
+  `offsets.json`. CI runs it on every push.
 - The auto-update flow is tested offline against a local HTTP mock server on
   `127.0.0.1`. No real GitHub request runs during tests.
 - `cs2-wraith-preview.exe` draws the fake scene with the same `render_scene`
   code as the live overlay and writes a PNG; CI runs it on every push.
+- Built and run on Windows 11 x64 with MSVC (Visual Studio 18, cl 14.51) and
+  CMake 4.5: selftest, preview and `--version` pass. Local benchmark (5
+  players, 1920x1080, Release): `render_scene` went from 42.9 ms/frame to
+  7.0 ms/frame after cached fonts, default compositing and batched skeleton
+  paths. The preview PNGs were checked by eye.
 - Window picking and viewport rules are tested headless; `find_game_window` is
   checked against a process with no visible window. No live game window was
   attached in this environment.
 - **Not tested against a live CS2 match or a live anti-cheat.** No game process was
   opened in this environment. The offsets come from a public dump; check them with
   the selftest and test on an account you can lose.
-- The release exe was not launched on the user's PC; the selftest, preview and build ran headless.
+- The overlay window was not opened on the user's desktop; the selftest, preview and build ran headless.
 
 ## License
 

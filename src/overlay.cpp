@@ -35,6 +35,7 @@ bool Overlay::create(HINSTANCE instance, const Config& cfg, std::string& err) {
         return false;
     }
     gdiplus_ready_ = true;
+    fonts_ = std::make_unique<RenderFonts>();
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -79,6 +80,7 @@ void Overlay::destroy() {
         DestroyWindow(hwnd_);
         hwnd_ = nullptr;
     }
+    fonts_.reset();
     if (gdiplus_ready_) {
         GdiplusShutdown(token_);
         gdiplus_ready_ = false;
@@ -149,13 +151,10 @@ void Overlay::submit(const Snapshot& frame) {
         frame_ = frame;
         firing_.update(frame_);
         // render_fps: coalesce frames instead of posting one message per read.
-        const auto now = std::chrono::steady_clock::now();
-        const int fps = std::clamp(cfg_.render_fps, 1, 1000);
-        const auto interval = std::chrono::microseconds(1000000 / fps);
-        if (now - last_post_ >= interval) {
-            last_post_ = now;
-            post = true;
-        }
+        const auto now_us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+        post = pacer_.due(now_us, cfg_.render_fps);
     }
     if (post) PostMessageW(hwnd_, kMsgFrame, 0, 0);
 }
@@ -290,7 +289,7 @@ void Overlay::render() {
     const int vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
     const int width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
     const int height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    if (!ensure_surface(width, height)) return;
+    if (!fonts_ || !ensure_surface(width, height)) return;
 
     // The game's view matrix maps to the CS2 client area, not the whole
     // virtual desktop. Follow the game window when it is known (windowed,
@@ -335,7 +334,7 @@ void Overlay::render() {
             opt.note_color = Rgba{111, 211, 255, 235};
         }
         opt.update_ready = update_ready;
-        render_scene(g, snap, cfg, anim_, opt);
+        render_scene(g, snap, cfg, anim_, opt, *fonts_);
     }
 
     POINT dst{vx, vy};

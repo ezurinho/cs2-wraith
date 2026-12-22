@@ -30,9 +30,22 @@ struct RenderOptions {
     bool update_ready = false;
 };
 
+// 1.5.0: GDI+ fonts kept alive across frames. Building a Font object is slow,
+// so the overlay and the preview create this once and pass it to every frame.
+struct RenderFonts {
+    Gdiplus::Font name{L"Segoe UI", 12.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font small_font{L"Segoe UI", 10.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font chip{L"Segoe UI", 9.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font header{L"Segoe UI", 11.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font key{L"Segoe UI", 10.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font mono{L"Consolas", 10.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font bomb_label{L"Segoe UI", 12.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font bomb_time{L"Consolas", 21.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+};
+
 // Draws the ESP scene (players, bomb card, header) into `g` and moves `anim`
 // forward by options.dt. Used by the live overlay and the preview tool.
 void render_scene(Gdiplus::Graphics& g, const Snapshot& snap, const Config& cfg,
-                  EspAnimator& anim, const RenderOptions& opt);
+                  EspAnimator& anim, const RenderOptions& opt, const RenderFonts& fonts);
 
 }  // namespace wraith

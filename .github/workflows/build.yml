@@ -17,12 +17,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Offsets generator tests
+        run: python tools/test_update_offsets.py -v
       - name: Configure
         run: cmake -S . -B build -A x64
       - name: Build
         run: cmake --build build --config Release --parallel
       - name: Selftest (offsets + config + ESP style)
         run: .\build\Release\cs2-wraith-tests.exe offsets.json
+      - name: Version smoke check
+        shell: pwsh
+        run: |
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -notmatch 'VERSION\s+(\d+\.\d+\.\d+)') { throw "No version in CMakeLists.txt" }
+          $version = $Matches[1]
+          $reported = (& .\build\Release\cs2-wraith.exe --version | Out-String).Trim()
+          if ($reported -ne "cs2-wraith $version") { throw "cs2-wraith --version printed '$reported', expected 'cs2-wraith $version'" }
+          Write-Host "Version $version matches."
       - name: Preview render (offscreen)
         run: |
           .\build\Release\cs2-wraith-preview.exe preview.png

@@ -6,3 +6,5 @@ out/
 *.obj
 config.json
 config.json.tmp
+__pycache__/
+*.pyc
