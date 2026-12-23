@@ -60,6 +60,8 @@ inline Config effective_config(const Config& cfg) {
     out.area_effects = false;
     out.trails = false;
     out.nade_warning = false;
+    out.radar_square = false;
+    out.focus_target = false;
     return out;
 }
 
@@ -183,11 +185,14 @@ inline std::wstring edge_arrow_label(const char* name, float dist) {
 struct ChipDef {
     std::wstring label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart
 };
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[9], bool aim_enabled = true) {
+// 1.19.0: a player at or under this health gets the LOW chip.
+inline constexpr int kLowHealth = 25;
+
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[10], bool aim_enabled = true) {
     if (!enabled) return 0;
     int n = 0;
     if (p.flashed) out[n++] = ChipDef{flash_chip_label(p.flash_remaining), Rgba{255, 190, 74, 255}, 0, 0};
@@ -207,6 +212,9 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[9], bool a
     if (p.aiming_at_you && aim_enabled) out[n++] = ChipDef{L"AIMING", Rgba{255, 90, 90, 255}, 6, 7};
     if (p.pin_pulled) out[n++] = ChipDef{L"PIN", Rgba{255, 170, 90, 255}, 7, 8};
     if (p.walking) out[n++] = ChipDef{L"WALK", Rgba{170, 220, 120, 255}, 8, 9};
+    if (p.health > 0 && p.health <= kLowHealth) {
+        out[n++] = ChipDef{L"LOW", Rgba{255, 90, 90, 255}, 9, 10};
+    }
     return n;
 }
 
@@ -503,7 +511,7 @@ inline bool nade_danger(const WorldEsp& w, const Vec3& local, float curtime) {
 // 1.17.0: short seconds text under a radar icon ("13s", "4.2s").
 inline std::wstring radar_timer_text(float seconds) {
     wchar_t buf[16]{};
-    if (seconds >= 10.0f) {
+    if (seconds >= 9.95f) {
         std::swprintf(buf, 16, L"%.0fs", seconds);
     } else {
         std::swprintf(buf, 16, L"%.1fs", seconds);
@@ -544,7 +552,7 @@ struct RadarPoint {
 };
 
 inline RadarPoint radar_point(const EspRect& r, const Vec3& local, float yaw_deg, const Vec3& pos,
-                              float range) {
+                              float range, bool square = false) {
     RadarPoint out{};
     if (!(r.w > 0.0f) || !(r.h > 0.0f) || !(range > 0.0f)) return out;
     const float radius = r.w * 0.5f - 6.0f;
@@ -559,11 +567,29 @@ inline RadarPoint radar_point(const EspRect& r, const Vec3& local, float yaw_deg
     const float rel = yaw - world_angle;
     float px = std::sin(rel) * dist * scale;
     float py = -std::cos(rel) * dist * scale;
-    const float len = std::sqrt(px * px + py * py);
-    if (len > radius) {
-        px = px / len * radius;
-        py = py / len * radius;
-        out.clamped = true;
+    if (square) {
+        // 1.19.0: square radar clamps to the square rim, not the circle.
+        if (px > radius) {
+            px = radius;
+            out.clamped = true;
+        } else if (px < -radius) {
+            px = -radius;
+            out.clamped = true;
+        }
+        if (py > radius) {
+            py = radius;
+            out.clamped = true;
+        } else if (py < -radius) {
+            py = -radius;
+            out.clamped = true;
+        }
+    } else {
+        const float len = std::sqrt(px * px + py * py);
+        if (len > radius) {
+            px = px / len * radius;
+            py = py / len * radius;
+            out.clamped = true;
+        }
     }
     out.show = true;
     out.x = r.x + r.w * 0.5f + px;
@@ -626,13 +652,14 @@ inline int radar_name_side(const EspRect& r, float x) {
 // rim and inside 72% of the radar radius.
 inline constexpr float kRadarNameRange = 0.72f;
 
-inline bool radar_name_visible(const EspRect& r, const RadarPoint& dot) {
+inline bool radar_name_visible(const EspRect& r, const RadarPoint& dot, bool square = false) {
     if (!dot.show || dot.clamped) return false;
     const float radius = r.w * 0.5f - 6.0f;
     if (!(radius > 0.0f)) return false;
     const float dx = dot.x - (r.x + r.w * 0.5f);
     const float dy = dot.y - (r.y + r.h * 0.5f);
     const float limit = radius * kRadarNameRange;
+    if (square) return std::fabs(dx) <= limit && std::fabs(dy) <= limit;
     return dx * dx + dy * dy <= limit * limit;
 }
 
@@ -684,8 +711,8 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[9] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float chip_slide[9] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_alpha[10] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_slide[10] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float sound_pulse = 0.0f;  // 1.14.0: footstep ring, 1 -> 0
     float last_emit_sound = 0.0f;
     bool has_emit_sound = false;
@@ -845,10 +872,11 @@ struct EspAnimator {
                 a.trail_timer = 0.0f;
             }
 
-            const bool flags[9] = {p.flashed, p.scoped, p.defusing,
-                                   p.reloading || p.stealth_reload, p.has_c4 || p.planting,
-                                   p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking};
-            for (int c = 0; c < 9; ++c) {
+            const bool flags[10] = {p.flashed, p.scoped, p.defusing,
+                                    p.reloading || p.stealth_reload, p.has_c4 || p.planting,
+                                    p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking,
+                                    p.health > 0 && p.health <= kLowHealth};
+            for (int c = 0; c < 10; ++c) {
                 const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
                                        : (cfg.status_flags && flags[c]);
                 const float target = on ? 1.0f : 0.0f;
@@ -879,7 +907,7 @@ struct EspAnimator {
             a.alpha = exp_approach(a.alpha, 0.0f, dt, 0.085f);
             a.fire_glow *= std::exp(-dt / 0.16f);
             a.sound_pulse = std::max(0.0f, a.sound_pulse - dt / 0.7f);
-            for (int c = 0; c < 9; ++c) {
+            for (int c = 0; c < 10; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }
@@ -923,6 +951,34 @@ inline int count_targets(const EspAnimator& anim) {
         if (a.active && a.alpha > 0.5f && !a.player.teammate) ++n;
     }
     return n;
+}
+
+// 1.19.0: focus target: the enemy whose box center is nearest the crosshair.
+inline constexpr float kFocusRange = 260.0f;
+
+inline int focus_target_index(const EspAnimator& anim, float W, float H,
+                              float max_dist = kFocusRange) {
+    if (!(W > 0.0f) || !(H > 0.0f) || !(max_dist > 0.0f)) return -1;
+    const float cx = W * 0.5f;
+    const float cy = H * 0.5f;
+    int best = -1;
+    float best_d = max_dist;
+    for (int i = 0; i < kMaxPlayers; ++i) {
+        const PlayerAnim& a = anim.players[i];
+        if (!a.active || a.alpha <= 0.01f) continue;
+        if (a.player.teammate) continue;
+        if (!a.box.visible) continue;
+        const float bx = a.box.left + a.box.width * 0.5f;
+        const float by = a.box.top + a.box.height * 0.5f;
+        const float dx = bx - cx;
+        const float dy = by - cy;
+        const float d = std::sqrt(dx * dx + dy * dy);
+        if (d <= max_dist && (best < 0 || d < best_d)) {
+            best_d = d;
+            best = i;
+        }
+    }
+    return best;
 }
 
 }  // namespace wraith

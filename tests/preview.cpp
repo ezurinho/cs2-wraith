@@ -241,6 +241,8 @@ int main(int argc, char** argv) {
     bool trails = false;
     bool nade_warning = false;
     bool last_seen = false;
+    bool radar_square = false;
+    bool focus_target = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -287,6 +289,11 @@ int main(int argc, char** argv) {
             spotted = true;
             last_seen = true;
         }
+        else if (a == "--radar-square") {
+            radar = true;
+            radar_square = true;
+        }
+        else if (a == "--focus") focus_target = true;
         else out_path = a;
     }
 
@@ -309,7 +316,7 @@ int main(int argc, char** argv) {
     }
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
         ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health ||
-        trails || nade_warning || last_seen) {
+        trails || nade_warning || last_seen || radar_square || focus_target) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -333,6 +340,8 @@ int main(int argc, char** argv) {
     if (trails) cfg.trails = true;
     if (nade_warning) cfg.nade_warning = true;
     if (last_seen) cfg.radar_last_seen = true;
+    if (radar_square) cfg.radar_square = true;
+    if (focus_target) cfg.focus_target = true;
     if (kit) {
         cfg.grenades = false;
     }
@@ -626,6 +635,9 @@ int main(int argc, char** argv) {
             }
         }
     }
+    // 1.19.0: s1mple has 23 health, so show the low HP chip fully faded in.
+    anim.players[1].chip_alpha[9] = 1.0f;
+    anim.players[1].chip_slide[9] = 1.0f;
     if (last_seen) {
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
             const PlayerEsp& p = snap.players[i];

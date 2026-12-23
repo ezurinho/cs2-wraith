@@ -232,7 +232,7 @@ __declspec(noinline) void test_ui_round() {
     check(anim.paused_alpha < 0.05f, "paused pill hidden outside a match");
 
     PlayerEsp p{};
-    ChipDef chips[9];
+    ChipDef chips[10];
     p.flashed = true;
     check(player_chips(p, true, chips) == 1 && chips[0].icon == 0, "flash chip has the star icon");
     p.flashed = false;
@@ -496,7 +496,7 @@ __declspec(noinline) void test_aware_round() {
     check(aiming_at(eye, 45.0f, 0.0f, Vec3{500.0f, 0.0f, 64.0f - 500.0f}, kAimWarnRange),
           "pitch down at a lower target warns");
 
-    ChipDef chips[9];
+    ChipDef chips[10];
     PlayerEsp p{};
     p.aiming_at_you = true;
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"AIMING" &&
@@ -794,7 +794,7 @@ __declspec(noinline) void test_ammo_round() {
 
     PlayerEsp p{};
     p.stealth_reload = true;
-    ChipDef chips[9];
+    ChipDef chips[10];
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"SILENT" &&
               chips[0].slot == 3 && chips[0].icon == 3,
           "silent reload chip uses the reload slot and icon");
@@ -883,7 +883,7 @@ __declspec(noinline) void test_alert_round() {
     check(flash_chip_label(0.06f) == L"FLASH 0.1s", "flash label rounds to one decimal");
 
     PlayerEsp p{};
-    ChipDef chips[9];
+    ChipDef chips[10];
     p.flashed = true;
     p.flash_remaining = 2.4f;
     check(player_chips(p, true, chips) == 1 && chips[0].label == L"FLASH 2.4s" &&
@@ -1267,6 +1267,131 @@ __declspec(noinline) void test_last_seen_round() {
     check(nade_danger(fire, local, 100.0f), "fire warns when a burning cell is near you");
     fire.fire_burning[1] = 0;
     check(!nade_danger(fire, local, 100.0f), "fire cell that is out does not warn");
+}
+
+// 1.19.0: low HP chip, square radar and focus target halo.
+__declspec(noinline) void test_focus_round() {
+    using namespace wraith;
+    Config defaults;
+    check(!defaults.radar_square, "square radar is off by default");
+    check(!defaults.focus_target, "focus target is off by default");
+    Config simple;
+    simple.radar_square = true;
+    simple.focus_target = true;
+    const Config eff_simple = effective_config(simple);
+    check(!eff_simple.radar_square && !eff_simple.focus_target,
+          "simple mode hides the square radar and focus target flags");
+    simple.advanced_ui = true;
+    const Config eff_adv = effective_config(simple);
+    check(eff_adv.radar_square && eff_adv.focus_target,
+          "advanced mode keeps the square radar and focus target flags");
+
+    PlayerEsp p{};
+    p.health = 100;
+    ChipDef chips[10];
+    check(player_chips(p, true, chips) == 0, "full health has no low chip");
+    p.health = 26;
+    check(player_chips(p, true, chips) == 0, "health 26 has no low chip");
+    p.health = 25;
+    check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"LOW" &&
+              chips[0].slot == 9 && chips[0].icon == 10,
+          "low health chip has the heart icon");
+    check(chips[0].color.r == 255 && chips[0].color.g == 90 && chips[0].color.b == 90,
+          "low health chip is red");
+    p.health = 1;
+    check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"LOW",
+          "1 hp shows the low chip");
+    p.health = 0;
+    check(player_chips(p, true, chips) == 0, "dead player has no low chip");
+    p.health = 25;
+    check(player_chips(p, false, chips) == 0, "status flags off hides the low chip");
+    p.health = 20;
+    p.scoped = true;
+    p.walking = true;
+    check(player_chips(p, true, chips) == 3 && std::wstring(chips[2].label) == L"LOW",
+          "low chip comes after the other chips");
+
+    Snapshot snap;
+    snap.in_game = true;
+    snap.curtime = 100.0f;
+    snap.view.m[0] = snap.view.m[5] = 1.0f / 1500.0f;
+    snap.view.m[10] = snap.view.m[15] = 1.0f;
+    PlayerEsp low{};
+    low.index = 0;
+    low.health = 20;
+    low.origin = Vec3{0.0f, -750.0f, 0.0f};
+    low.head = Vec3{0.0f, 300.0f, 0.0f};
+    snap.players[snap.player_count++] = low;
+    Config acfg;
+    acfg.animations = false;
+    EspAnimator anim;
+    anim.update(snap, acfg, 1920.0f, 1080.0f, 0.016f);
+    check(anim.players[0].active && anim.players[0].chip_alpha[9] == 1.0f,
+          "low health chip turns on in the animator");
+    snap.players[0].health = 60;
+    anim.update(snap, acfg, 1920.0f, 1080.0f, 0.016f);
+    check(anim.players[0].chip_alpha[9] == 0.0f, "low health chip turns off when health is back");
+
+    // Square radar: points clamp to the square rim and names use the square range.
+    const EspRect rr = radar_rect(1920.0f);
+    const float rcx = rr.x + rr.w * 0.5f;
+    const float rcy = rr.y + rr.h * 0.5f;
+    const float radius = rr.w * 0.5f - 6.0f;
+    const Vec3 local{0.0f, 0.0f, 0.0f};
+    const RadarPoint corner = radar_point(rr, local, 90.0f, Vec3{2000.0f, 2000.0f, 0.0f}, 1800.0f, true);
+    check(corner.show && corner.clamped && std::fabs(corner.x - (rcx + radius)) < 0.01f &&
+              std::fabs(corner.y - (rcy - radius)) < 0.01f,
+          "square radar clamps a far point to the square corner");
+    const RadarPoint round_corner = radar_point(rr, local, 90.0f, Vec3{2000.0f, 2000.0f, 0.0f}, 1800.0f);
+    check(round_corner.show && round_corner.clamped &&
+              std::fabs(round_corner.x - (rcx + radius * 0.7071f)) < 0.05f,
+          "circle radar still clamps to the circle rim");
+    const RadarPoint inside = radar_point(rr, local, 90.0f, Vec3{900.0f, 900.0f, 0.0f}, 1800.0f, true);
+    check(inside.show && !inside.clamped && std::fabs(inside.x - (rcx + radius * 0.5f)) < 0.01f &&
+              std::fabs(inside.y - (rcy - radius * 0.5f)) < 0.01f,
+          "square radar keeps a near point in place");
+    RadarPoint diag_dot{};
+    diag_dot.show = true;
+    diag_dot.x = rcx + radius * 0.60f;
+    diag_dot.y = rcy + radius * 0.60f;
+    check(!radar_name_visible(rr, diag_dot), "circle radar hides a name near the corner");
+    check(radar_name_visible(rr, diag_dot, true), "square radar shows a name near the corner");
+    check(radar_timer_text(9.96f) == L"10s", "radar timer rounds 9.96 up to 10s");
+    check(radar_timer_text(9.94f) == L"9.9s", "radar timer keeps one decimal under 9.95");
+
+    // Focus target: nearest enemy box to the crosshair, teammates and hidden boxes skipped.
+    EspAnimator fanim;
+    auto add_box = [&](int i, float left, float top, float w, float h, bool teammate, bool visible,
+                       bool active) {
+        PlayerAnim& a = fanim.players[i];
+        a.active = active;
+        a.alpha = active ? 1.0f : 0.0f;
+        a.player.teammate = teammate;
+        a.box = BoxGeometry{visible, left, top, w, h, 0.0f, 0.0f};
+    };
+    add_box(1, 1010.0f, 500.0f, 100.0f, 80.0f, false, true, true);
+    add_box(2, 910.0f, 500.0f, 100.0f, 80.0f, true, true, true);
+    add_box(3, 910.0f, 790.0f, 100.0f, 80.0f, false, true, true);
+    add_box(4, 910.0f, 500.0f, 100.0f, 80.0f, false, true, false);
+    add_box(5, 910.0f, 500.0f, 100.0f, 80.0f, false, false, true);
+    check(focus_target_index(fanim, 1920.0f, 1080.0f) == 1,
+          "focus target picks the nearest enemy box to the crosshair");
+    add_box(6, 910.0f, 590.0f, 100.0f, 80.0f, false, true, true);
+    check(focus_target_index(fanim, 1920.0f, 1080.0f) == 6,
+          "focus target picks the closer enemy box");
+    add_box(0, 910.0f, 500.0f, 100.0f, 80.0f, false, true, true);
+    check(focus_target_index(fanim, 1920.0f, 1080.0f) == 0,
+          "focus target picks the box on the crosshair");
+    check(focus_target_index(fanim, 1920.0f, 1080.0f, 10.0f) == 0,
+          "focus target respects the max distance");
+    fanim.players[0].active = false;
+    check(focus_target_index(fanim, 1920.0f, 1080.0f, 50.0f) == -1,
+          "focus target hides when no enemy is close to the crosshair");
+    check(focus_target_index(fanim, 0.0f, 1080.0f) == -1, "focus target needs a screen size");
+    fanim.players[1].player.teammate = true;
+    fanim.players[6].player.teammate = true;
+    check(focus_target_index(fanim, 1920.0f, 1080.0f) == -1,
+          "focus target ignores teammates and far enemies");
 }
 
 }  // namespace
@@ -1790,7 +1915,7 @@ int main(int argc, char** argv) {
         check(segs.size() == 1 && segs[0].text == L"AK-47", "unknown clip omits the clip segment");
 
         // Chips.
-        ChipDef chips[9];
+        ChipDef chips[10];
         check(player_chips(p, true, chips) == 0, "clean player has no chips");
         p.flashed = true;
         p.scoped = true;
@@ -2075,6 +2200,7 @@ int main(int argc, char** argv) {
     test_area_round();
     test_trail_round();
     test_last_seen_round();
+    test_focus_round();
 
     // ---- world to screen ----
     {
@@ -2150,6 +2276,8 @@ int main(int argc, char** argv) {
         cfg.radar_timers = false;
         cfg.radar_last_seen = false;
         cfg.spectator_mode = false;
+        cfg.radar_square = true;
+        cfg.focus_target = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -2188,6 +2316,7 @@ int main(int argc, char** argv) {
         check(loaded.trails && !loaded.nade_warning && !loaded.radar_timers,
               "1.17.0 flags round-trip");
         check(!loaded.radar_last_seen && !loaded.spectator_mode, "1.18.0 flags round-trip");
+        check(loaded.radar_square && loaded.focus_target, "1.19.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -2205,6 +2334,7 @@ int main(int argc, char** argv) {
         check(!defaults2.trails && defaults2.nade_warning && defaults2.radar_timers,
               "1.17.0 flags default on");
         check(defaults2.radar_last_seen && defaults2.spectator_mode, "1.18.0 flags default on");
+        check(!defaults2.radar_square && !defaults2.focus_target, "1.19.0 flags default off");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -2261,6 +2391,12 @@ int main(int argc, char** argv) {
         std::ofstream(tmp_dir / "bad-spectator-mode.json") << "{\"spectator_mode\": \"yes\"}";
         check(!refused.load(tmp_dir / "bad-spectator-mode.json", cerr),
               "non-bool spectator_mode rejected");
+        std::ofstream(tmp_dir / "bad-radar-square.json") << "{\"radar_square\": 1}";
+        check(!refused.load(tmp_dir / "bad-radar-square.json", cerr),
+              "non-bool radar_square rejected");
+        std::ofstream(tmp_dir / "bad-focus-target.json") << "{\"focus_target\": \"yes\"}";
+        check(!refused.load(tmp_dir / "bad-focus-target.json", cerr),
+              "non-bool focus_target rejected");
         std::ofstream(tmp_dir / "bad-config5.json") << "[1, 2, 3]";
         check(!refused.load(tmp_dir / "bad-config5.json", cerr), "non-object config root rejected");
         std::ofstream(tmp_dir / "bad-config6.json") << "{\"render_fps\": 29}";
@@ -2424,7 +2560,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.18.0"},
+            {"tag_name", "v1.19.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -2436,7 +2572,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.18.0" && info.tag == "v1.18.0", "release version from tag");
+        check(info.version == "1.19.0" && info.tag == "v1.19.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -2514,16 +2650,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.18.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.18.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.19.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.18.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.19.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -2556,13 +2692,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.18.0",
-                  ("check_and_stage stages 1.18.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.19.0",
+                  ("check_and_stage stages 1.19.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.18.0", "staged_update_version reads 1.18.0");
+            check(staged_update_version(stage_dir) == "1.19.0", "staged_update_version reads 1.19.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.18.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.19.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -2716,7 +2852,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.18.0";
+            uopt.current_version = "1.19.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -2728,7 +2864,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.19.0";
+            uopt.current_version = "1.20.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -2745,13 +2881,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.18.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.19.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.18.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -2760,39 +2896,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.18.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.18.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.18.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.20.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.18.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.18.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.18.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

@@ -244,6 +244,8 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "radar_timers", next.radar_timers) &&          // 1.17.0
         read_bool(j, "radar_last_seen", next.radar_last_seen) &&    // 1.18.0
         read_bool(j, "spectator_mode", next.spectator_mode) &&      // 1.18.0
+        read_bool(j, "radar_square", next.radar_square) &&          // 1.19.0
+        read_bool(j, "focus_target", next.focus_target) &&          // 1.19.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -351,6 +353,8 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"radar_timers", radar_timers},          // 1.17.0
         {"radar_last_seen", radar_last_seen},    // 1.18.0
         {"spectator_mode", spectator_mode},      // 1.18.0
+        {"radar_square", radar_square},          // 1.19.0
+        {"focus_target", focus_target},          // 1.19.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0
