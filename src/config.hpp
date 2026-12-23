@@ -46,6 +46,7 @@ struct Config {
     bool radar_names = false;    // 1.12.0: player names next to the radar dots (Advanced)
     bool radar_look = true;      // 1.12.0: short look direction tick on the radar (Advanced)
     bool weapons = true;         // 1.11.0: markers on dropped weapons (Advanced)
+    bool sound_esp = true;       // 1.14.0: footstep sound rings and radar pings (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

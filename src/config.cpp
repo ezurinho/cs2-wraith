@@ -234,6 +234,7 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "radar_names", next.radar_names) &&            // 1.12.0
         read_bool(j, "radar_look", next.radar_look) &&              // 1.12.0
         read_bool(j, "weapons", next.weapons) &&                    // 1.11.0
+        read_bool(j, "sound_esp", next.sound_esp) &&                // 1.14.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -331,6 +332,7 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"radar_look", radar_look},              // 1.12.0
         {"radar_range", radar_range},            // 1.10.0
         {"weapons", weapons},                    // 1.11.0
+        {"sound_esp", sound_esp},                // 1.14.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0

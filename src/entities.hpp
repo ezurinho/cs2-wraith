@@ -29,6 +29,9 @@ struct PlayerEsp {
     bool spotted = false;
     bool defusing = false;
     bool flashed = false;   // 1.1.0: flash duration above 0
+    float flash_remaining = 0.0f;  // 1.14.0: seconds of blind left (m_flFlashBangTime - curtime)
+    bool walking = false;   // 1.14.0: m_bIsWalking (shift-walk)
+    float emit_sound_time = 0.0f;  // 1.14.0: m_flEmitSoundTime, changes on each footstep
     bool scoped = false;    // 1.1.0: m_bIsScoped
     int shots_fired = -1;   // 1.1.0: -1 when the offsets do not carry it
     bool firing = false;    // 1.1.0: set by update_firing_state from the shots delta

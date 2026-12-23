@@ -73,7 +73,15 @@ REQUIRED_FIELDS = {
 # Fields the app treats as optional: a dump without them turns the feature
 # off instead of refusing to start (see src/offsets.cpp).
 OPTIONAL_FIELDS = {
-    "C_CSPlayerPawn": ("m_flFlashDuration", "m_bIsScoped", "m_iShotsFired", "m_angEyeAngles"),
+    "C_CSPlayerPawn": (
+        "m_flFlashDuration",
+        "m_flFlashBangTime",
+        "m_bIsScoped",
+        "m_iShotsFired",
+        "m_angEyeAngles",
+        "m_flEmitSoundTime",
+        "m_bIsWalking",
+    ),
     "C_CSWeaponBase": ("m_bInReload", "m_bIsInStealthReload"),
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
     "CCSPlayerController": ("m_bPawnHasDefuser", "m_bPawnHasHelmet"),

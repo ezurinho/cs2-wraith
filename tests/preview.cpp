@@ -225,6 +225,9 @@ int main(int argc, char** argv) {
     bool weapons = false;
     bool ammo = false;
     bool chips = false;
+    bool flash_timer = false;
+    bool walk = false;
+    bool sound = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -250,6 +253,9 @@ int main(int argc, char** argv) {
         else if (a == "--weapons") weapons = true;
         else if (a == "--ammo") ammo = true;
         else if (a == "--chips") chips = true;
+        else if (a == "--flash") flash_timer = true;
+        else if (a == "--walk") walk = true;
+        else if (a == "--sound") sound = true;
         else out_path = a;
     }
 
@@ -271,7 +277,7 @@ int main(int argc, char** argv) {
         cfg.show_team = true;
     }
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
-        ammo || chips) {
+        ammo || chips || flash_timer || walk || sound) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -314,6 +320,10 @@ int main(int argc, char** argv) {
     }
     if (chips) {
         cfg.status_flags = true;
+    }
+    if (sound) {
+        cfg.radar = true;
+        cfg.distance = false;
     }
 
     Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar || radar_fixed);
@@ -415,6 +425,20 @@ int main(int argc, char** argv) {
         gp.planting = false;
         gp.pin_pulled = true;
     }
+    if (flash_timer) {
+        snap.players[3].flashed = true;
+        snap.players[3].flash_remaining = 2.4f;
+        snap.players[4].flashed = true;
+        snap.players[4].flash_remaining = 0.0f;
+    }
+    if (walk) {
+        snap.players[0].walking = true;
+        snap.players[2].walking = true;
+    }
+    if (sound) {
+        snap.players[0].emit_sound_time = 99.0f;
+        snap.players[1].emit_sound_time = 99.0f;
+    }
     if (radar || radar_fixed) {
         WorldEsp smoke{};
         smoke.kind = WorldKind::Smoke;
@@ -443,7 +467,7 @@ int main(int argc, char** argv) {
                                            380.0f, 620.0f, 28.0f);
         snap.players[snap.player_count++] = far_player;
     }
-    if (radar || radar_fixed || look) {
+    if (radar || radar_fixed || look || sound) {
         scale_scene(snap, 1500.0f);
         snap.local_yaw = 35.0f;
     }
@@ -479,6 +503,12 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 20; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
     } else {
         for (int i = 0; i < 40; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+        if (sound) {
+            snap.players[0].emit_sound_time = 100.0f;
+            for (int i = 0; i < 8; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            snap.players[1].emit_sound_time = 100.0f;
+            anim.update(snap, cfg, kW, kH, 0.016f);
+        }
         snap.players[1].health = 23;  // a hit just landed: show the damage trail
         for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.016f);
         snap.players[0].firing = true;

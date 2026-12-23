@@ -291,6 +291,24 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             float flash = 0.0f;
             proc.read(pawn + off.pawnFlashDuration, flash);
             p.flashed = flash > 0.0f;
+            if (off.havePawnFlashEnd && out.curtime > 0.0f) {
+                float flash_end = 0.0f;
+                if (proc.read(pawn + off.pawnFlashEnd, flash_end) && std::isfinite(flash_end)) {
+                    const float left = flash_end - out.curtime;
+                    p.flashed = p.flashed && left > 0.0f;
+                    p.flash_remaining = p.flashed ? left : 0.0f;
+                }
+            }
+        }
+        if (off.havePawnEmitSound) {
+            float emit = 0.0f;
+            if (proc.read(pawn + off.pawnEmitSound, emit) && std::isfinite(emit)) {
+                p.emit_sound_time = emit;
+            }
+        }
+        if (off.havePawnWalking) {
+            uint8_t walking = 0;
+            if (proc.read(pawn + off.pawnWalking, walking)) p.walking = walking != 0;
         }
         if (off.havePawnScoped) {
             uint8_t scoped = 0;

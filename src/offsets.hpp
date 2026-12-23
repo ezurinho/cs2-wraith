@@ -86,6 +86,13 @@ struct Offsets {
     uint32_t weaponStealthReload = 0;
     bool haveWeaponPinPulled = false;
     uint32_t weaponPinPulled = 0;
+    // 1.14.0: optional fields — flash timer, footstep sound and walk chip.
+    bool havePawnFlashEnd = false;
+    uint32_t pawnFlashEnd = 0;
+    bool havePawnEmitSound = false;
+    uint32_t pawnEmitSound = 0;
+    bool havePawnWalking = false;
+    uint32_t pawnWalking = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

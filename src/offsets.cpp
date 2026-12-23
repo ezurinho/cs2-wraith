@@ -202,6 +202,10 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
         pullFieldOptional(fields, "C_CSWeaponBase.m_bIsInStealthReload", weaponStealthReload);
     haveWeaponPinPulled =
         pullFieldOptional(fields, "C_BaseCSGrenade.m_bPinPulled", weaponPinPulled);
+    // 1.14.0: optional fields for the flash timer, sound rings and walk chip.
+    havePawnFlashEnd = pullFieldOptional(fields, "C_CSPlayerPawn.m_flFlashBangTime", pawnFlashEnd);
+    havePawnEmitSound = pullFieldOptional(fields, "C_CSPlayerPawn.m_flEmitSoundTime", pawnEmitSound);
+    havePawnWalking = pullFieldOptional(fields, "C_CSPlayerPawn.m_bIsWalking", pawnWalking);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

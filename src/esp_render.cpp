@@ -305,6 +305,13 @@ void draw_chip_icon(Graphics& g, int icon, float cx, float cy, float r, const Rg
             g.DrawLine(&pen, cx + r * 0.22f, cy - r * 0.66f, cx + r * 0.66f, cy - r * 0.24f);
             break;
         }
+        case 9: {  // walk: two footprints
+            g.FillEllipse(&br, cx - r * 0.72f, cy - r * 0.02f, r * 0.56f, r * 0.80f);
+            g.FillEllipse(&br, cx - r * 0.66f, cy - r * 0.34f, r * 0.44f, r * 0.38f);
+            g.FillEllipse(&br, cx + r * 0.16f, cy - r * 0.80f, r * 0.56f, r * 0.80f);
+            g.FillEllipse(&br, cx + r * 0.22f, cy - r * 1.12f, r * 0.44f, r * 0.38f);
+            break;
+        }
         default: {
             g.FillEllipse(&br, cx - r * 0.5f, cy - r * 0.5f, r, r);
             break;
@@ -707,6 +714,22 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         }
     }
 
+    // 1.14.0: footstep sound ring at the feet. Grows and fades over 0.7s.
+    if (cfg.sound_esp && a.sound_pulse > 0.01f) {
+        const float sp = clamp01(a.sound_pulse);
+        const float grow = 1.0f - sp;
+        const float base_r = std::clamp(height * 0.24f, 10.0f, 46.0f);
+        const float rx = base_r * (0.55f + 1.25f * grow);
+        const float ry = rx * 0.38f;
+        const Rgba sc{150, 220, 255, 255};
+        Pen outer(rgba(sc, alpha * sp * 0.85f), 2.0f);
+        g.DrawEllipse(&outer, b.feet_x - rx, b.feet_y - ry, rx * 2.0f, ry * 2.0f);
+        const float rx2 = rx * 0.62f;
+        const float ry2 = ry * 0.62f;
+        Pen inner(rgba(sc, alpha * sp * 0.45f), 1.4f);
+        g.DrawEllipse(&inner, b.feet_x - rx2, b.feet_y - ry2, rx2 * 2.0f, ry2 * 2.0f);
+    }
+
     if (height > 2.0f) {
         LinearGradientBrush fill(PointF(left, top), PointF(left, top + height),
                                  Color(0, accent.r, accent.g, accent.b),
@@ -880,7 +903,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     }
 
     if (cfg.status_flags) {
-        ChipDef chips[8];
+        ChipDef chips[9];
         const int n = player_chips(p, true, chips, cfg.aim_warning);
         struct ChipLayout {
             const ChipDef* def;
@@ -1317,7 +1340,7 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
 // the radar turns with the player yaw. Shows players, the bomb, smokes,
 // fires, grenades and dropped items.
 void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const RenderFonts& fonts,
-                float W, float alpha, float time, bool animate) {
+                float W, float alpha, float time, bool animate, const EspAnimator& anim) {
     if (alpha <= 0.01f) return;
     const EspRect r = radar_rect(W, cfg.radar_size);
     const float cx = r.x + r.w * 0.5f;
@@ -1442,6 +1465,16 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             Pen rpen(rgba(rc, alpha * 0.9f), 1.4f);
             const float rr = dr + 2.4f;
             g.DrawEllipse(&rpen, rp.x - rr, rp.y - rr, rr * 2.0f, rr * 2.0f);
+        }
+        // 1.14.0: sound ping on the radar when the player makes a footstep.
+        if (cfg.sound_esp && p.index >= 0 && p.index < kMaxPlayers) {
+            const float sp = anim.players[p.index].sound_pulse;
+            if (sp > 0.01f) {
+                const float grow = 1.0f - clamp01(sp);
+                const float pr = dr + 3.0f + 12.0f * grow;
+                Pen spen(rgba(Rgba{150, 220, 255, 255}, alpha * sp * 0.85f), 1.4f);
+                g.DrawEllipse(&spen, rp.x - pr, rp.y - pr, pr * 2.0f, pr * 2.0f);
+            }
         }
         if (cfg.radar_names && p.name[0] != '\0' && radar_name_visible(r, rp)) {
             const std::wstring wname = widen_ascii(p.name);
@@ -1677,7 +1710,7 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     }
 
     if (anim.radar_alpha > 0.01f) {
-        draw_radar(g, snap, cfg, fonts, W, anim.radar_alpha, anim.time, cfg.animations);
+        draw_radar(g, snap, cfg, fonts, W, anim.radar_alpha, anim.time, cfg.animations, anim);
     }
 
     if (anim.spectator_alpha > 0.01f) {

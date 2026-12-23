@@ -55,6 +55,7 @@ inline Config effective_config(const Config& cfg) {
     out.aim_warning = false;
     out.spectators = false;
     out.weapons = false;
+    out.sound_esp = false;
     return out;
 }
 
@@ -153,17 +154,25 @@ inline EspRect bar_fill_rect(const EspRect& track, float frac) {
     return EspRect{track.x, track.y + track.h - h, track.w, h};
 }
 
+// 1.14.0: FLASH chip label. Shows the blind time left when the game gives it.
+inline std::wstring flash_chip_label(float remaining) {
+    if (!(remaining > 0.05f)) return L"FLASH";
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"FLASH %.1fs", remaining);
+    return buf;
+}
+
 struct ChipDef {
-    const wchar_t* label;
+    std::wstring label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk
 };
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[8], bool aim_enabled = true) {
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[9], bool aim_enabled = true) {
     if (!enabled) return 0;
     int n = 0;
-    if (p.flashed) out[n++] = ChipDef{L"FLASH", Rgba{255, 190, 74, 255}, 0, 0};
+    if (p.flashed) out[n++] = ChipDef{flash_chip_label(p.flash_remaining), Rgba{255, 190, 74, 255}, 0, 0};
     if (p.scoped) out[n++] = ChipDef{L"SCOPED", Rgba{111, 211, 255, 255}, 1, 1};
     if (p.defusing) out[n++] = ChipDef{L"DEFUSING", Rgba{255, 107, 94, 255}, 2, 2};
     if (p.stealth_reload) {
@@ -179,6 +188,7 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[8], bool a
     if (p.has_kit) out[n++] = ChipDef{L"KIT", Rgba{86, 224, 200, 255}, 5, 6};
     if (p.aiming_at_you && aim_enabled) out[n++] = ChipDef{L"AIMING", Rgba{255, 90, 90, 255}, 6, 7};
     if (p.pin_pulled) out[n++] = ChipDef{L"PIN", Rgba{255, 170, 90, 255}, 7, 8};
+    if (p.walking) out[n++] = ChipDef{L"WALK", Rgba{170, 220, 120, 255}, 8, 9};
     return n;
 }
 
@@ -578,8 +588,11 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float chip_slide[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_alpha[9] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_slide[9] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float sound_pulse = 0.0f;  // 1.14.0: footstep ring, 1 -> 0
+    float last_emit_sound = 0.0f;
+    bool has_emit_sound = false;
     bool has_health = false;
     bool has_armor = false;
 };
@@ -651,6 +664,17 @@ struct EspAnimator {
             a.player = p;
             a.box = box;
 
+            // 1.14.0: m_flEmitSoundTime changes on each footstep. A change
+            // starts a sound ring that fades out over 0.7 seconds.
+            if (p.emit_sound_time > 0.0f) {
+                if (a.has_emit_sound && p.emit_sound_time != a.last_emit_sound) {
+                    a.sound_pulse = 1.0f;
+                }
+                a.last_emit_sound = p.emit_sound_time;
+                a.has_emit_sound = true;
+            }
+            a.sound_pulse = std::max(0.0f, a.sound_pulse - dt / 0.7f);
+
             const float target_health = clamp01(static_cast<float>(p.health) / 100.0f);
             const float target_armor = clamp01(static_cast<float>(p.armor) / 100.0f);
             const float target_spotted = (cfg.spotted_color && !p.teammate && p.spotted) ? 1.0f : 0.0f;
@@ -685,10 +709,10 @@ struct EspAnimator {
             a.has_health = true;
             a.has_armor = true;
 
-            const bool flags[8] = {p.flashed, p.scoped, p.defusing,
+            const bool flags[9] = {p.flashed, p.scoped, p.defusing,
                                    p.reloading || p.stealth_reload, p.has_c4 || p.planting,
-                                   p.has_kit, p.aiming_at_you, p.pin_pulled};
-            for (int c = 0; c < 8; ++c) {
+                                   p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking};
+            for (int c = 0; c < 9; ++c) {
                 const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
                                        : (cfg.status_flags && flags[c]);
                 const float target = on ? 1.0f : 0.0f;
@@ -718,7 +742,8 @@ struct EspAnimator {
             }
             a.alpha = exp_approach(a.alpha, 0.0f, dt, 0.085f);
             a.fire_glow *= std::exp(-dt / 0.16f);
-            for (int c = 0; c < 8; ++c) {
+            a.sound_pulse = std::max(0.0f, a.sound_pulse - dt / 0.7f);
+            for (int c = 0; c < 9; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }
