@@ -329,9 +329,136 @@ void draw_helmet_icon(Graphics& g, float cx, float cy, float r, const Rgba& colo
     g.FillRectangle(&br, cx - r * 1.15f, cy, r * 2.3f, r * 0.45f);
 }
 
+// 1.12.0: small vector icons for the weapon groups. r is half the icon width.
+void draw_weapon_icon(Graphics& g, WeaponClass cls, float cx, float cy, float r, const Rgba& color,
+                      float alpha) {
+    const Color c = rgba(color, alpha);
+    SolidBrush br(c);
+    Pen pen(c, 1.3f);
+    pen.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    auto rect = [&](float x0, float y0, float x1, float y1) {
+        g.FillRectangle(&br, cx + x0 * r, cy + y0 * r, (x1 - x0) * r, (y1 - y0) * r);
+    };
+    auto poly = [&](const float (*pts)[2], int n) {
+        PointF out[8];
+        for (int i = 0; i < n && i < 8; ++i) {
+            out[i] = PointF(cx + pts[i][0] * r, cy + pts[i][1] * r);
+        }
+        g.FillPolygon(&br, out, n);
+    };
+    switch (cls) {
+        case WeaponClass::Rifle: {
+            static const float stock[4][2] = {
+                {-0.70f, -0.16f}, {-1.0f, -0.16f}, {-1.0f, 0.28f}, {-0.70f, 0.14f}};
+            static const float mag[4][2] = {
+                {-0.08f, 0.14f}, {0.16f, 0.14f}, {0.30f, 0.62f}, {0.06f, 0.62f}};
+            static const float grip[4][2] = {
+                {-0.50f, 0.14f}, {-0.32f, 0.14f}, {-0.42f, 0.50f}, {-0.60f, 0.50f}};
+            rect(-0.72f, -0.16f, 0.52f, 0.14f);
+            rect(0.52f, -0.11f, 0.98f, 0.03f);
+            rect(-0.12f, -0.30f, 0.18f, -0.16f);
+            poly(stock, 4);
+            poly(mag, 4);
+            poly(grip, 4);
+            break;
+        }
+        case WeaponClass::Sniper: {
+            static const float stock[4][2] = {
+                {-0.70f, -0.10f}, {-1.0f, -0.10f}, {-1.0f, 0.32f}, {-0.70f, 0.12f}};
+            static const float grip[4][2] = {
+                {-0.46f, 0.10f}, {-0.30f, 0.10f}, {-0.38f, 0.44f}, {-0.54f, 0.44f}};
+            rect(-0.72f, -0.10f, 0.48f, 0.10f);
+            rect(0.48f, -0.06f, 1.0f, 0.04f);
+            rect(-0.30f, -0.42f, 0.42f, -0.24f);
+            rect(-0.16f, -0.24f, -0.06f, -0.10f);
+            rect(0.18f, -0.24f, 0.28f, -0.10f);
+            poly(stock, 4);
+            poly(grip, 4);
+            break;
+        }
+        case WeaponClass::SMG: {
+            static const float grip[4][2] = {
+                {-0.42f, 0.14f}, {-0.24f, 0.14f}, {-0.32f, 0.48f}, {-0.50f, 0.48f}};
+            rect(-0.78f, -0.10f, -0.50f, 0.04f);
+            rect(-0.50f, -0.16f, 0.42f, 0.14f);
+            rect(0.42f, -0.10f, 0.72f, 0.02f);
+            rect(-0.06f, 0.14f, 0.14f, 0.62f);
+            rect(-0.10f, -0.28f, 0.16f, -0.16f);
+            poly(grip, 4);
+            break;
+        }
+        case WeaponClass::Shotgun: {
+            static const float stock[4][2] = {
+                {-0.70f, -0.12f}, {-1.0f, -0.12f}, {-1.0f, 0.30f}, {-0.70f, 0.10f}};
+            static const float grip[4][2] = {
+                {-0.46f, 0.10f}, {-0.30f, 0.10f}, {-0.38f, 0.42f}, {-0.54f, 0.42f}};
+            rect(-0.72f, -0.12f, 0.50f, 0.10f);
+            rect(0.50f, -0.10f, 1.0f, 0.02f);
+            rect(0.10f, 0.02f, 0.52f, 0.22f);
+            poly(stock, 4);
+            poly(grip, 4);
+            break;
+        }
+        case WeaponClass::MG: {
+            static const float stock[4][2] = {
+                {-0.60f, -0.18f}, {-1.0f, -0.18f}, {-1.0f, 0.26f}, {-0.60f, 0.14f}};
+            static const float grip[4][2] = {
+                {-0.42f, 0.14f}, {-0.26f, 0.14f}, {-0.34f, 0.46f}, {-0.50f, 0.46f}};
+            rect(-0.62f, -0.18f, 0.46f, 0.14f);
+            rect(0.46f, -0.11f, 1.0f, 0.03f);
+            rect(-0.30f, 0.14f, 0.22f, 0.56f);
+            poly(stock, 4);
+            poly(grip, 4);
+            g.DrawLine(&pen, cx + 0.66f * r, cy + 0.02f * r, cx + 0.86f * r, cy + 0.50f * r);
+            g.DrawLine(&pen, cx + 0.66f * r, cy + 0.02f * r, cx + 0.46f * r, cy + 0.50f * r);
+            break;
+        }
+        case WeaponClass::Pistol: {
+            static const float grip[4][2] = {
+                {-0.50f, -0.12f}, {-0.18f, -0.12f}, {-0.30f, 0.62f}, {-0.64f, 0.62f}};
+            rect(-0.55f, -0.36f, 0.70f, -0.12f);
+            poly(grip, 4);
+            break;
+        }
+        case WeaponClass::Knife: {
+            static const float blade[5][2] = {
+                {-0.08f, -0.30f}, {0.55f, -0.30f}, {0.98f, -0.02f}, {0.80f, 0.12f}, {-0.08f, 0.12f}};
+            rect(-0.88f, -0.10f, -0.08f, 0.12f);
+            rect(-0.14f, -0.26f, -0.04f, 0.28f);
+            poly(blade, 5);
+            break;
+        }
+        case WeaponClass::C4: {
+            draw_bomb_icon(g, cx, cy + 1.0f, r * 0.85f, color, alpha);
+            break;
+        }
+        case WeaponClass::Taser: {
+            static const float bolt[6][2] = {
+                {0.15f, -0.75f}, {-0.45f, 0.05f}, {-0.05f, 0.05f},
+                {-0.20f, 0.75f}, {0.45f, -0.10f}, {0.05f, -0.10f}};
+            poly(bolt, 6);
+            break;
+        }
+        case WeaponClass::Grenade: {
+            g.FillEllipse(&br, cx - 0.42f * r, cy - 0.22f * r, 0.84f * r, 0.92f * r);
+            rect(-0.16f, -0.48f, 0.16f, -0.22f);
+            g.DrawLine(&pen, cx + 0.14f * r, cy - 0.44f * r, cx + 0.44f * r, cy - 0.16f * r);
+            break;
+        }
+        default: {
+            rect(-0.95f, -0.22f, 0.60f, 0.22f);
+            rect(0.55f, -0.12f, 1.10f, 0.12f);
+            rect(-0.55f, 0.18f, -0.21f, 0.73f);
+            rect(-0.95f, -0.45f, -0.57f, -0.17f);
+            break;
+        }
+    }
+}
+
 // 1.8.0: small vector icons for world markers (grenades, fire, C4).
+// 1.12.0: dropped weapons use the weapon group icon.
 void draw_world_icon(Graphics& g, WorldKind kind, float cx, float cy, float r, const Rgba& color,
-                     float alpha) {
+                     float alpha, WeaponClass cls = WeaponClass::None) {
     const Color c = rgba(color, alpha);
     SolidBrush br(c);
     Pen pen(c, 1.5f);
@@ -386,10 +513,7 @@ void draw_world_icon(Graphics& g, WorldKind kind, float cx, float cy, float r, c
             break;
         }
         case WorldKind::Weapon: {
-            g.FillRectangle(&br, cx - r * 0.95f, cy - r * 0.22f, r * 1.55f, r * 0.44f);
-            g.FillRectangle(&br, cx + r * 0.55f, cy - r * 0.12f, r * 0.55f, r * 0.24f);
-            g.FillRectangle(&br, cx - r * 0.55f, cy + r * 0.18f, r * 0.34f, r * 0.55f);
-            g.FillRectangle(&br, cx - r * 0.95f, cy - r * 0.45f, r * 0.38f, r * 0.28f);
+            draw_weapon_icon(g, cls, cx, cy, r, color, alpha);
             break;
         }
     }
@@ -432,7 +556,8 @@ void draw_edge_arrow(Graphics& g, const RenderFonts& fonts, const ArrowPos& ap, 
 // label pill below.
 void draw_world_marker(Graphics& g, const RenderFonts& fonts, float x, float y, WorldKind kind,
                        const Rgba& color, float alpha, const std::wstring& label,
-                       const std::wstring& time_text, float time, bool animate) {
+                       const std::wstring& time_text, float time, bool animate,
+                       WeaponClass cls = WeaponClass::None) {
     if (alpha <= 0.01f) return;
     const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 5.0f) : 0.5f;
     SolidBrush halo(rgba(color, alpha * (0.16f + 0.10f * pulse)));
@@ -450,7 +575,7 @@ void draw_world_marker(Graphics& g, const RenderFonts& fonts, float x, float y, 
     draw_glass(g, br, 8.0f, alpha, 208.0f);
     Pen bpen(rgba(color, alpha * 0.85f), 1.2f);
     stroke_round(g, bpen, EspRect{br.x + 0.6f, br.y + 0.6f, br.w - 1.2f, br.h - 1.2f}, 8.0f);
-    draw_world_icon(g, kind, br.x + badge * 0.5f, br.y + badge * 0.5f, 6.2f, color, alpha);
+    draw_world_icon(g, kind, br.x + badge * 0.5f, br.y + badge * 0.5f, 6.2f, color, alpha, cls);
 
     std::wstring text = label;
     if (!time_text.empty()) {
@@ -675,6 +800,8 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         const float pad_x = 9.0f;
         const float sep = 13.0f;
         const float info_h = 20.0f;
+        const float icon_w = 14.0f;
+        const float icon_gap = 4.0f;
         std::vector<SizeF> sizes;
         sizes.reserve(segs.size());
         float content_w = 0.0f;
@@ -682,6 +809,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
             const SizeF sz = measure_text(g, s.text, fonts.small_font);
             sizes.push_back(sz);
             content_w += sz.Width;
+            if (s.icon != WeaponClass::None) content_w += icon_w + icon_gap;
         }
         content_w += sep * static_cast<float>(segs.size() - 1);
         const float pill_w = content_w + pad_x * 2.0f;
@@ -697,6 +825,11 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
             Rgba c = text;
             if (segs[i].role == InfoRole::Accent) c = lighten(accent, 0.18f);
             else if (segs[i].role == InfoRole::Muted) c = muted;
+            if (segs[i].icon != WeaponClass::None) {
+                draw_weapon_icon(g, segs[i].icon, x + icon_w * 0.5f, pill.y + pill.h * 0.5f, 5.8f,
+                                 c, alpha);
+                x += icon_w + icon_gap;
+            }
             draw_text(g, segs[i].text, fonts.small_font, rgba(c, alpha),
                       EspRect{x, pill.y, sizes[i].Width + 2.0f, pill.h},
                       StringAlignmentNear, StringAlignmentCenter);
@@ -1172,6 +1305,10 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     clip.AddEllipse(r.x, r.y, r.w, r.h);
     g.SetClip(&clip);
 
+    // 1.12.0: radar names skip the local arrow, the dots and the bomb.
+    std::vector<EspRect> taken;
+    taken.push_back(EspRect{cx - 8.0f, cy - 8.0f, 16.0f, 16.0f});
+
     // World entities: smokes and fires as soft circles, the rest as dots.
     for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
         const WorldEsp& w = snap.world[i];
@@ -1185,10 +1322,12 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             g.FillEllipse(&fill, rp.x - wr, rp.y - wr, wr * 2.0f, wr * 2.0f);
             Pen pen(rgba(c, alpha * 0.70f), 1.0f);
             g.DrawEllipse(&pen, rp.x - wr, rp.y - wr, wr * 2.0f, wr * 2.0f);
+            taken.push_back(EspRect{rp.x - wr, rp.y - wr, wr * 2.0f, wr * 2.0f});
         } else {
             const float dr = (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit) ? 3.4f : 2.4f;
             SolidBrush dot(rgba(c, alpha));
             g.FillEllipse(&dot, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
+            taken.push_back(EspRect{rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f});
         }
     }
 
@@ -1209,10 +1348,19 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             g.FillEllipse(&dot, rp.x - 4.0f, rp.y - 4.0f, 8.0f, 8.0f);
             Pen pen(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 1.2f);
             g.DrawEllipse(&pen, rp.x - 4.0f, rp.y - 4.0f, 8.0f, 8.0f);
+            taken.push_back(EspRect{rp.x - 8.0f, rp.y - 8.0f, 16.0f, 16.0f});
         }
     }
 
     // Players: teammates and enemies, clamped to the rim when far away.
+    struct RadarPlayer {
+        const PlayerEsp* p;
+        RadarPoint rp;
+        Rgba color;
+        float dr;
+    };
+    std::vector<RadarPlayer> dots;
+    dots.reserve(static_cast<std::size_t>(snap.player_count));
     for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
         const PlayerEsp& p = snap.players[i];
         if (p.teammate && !cfg.show_team) continue;
@@ -1223,7 +1371,26 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         if (!p.teammate && cfg.spotted_color && p.spotted) {
             c = blend_color(c, cfg.visible_color, 0.65f);
         }
-        const float dr = rp.clamped ? 2.6f : 3.6f;
+        dots.push_back(RadarPlayer{&p, rp, c, rp.clamped ? 2.6f : 3.6f});
+    }
+    // 1.12.0: names never overlap the dots.
+    for (const auto& d : dots) {
+        taken.push_back(EspRect{d.rp.x - d.dr - 1.0f, d.rp.y - d.dr - 1.0f, d.dr * 2.0f + 2.0f,
+                                d.dr * 2.0f + 2.0f});
+    }
+    for (const auto& d : dots) {
+        const PlayerEsp& p = *d.p;
+        const RadarPoint& rp = d.rp;
+        const Rgba& c = d.color;
+        const float dr = d.dr;
+        if (cfg.radar_look && p.has_angles) {
+            const RadarPoint tip = radar_look_tip(rp, yaw_used, p.yaw, dr + 6.0f);
+            if (tip.show) {
+                Pen lpen(rgba(c, alpha * 0.85f), 1.6f);
+                lpen.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                g.DrawLine(&lpen, rp.x, rp.y, tip.x, tip.y);
+            }
+        }
         SolidBrush dot(rgba(c, alpha));
         g.FillEllipse(&dot, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
         Pen pen(Color(alpha_byte(0.75f * alpha), 0, 0, 0), 1.2f);
@@ -1234,6 +1401,28 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             Pen rpen(rgba(rc, alpha * 0.9f), 1.4f);
             const float rr = dr + 2.4f;
             g.DrawEllipse(&rpen, rp.x - rr, rp.y - rr, rr * 2.0f, rr * 2.0f);
+        }
+        if (cfg.radar_names && p.name[0] != '\0' && radar_name_visible(r, rp)) {
+            const std::wstring wname = widen_ascii(p.name);
+            const SizeF ts = measure_text(g, wname, fonts.chip);
+            const int first = radar_name_side(r, rp.x);
+            auto collides = [&](const EspRect& box) {
+                for (const EspRect& t : taken) {
+                    if (radar_label_overlap(box, t)) return true;
+                }
+                return false;
+            };
+            EspRect nr = radar_name_rect_side(rp.x, rp.y, dr, ts.Width, first);
+            if (collides(nr)) {
+                const EspRect other = radar_name_rect_side(rp.x, rp.y, dr, ts.Width, -first);
+                const bool inside = other.x >= r.x + 6.0f && other.x + other.w <= r.x + r.w - 6.0f;
+                nr = inside && !collides(other) ? other : EspRect{};
+            }
+            if (nr.w > 0.0f) {
+                draw_text(g, wname, fonts.chip, rgba(lighten(c, 0.35f), alpha), nr,
+                          StringAlignmentNear, StringAlignmentCenter);
+                taken.push_back(nr);
+            }
         }
     }
     g.ResetClip();
@@ -1369,7 +1558,7 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
                 std::swprintf(buf, 32, L"%.0fm", dist);
                 const std::wstring label = is_c4 ? L"C4" : (is_kit ? L"KIT" : widen_ascii(w.label));
                 draw_world_marker(g, fonts, pos.x, pos.y, w.kind, world_color(w.kind), 1.0f, label,
-                                  buf, anim.time, cfg.animations);
+                                  buf, anim.time, cfg.animations, w.cls);
                 continue;
             }
             if (!cfg.grenades) continue;

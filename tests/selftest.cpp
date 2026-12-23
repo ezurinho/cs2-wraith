@@ -639,6 +639,134 @@ __declspec(noinline) void test_aware_round() {
           "advanced mode keeps look lines, aim warning, spectators and dropped weapons");
 }
 
+// 1.12.0: weapon icons, weapon names for knives and grenades, radar names
+// and radar look ticks.
+__declspec(noinline) void test_icons_round() {
+    using namespace wraith;
+    check(std::string(weapon_name(0)).empty(), "empty weapon slot has no name");
+    check(std::string(weapon_name(42)) == "KNIFE" && std::string(weapon_name(59)) == "KNIFE",
+          "knives have their own name");
+    check(std::string(weapon_name(43)) == "FLASH" && std::string(weapon_name(44)) == "HE" &&
+              std::string(weapon_name(45)) == "SMOKE" && std::string(weapon_name(46)) == "MOLOTOV" &&
+              std::string(weapon_name(47)) == "DECOY" && std::string(weapon_name(48)) == "INCENDIARY",
+          "grenades have their own names");
+    check(std::string(weapon_name(999)) == "OTHER", "unknown item is OTHER");
+
+    check(weapon_class(7) == WeaponClass::Rifle && weapon_class(60) == WeaponClass::Rifle,
+          "AK-47 and M4A1-S are rifles");
+    check(weapon_class(9) == WeaponClass::Sniper && weapon_class(40) == WeaponClass::Sniper,
+          "AWP and SSG 08 are snipers");
+    check(weapon_class(34) == WeaponClass::SMG && weapon_class(24) == WeaponClass::SMG,
+          "MP9 and UMP-45 are SMGs");
+    check(weapon_class(25) == WeaponClass::Shotgun && weapon_class(35) == WeaponClass::Shotgun,
+          "XM1014 and NOVA are shotguns");
+    check(weapon_class(14) == WeaponClass::MG && weapon_class(28) == WeaponClass::MG,
+          "M249 and NEGEV are machine guns");
+    check(weapon_class(1) == WeaponClass::Pistol && weapon_class(61) == WeaponClass::Pistol,
+          "DEAGLE and USP-S are pistols");
+    check(weapon_class(31) == WeaponClass::Taser, "ZEUS is a taser");
+    check(weapon_class(42) == WeaponClass::Knife && weapon_class(59) == WeaponClass::Knife,
+          "knives are knives");
+    check(weapon_class(49) == WeaponClass::C4, "item 49 is C4");
+    check(weapon_class(43) == WeaponClass::Grenade && weapon_class(48) == WeaponClass::Grenade,
+          "grenades are grenades");
+    check(weapon_class(0) == WeaponClass::None && weapon_class(999) == WeaponClass::None,
+          "empty and unknown items have no icon");
+
+    check(weapon_display_class("weapon_ak47") == WeaponClass::Rifle, "dropped AK-47 is a rifle");
+    check(weapon_display_class("weapon_awp") == WeaponClass::Sniper, "dropped AWP is a sniper");
+    check(weapon_display_class("weapon_mp9") == WeaponClass::SMG, "dropped MP9 is an SMG");
+    check(weapon_display_class("weapon_xm1014") == WeaponClass::Shotgun, "dropped XM1014 is a shotgun");
+    check(weapon_display_class("weapon_negev") == WeaponClass::MG, "dropped NEGEV is a machine gun");
+    check(weapon_display_class("weapon_usp_silencer") == WeaponClass::Pistol,
+          "dropped USP-S is a pistol");
+    check(weapon_display_class("weapon_taser") == WeaponClass::Taser, "dropped ZEUS is a taser");
+    check(weapon_display_class("weapon_hegrenade") == WeaponClass::Grenade,
+          "dropped HE is a grenade");
+    check(weapon_display_class("func_door") == WeaponClass::None, "other entities have no icon");
+    check(std::string(weapon_display_name("weapon_ak47")) == "AK-47", "dropped weapon label stays");
+
+    PlayerEsp p{};
+    std::snprintf(p.weapon, sizeof(p.weapon), "AK-47");
+    p.weapon_id = 7;
+    p.clip = 30;
+    Config cfg;
+    std::vector<InfoSegment> segs = info_segments(p, cfg, 24.0f);
+    check(segs.size() >= 2 && segs[0].icon == WeaponClass::Rifle && segs[1].icon == WeaponClass::None,
+          "weapon icon sits on the weapon segment only");
+    cfg.weapon_icons = false;
+    segs = info_segments(p, cfg, 24.0f);
+    check(!segs.empty() && segs[0].icon == WeaponClass::None, "weapon_icons off hides the icon");
+    cfg.weapon_icons = true;
+    p.weapon_id = 0;
+    segs = info_segments(p, cfg, 24.0f);
+    check(!segs.empty() && segs[0].icon == WeaponClass::None, "unknown weapon id has no icon");
+    p.weapon_id = 49;
+    std::snprintf(p.weapon, sizeof(p.weapon), "C4");
+    segs = info_segments(p, cfg, 24.0f);
+    check(!segs.empty() && segs[0].icon == WeaponClass::C4, "C4 gets the bomb icon");
+    cfg.weapon = false;
+    segs = info_segments(p, cfg, 24.0f);
+    bool any_icon = false;
+    for (const auto& s : segs) any_icon = any_icon || s.icon != WeaponClass::None;
+    check(!any_icon, "weapon off hides the weapon icon");
+
+    Config simple;
+    simple.weapon_icons = true;
+    check(effective_config(simple).weapon_icons, "simple mode keeps weapon icons");
+
+    const EspRect rr = radar_rect(1920.0f);
+    const float rcx = rr.x + rr.w * 0.5f;
+    const float rcy = rr.y + rr.h * 0.5f;
+    check(radar_name_side(rr, rcx + 10.0f) == -1, "name on the right side goes left");
+    check(radar_name_side(rr, rcx - 10.0f) == 1, "name on the left side goes right");
+    const EspRect nr = radar_name_rect(rr, rcx + 20.0f, rcy, 3.6f, 40.0f);
+    check(std::fabs(nr.x - (rcx + 20.0f - 3.6f - 3.0f - 40.0f)) < 0.01f &&
+              std::fabs(nr.w - 40.0f) < 0.01f,
+          "name rect sits left of a right-side dot");
+    const EspRect nl = radar_name_rect(rr, rcx - 20.0f, rcy, 3.6f, 40.0f);
+    check(std::fabs(nl.x - (rcx - 20.0f + 3.6f + 3.0f)) < 0.01f,
+          "name rect sits right of a left-side dot");
+    const EspRect flipped = radar_name_rect_side(rcx + 20.0f, rcy, 3.6f, 40.0f, 1);
+    check(std::fabs(flipped.x - (rcx + 20.0f + 3.6f + 3.0f)) < 0.01f,
+          "name rect side can be flipped");
+    check(radar_label_overlap(nr, nr), "a label overlaps itself");
+    check(!radar_label_overlap(nr, flipped), "labels on different sides do not overlap");
+    const EspRect far_label{rcx, rcy + 40.0f, 30.0f, 14.0f};
+    check(!radar_label_overlap(nr, far_label), "labels far apart do not overlap");
+    RadarPoint center_dot{};
+    center_dot.show = true;
+    center_dot.x = rcx + 10.0f;
+    center_dot.y = rcy;
+    check(radar_name_visible(rr, center_dot), "name shows for a dot near the center");
+    RadarPoint rim_dot = center_dot;
+    rim_dot.clamped = true;
+    rim_dot.x = rcx + 80.0f;
+    check(!radar_name_visible(rr, rim_dot), "name hides for a clamped dot");
+    RadarPoint edge_dot = center_dot;
+    edge_dot.x = rcx + 80.0f;
+    check(!radar_name_visible(rr, edge_dot), "name hides near the rim");
+    check(!radar_name_visible(rr, RadarPoint{}), "name hides when the dot is hidden");
+
+    const RadarPoint dot = center_dot;
+    const RadarPoint up = radar_look_tip(dot, 0.0f, 0.0f, 10.0f);
+    check(up.show && std::fabs(up.x - dot.x) < 0.01f && std::fabs(up.y - (dot.y - 10.0f)) < 0.01f,
+          "look tick points up when the player faces up");
+    const RadarPoint right = radar_look_tip(dot, 0.0f, -90.0f, 10.0f);
+    check(right.show && std::fabs(right.x - (dot.x + 10.0f)) < 0.01f &&
+              std::fabs(right.y - dot.y) < 0.01f,
+          "look tick turns with the player yaw");
+    const RadarPoint north = radar_look_tip(dot, 90.0f, 90.0f, 10.0f);
+    check(north.show && std::fabs(north.x - dot.x) < 0.01f &&
+              std::fabs(north.y - (dot.y - 10.0f)) < 0.01f,
+          "look tick points up on a fixed radar facing north");
+    const RadarPoint east = radar_look_tip(dot, 90.0f, 0.0f, 10.0f);
+    check(east.show && std::fabs(east.x - (dot.x + 10.0f)) < 0.01f &&
+              std::fabs(east.y - dot.y) < 0.01f,
+          "look tick points right on a fixed radar facing east");
+    check(!radar_look_tip(RadarPoint{}, 0.0f, 0.0f, 10.0f).show, "no look tick for a hidden dot");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1411,6 +1539,7 @@ int main(int argc, char** argv) {
     test_world_round();
     test_radar_round();
     test_aware_round();
+    test_icons_round();
 
     // ---- world to screen ----
     {
@@ -1472,6 +1601,9 @@ int main(int argc, char** argv) {
         cfg.radar_range = 2400.0f;
         cfg.weapons = false;
         cfg.radar_size = 220.0f;
+        cfg.weapon_icons = false;
+        cfg.radar_names = true;
+        cfg.radar_look = false;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -1501,6 +1633,8 @@ int main(int argc, char** argv) {
               "1.10.0 flags round-trip");
         check(loaded.radar_range == 2400.0f, "radar_range round-trips");
         check(!loaded.weapons && loaded.radar_size == 220.0f, "1.11.0 flags round-trip");
+        check(!loaded.weapon_icons && loaded.radar_names && !loaded.radar_look,
+              "1.12.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -1509,6 +1643,8 @@ int main(int argc, char** argv) {
                   defaults2.radar_rotate && defaults2.radar_range == 1800.0f,
               "1.10.0 flags default on");
         check(defaults2.weapons && defaults2.radar_size == 184.0f, "1.11.0 flags default on");
+        check(defaults2.weapon_icons && !defaults2.radar_names && defaults2.radar_look,
+              "1.12.0 flags default on");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -1537,6 +1673,10 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-radar-size.json", cerr), "out-of-range radar_size rejected");
         std::ofstream(tmp_dir / "bad-radar-size2.json") << "{\"radar_size\": \"big\"}";
         check(!refused.load(tmp_dir / "bad-radar-size2.json", cerr), "non-number radar_size rejected");
+        std::ofstream(tmp_dir / "bad-radar-names.json") << "{\"radar_names\": \"yes\"}";
+        check(!refused.load(tmp_dir / "bad-radar-names.json", cerr), "non-bool radar_names rejected");
+        std::ofstream(tmp_dir / "bad-weapon-icons.json") << "{\"weapon_icons\": 1}";
+        check(!refused.load(tmp_dir / "bad-weapon-icons.json", cerr), "non-bool weapon_icons rejected");
         std::ofstream(tmp_dir / "bad-config5.json") << "[1, 2, 3]";
         check(!refused.load(tmp_dir / "bad-config5.json", cerr), "non-object config root rejected");
         std::ofstream(tmp_dir / "bad-config6.json") << "{\"render_fps\": 29}";
@@ -1700,7 +1840,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.11.0"},
+            {"tag_name", "v1.12.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -1712,7 +1852,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.11.0" && info.tag == "v1.11.0", "release version from tag");
+        check(info.version == "1.12.0" && info.tag == "v1.12.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -1790,16 +1930,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.11.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.11.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.12.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.11.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.12.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -1832,13 +1972,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.11.0",
-                  ("check_and_stage stages 1.11.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.12.0",
+                  ("check_and_stage stages 1.12.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.11.0", "staged_update_version reads 1.11.0");
+            check(staged_update_version(stage_dir) == "1.12.0", "staged_update_version reads 1.12.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.11.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.12.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -1992,7 +2132,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.11.0";
+            uopt.current_version = "1.12.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -2004,7 +2144,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.12.0";
+            uopt.current_version = "1.13.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -2021,13 +2161,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.11.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.12.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.11.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -2036,39 +2176,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.11.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.11.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.11.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.13.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.11.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.11.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.11.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

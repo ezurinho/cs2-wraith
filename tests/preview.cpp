@@ -123,27 +123,33 @@ Snapshot make_scene(bool alt) {
     };
 
     PlayerEsp p1 = make_player(0, "Vitaliy", "AK-47", 30, 100, 100, 3, false, 300.0f, 250.0f, 640.0f, 24.0f);
+    p1.weapon_id = 7;
     p1.has_kit = true;
     p1.has_helmet = true;
     add(p1);
     PlayerEsp p2 = make_player(1, "s1mple", "AWP", 5, 60, 80, 3, false, 760.0f, 330.0f, 600.0f, 41.0f);
+    p2.weapon_id = 9;
     p2.spotted = true;
     p2.scoped = true;
     add(p2);
     PlayerEsp p3 = make_player(2, "device", "M4A1-S", 20, 64, 100, 3, false, 1180.0f, 300.0f, 700.0f, 12.0f);
+    p3.weapon_id = 60;
     p3.defusing = true;
     p3.has_kit = true;
     add(p3);
     PlayerEsp p4 = make_player(3, "NiKo", "DEAGLE", 7, 45, 0, 3, false, 1620.0f, 420.0f, 620.0f, 33.0f);
+    p4.weapon_id = 1;
     p4.flashed = true;
     add(p4);
     PlayerEsp p5 = make_player(4, "ropz", "C4", -1, 100, 0, 3, false, 980.0f, 520.0f, 590.0f, 52.0f);
+    p5.weapon_id = 49;
     p5.has_c4 = true;
     p5.planting = true;
     add(p5);
 
     if (alt) {
         PlayerEsp tm = make_player(5, "rofl", "M4A4", 25, 100, 100, 2, true, 520.0f, 420.0f, 760.0f, 9.0f);
+        tm.weapon_id = 16;
         tm.has_kit = true;
         add(tm);
     }
@@ -212,6 +218,7 @@ int main(int argc, char** argv) {
     bool advanced = false;
     bool radar = false;
     bool radar_fixed = false;
+    bool radar_names = false;
     bool kit = false;
     bool look = false;
     bool spectators = false;
@@ -231,6 +238,10 @@ int main(int argc, char** argv) {
         else if (a == "--advanced") advanced = true;
         else if (a == "--radar") radar = true;
         else if (a == "--radar-fixed") radar_fixed = true;
+        else if (a == "--radar-names") {
+            radar = true;
+            radar_names = true;
+        }
         else if (a == "--kit") kit = true;
         else if (a == "--look") look = true;
         else if (a == "--spectators") spectators = true;
@@ -273,6 +284,7 @@ int main(int argc, char** argv) {
         cfg.radar = false;
         cfg.kits = kit;
     }
+    if (radar_names) cfg.radar_names = true;
     if (kit) {
         cfg.grenades = false;
     }
@@ -352,19 +364,28 @@ int main(int argc, char** argv) {
     if (weapons) {
         WorldEsp ak{};
         ak.kind = WorldKind::Weapon;
+        ak.cls = WeaponClass::Rifle;
         ak.origin = world_at(560.0f, 780.0f, 20.0f);
         std::snprintf(ak.label, sizeof(ak.label), "AK-47");
         snap.world[snap.world_count++] = ak;
         WorldEsp awp{};
         awp.kind = WorldKind::Weapon;
+        awp.cls = WeaponClass::Sniper;
         awp.origin = world_at(1380.0f, 800.0f, 20.0f);
         std::snprintf(awp.label, sizeof(awp.label), "AWP");
         snap.world[snap.world_count++] = awp;
         WorldEsp he{};
         he.kind = WorldKind::Weapon;
+        he.cls = WeaponClass::Grenade;
         he.origin = world_at(1000.0f, 430.0f, 20.0f);
         std::snprintf(he.label, sizeof(he.label), "HE");
         snap.world[snap.world_count++] = he;
+        WorldEsp usp{};
+        usp.kind = WorldKind::Weapon;
+        usp.cls = WeaponClass::Pistol;
+        usp.origin = world_at(1250.0f, 470.0f, 20.0f);
+        std::snprintf(usp.label, sizeof(usp.label), "USP-S");
+        snap.world[snap.world_count++] = usp;
     }
     if (radar || radar_fixed) {
         WorldEsp smoke{};
@@ -397,6 +418,12 @@ int main(int argc, char** argv) {
     if (radar || radar_fixed || look) {
         scale_scene(snap, 1500.0f);
         snap.local_yaw = 35.0f;
+    }
+    if ((radar || radar_fixed) && !look) {
+        for (int i = 0; i < snap.player_count; ++i) {
+            snap.players[i].yaw = 20.0f + 55.0f * static_cast<float>(i);
+            snap.players[i].has_angles = true;
+        }
     }
     if (look) {
         const Vec3 local_eye{snap.local_origin.x, snap.local_origin.y, snap.local_origin.z + 64.0f};

@@ -170,12 +170,15 @@ enum class InfoRole { Primary, Accent, Muted };
 struct InfoSegment {
     std::wstring text;
     InfoRole role = InfoRole::Primary;
+    WeaponClass icon = WeaponClass::None;  // 1.12.0: icon drawn before the text
 };
 
 inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& cfg, float dist) {
     std::vector<InfoSegment> out;
     if (cfg.weapon && p.weapon[0] != '\0') {
-        out.push_back({widen_ascii(p.weapon), InfoRole::Primary});
+        InfoSegment seg{widen_ascii(p.weapon), InfoRole::Primary};
+        if (cfg.weapon_icons) seg.icon = weapon_class(p.weapon_id);
+        out.push_back(seg);
         if (p.clip >= 0) out.push_back({std::to_wstring(p.clip), InfoRole::Accent});
     }
     if (cfg.distance) {
@@ -490,6 +493,59 @@ inline int radar_player_ring(const PlayerEsp& p) {
     if (p.defusing) return 2;
     if (p.has_c4) return 1;
     return 0;
+}
+
+// 1.12.0: radar name label side. The label goes toward the center so it
+// stays inside the circle: -1 = left of the dot, +1 = right of the dot.
+inline int radar_name_side(const EspRect& r, float x) {
+    return x >= r.x + r.w * 0.5f ? -1 : 1;
+}
+
+// Names show only for dots with room inside the circle: not clamped to the
+// rim and inside 72% of the radar radius.
+inline constexpr float kRadarNameRange = 0.72f;
+
+inline bool radar_name_visible(const EspRect& r, const RadarPoint& dot) {
+    if (!dot.show || dot.clamped) return false;
+    const float radius = r.w * 0.5f - 6.0f;
+    if (!(radius > 0.0f)) return false;
+    const float dx = dot.x - (r.x + r.w * 0.5f);
+    const float dy = dot.y - (r.y + r.h * 0.5f);
+    const float limit = radius * kRadarNameRange;
+    return dx * dx + dy * dy <= limit * limit;
+}
+
+inline EspRect radar_name_rect_side(float dot_x, float dot_y, float dot_r, float text_w,
+                                    int side) {
+    const float h = 14.0f;
+    const float gap = 3.0f;
+    const float x = side < 0 ? dot_x - dot_r - gap - text_w : dot_x + dot_r + gap;
+    return EspRect{x, dot_y - h * 0.5f, text_w, h};
+}
+
+inline EspRect radar_name_rect(const EspRect& r, float dot_x, float dot_y, float dot_r,
+                               float text_w) {
+    return radar_name_rect_side(dot_x, dot_y, dot_r, text_w, radar_name_side(r, dot_x));
+}
+
+// 1.12.0: true when two radar label boxes overlap (with a small gap).
+inline bool radar_label_overlap(const EspRect& a, const EspRect& b) {
+    const float gap = 1.0f;
+    return a.x < b.x + b.w + gap && a.x + a.w + gap > b.x &&
+           a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+}
+
+// 1.12.0: tip of the short look tick on the radar. The tick points the way
+// the player faces, using the same rotation as radar_point.
+inline RadarPoint radar_look_tip(const RadarPoint& dot, float yaw_used, float player_yaw,
+                                 float len) {
+    RadarPoint out{};
+    if (!dot.show) return out;
+    const float rel = (yaw_used - player_yaw) * kDeg2Rad;
+    out.show = true;
+    out.x = dot.x + std::sin(rel) * len;
+    out.y = dot.y - std::cos(rel) * len;
+    return out;
 }
 
 struct PlayerAnim {

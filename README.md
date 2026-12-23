@@ -19,7 +19,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Enemy (and optional team) boxes: corner brackets or a full rounded box, dark outline for bright maps, soft inner fill and a glow when the player is spotted
 - Skeleton from the real 24-bone array with joint dots and a head ring
 - Health bar with color fade, damage trail, HP number badge, low HP pulse and a light sweep on high HP; optional armor bar with a shield icon and a helmet icon when the player has a helmet
-- Name, weapon + clip, distance, money and ping on dark glass pills that fit the text
+- Name, weapon icon + weapon + clip, distance, money and ping on dark glass pills that fit the text. The small weapon icon shows the weapon group: rifle, sniper, SMG, shotgun, machine gun, pistol, knife, C4, taser or grenade (config: `weapon_icons`)
 - Optional spotted color (yellow when the game's own spotted flag is set), blended smoothly
 - Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / C4 / PLANTING / KIT / AIMING (config: `status_flags`). RELOAD shows while the enemy's active weapon is reloading. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed, KIT when the player carries a defuse kit, and AIMING when an enemy's view points at you (config: `aim_warning`).
 - Look direction lines: a short line with an arrowhead from each player's eyes shows where they look. It turns hot red when the enemy is aiming at you (config: `look_lines`)
@@ -28,10 +28,10 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Bomb marker in the world: icon, site and timer on the planted C4, an edge arrow when it is off screen, and a marker on the dropped C4 with its distance (config: `bomb_marker`)
 - Grenade ESP: grenades in the air with a countdown, smoke timer and fire timer, each with a small icon and a label (config: `grenades`)
 - Off-screen arrows: enemies outside the view get an arrow at the screen edge with their distance; they fade in and out (config: `offscreen_arrows`)
-- Radar: a round radar at the top right that turns with the local player (or stays north-up with `radar_rotate: false`). The player is at the center, with a north tick on the rim. It shows enemies, teammates (when `show_team` is on), the planted bomb (pulsing, colored by state), smokes, fires, grenades, dropped items and dropped weapons. A player holding the C4 gets an orange ring and a defusing player gets a red ring. Far points clamp to the rim and every marker stays inside the circle. Range is `radar_range` (600..4000 units, default 1800) and size is `radar_size` (140..260 px, default 184) (config: `radar`)
+- Radar: a round radar at the top right that turns with the local player (or stays north-up with `radar_rotate: false`). The player is at the center, with a north tick on the rim. It shows enemies, teammates (when `show_team` is on), the planted bomb (pulsing, colored by state), smokes, fires, grenades, dropped items and dropped weapons. A player holding the C4 gets an orange ring and a defusing player gets a red ring. A short tick on each dot shows where the player looks (config: `radar_look`, default true), and the player name can sit next to the dot (config: `radar_names`, default false). Names show for dots with room inside the circle and skip a spot that would overlap another name, a dot or the bomb. Far points clamp to the rim and every marker stays inside the circle. Range is `radar_range` (600..4000 units, default 1800) and size is `radar_size` (140..260 px, default 184) (config: `radar`)
 - Spectator list: a small card under the header shows the players watching you, with an eye icon and the count (config: `spectators`)
 - Dropped defuse kit marker: a `KIT` marker with distance on a dropped defuse kit (config: `kits`)
-- Dropped weapon markers: a small gun icon, the weapon name and the distance on dropped guns and utility (AK-47, M4A4, M4A1-S, AWP, pistols, grenades and more) (config: `weapons`)
+- Dropped weapon markers: a small weapon group icon, the weapon name and the distance on dropped guns and utility (AK-47, M4A4, M4A1-S, AWP, pistols, grenades and more) (config: `weapons`)
 - Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, snaplines, firing dot, arrows, grenades, radar, kit markers, look lines, aim warning, spectators, dropped weapons). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
 - Paused pill: when `F8` turns the overlay off in a match, a small pill at the top center says `paused` with the toggle key and `to resume`. It fades in and out.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
@@ -67,9 +67,10 @@ that will not finish in time), `--4k` (3840x2160 canvas at scale 2), `--paused`
 enemy arrow, Advanced mode), `--dropped` (dropped C4 marker), `--advanced`
 (Advanced mode with the default scene), `--radar` (radar, helmet icon and
 world entities on a scaled scene), `--radar-fixed` (same with north up),
-`--kit` (dropped defuse kit marker), `--look` (look direction lines and the
-AIMING chip), `--spectators` (spectator list card), `--weapons` (dropped
-weapon markers) and `--no-bg` (transparent PNG).
+`--radar-names` (radar with player names and look ticks), `--kit` (dropped
+defuse kit marker), `--look` (look direction lines and the AIMING chip),
+`--spectators` (spectator list card), `--weapons` (dropped weapon markers
+with their group icons) and `--no-bg` (transparent PNG).
 
 ## Auto-update
 
@@ -93,7 +94,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.11.0 ready` and the
+- When an update is ready the header shows `update 1.12.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -159,6 +160,7 @@ Ranges are checked on load.
   "armor_bar": false,
   "name": true,
   "weapon": true,
+  "weapon_icons": true,
   "distance": true,
   "money": false,
   "ping": false,
@@ -174,6 +176,8 @@ Ranges are checked on load.
   "aim_warning": true,
   "spectators": true,
   "radar_rotate": true,
+  "radar_names": false,
+  "radar_look": true,
   "weapons": true,
   "status_flags": true,
   "firing_dot": true,
@@ -203,10 +207,13 @@ grenades, radar, kit markers, look lines, aim warning, spectators, dropped
 weapons); Advanced shows everything as configured. `mode_key` (default `F7`)
 switches the mode and saves it to `config.json`; the header shows the current
 mode. `bomb_marker`, `grenades`, `offscreen_arrows`, `radar`, `kits`,
-`look_lines`, `aim_warning`, `spectators`, `radar_rotate` and `weapons` default
-to `true` and are used in Advanced mode. `radar_range` (600..4000, default
-1800) is the radar world radius in game units; `radar_size` (140..260, default
-184) is the radar circle size in pixels.
+`look_lines`, `aim_warning`, `spectators`, `radar_rotate`, `radar_look` and
+`weapons` default to `true` and are used in Advanced mode. `radar_names`
+(default `false`) shows player names next to the radar dots. `radar_range`
+(600..4000, default 1800) is the radar world radius in game units;
+`radar_size` (140..260, default 184) is the radar circle size in pixels.
+`weapon_icons` (default `true`) shows the weapon group icon before the weapon
+name in the info pill; it works in Simple and Advanced mode.
 
 `reader_hz` (30..1000) is the memory-read poll rate; `render_fps` (30..360)
 caps how often the overlay redraws — frames read between redraws are merged
@@ -307,7 +314,7 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **543 checks, 0 failures** at 1.11.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **595 checks, 0 failures** at 1.12.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -315,9 +322,11 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   TOO LATE), defuser name, KIT / NO KIT / NO DEFUSE tags, defused state, the
   animation logic, the paused pill fade, the responsive `ui_scale` rule, the
   entity list chunk addressing, the off-screen arrow math, the world timers
-  (smoke, fire, grenades), the dropped weapon names, the radar math, options,
-  gates and fade, the radar player rings, the look direction math, the aim
-  warning cone, the helmet flag, the dropped defuse kit, the spectator card
+  (smoke, fire, grenades), the dropped weapon names and groups, the weapon
+  names for knives and grenades, the weapon group icons on the info pill, the
+  radar math, options, gates and fade, the radar player rings, the radar name
+  layout and overlap rule, the radar look ticks, the look direction math, the
+  aim warning cone, the helmet flag, the dropped defuse kit, the spectator card
   fade, the header target count, the Simple / Advanced rules, the header toast,
   the `render_fps` frame pacer and the auto-update flow: semver, SHA-256, URL
   allowlist, release JSON, a local HTTP mock server with redirects, download,

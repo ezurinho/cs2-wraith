@@ -214,6 +214,7 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "armor_bar", next.armor_bar) &&
         read_bool(j, "name", next.name) &&
         read_bool(j, "weapon", next.weapon) &&
+        read_bool(j, "weapon_icons", next.weapon_icons) &&          // 1.12.0
         read_bool(j, "distance", next.distance) &&
         read_bool(j, "money", next.money) &&
         read_bool(j, "ping", next.ping) &&
@@ -229,6 +230,8 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "aim_warning", next.aim_warning) &&            // 1.10.0
         read_bool(j, "spectators", next.spectators) &&              // 1.10.0
         read_bool(j, "radar_rotate", next.radar_rotate) &&          // 1.10.0
+        read_bool(j, "radar_names", next.radar_names) &&            // 1.12.0
+        read_bool(j, "radar_look", next.radar_look) &&              // 1.12.0
         read_bool(j, "weapons", next.weapons) &&                    // 1.11.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
@@ -306,6 +309,7 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"armor_bar", armor_bar},
         {"name", name},
         {"weapon", weapon},
+        {"weapon_icons", weapon_icons},          // 1.12.0
         {"distance", distance},
         {"money", money},
         {"ping", ping},
@@ -321,6 +325,8 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"aim_warning", aim_warning},            // 1.10.0
         {"spectators", spectators},              // 1.10.0
         {"radar_rotate", radar_rotate},          // 1.10.0
+        {"radar_names", radar_names},            // 1.12.0
+        {"radar_look", radar_look},              // 1.12.0
         {"radar_range", radar_range},            // 1.10.0
         {"weapons", weapons},                    // 1.11.0
         {"radar_size", radar_size},              // 1.11.0

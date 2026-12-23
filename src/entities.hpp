@@ -17,6 +17,12 @@ constexpr int kMaxWorldEsp = 32;
 constexpr int kMaxSpectators = 8;
 constexpr uint16_t kC4ItemIndex = 49;
 
+// 1.12.0: weapon group for the small icons in the info pill and on dropped
+// weapon markers.
+enum class WeaponClass : uint8_t {
+    None, Rifle, Sniper, SMG, Shotgun, MG, Pistol, Knife, C4, Taser, Grenade
+};
+
 struct PlayerEsp {
     int index = 0;
     bool teammate = false;
@@ -81,6 +87,7 @@ struct WorldEsp {
     bool active_effect = false;  // smoke did effect / fire burning
     int fire_count = 0;
     char label[20]{};            // 1.11.0: dropped weapon short name
+    WeaponClass cls = WeaponClass::None;  // 1.12.0: dropped weapon group
 };
 
 struct Snapshot {
@@ -123,6 +130,7 @@ struct WorldCache {
         uintptr_t addr = 0;
         WorldKind kind = WorldKind::Smoke;
         char label[20]{};  // 1.11.0: dropped weapon short name
+        WeaponClass cls = WeaponClass::None;  // 1.12.0: dropped weapon group
     };
     Entry entries[kMaxWorldEsp]{};
     int count = 0;
@@ -154,38 +162,70 @@ inline bool classify_world(const char* name, WorldKind& kind) {
 }
 
 // 1.11.0: dropped weapon designer name -> short label. nullptr when the
-// entity is not a weapon we draw.
-inline const char* weapon_display_name(const char* name) {
-    struct Entry {
-        const char* designer;
-        const char* label;
-    };
-    static constexpr Entry kWeapons[] = {
-        {"weapon_ak47", "AK-47"},        {"weapon_m4a1", "M4A4"},
-        {"weapon_m4a1_silencer", "M4A1-S"}, {"weapon_awp", "AWP"},
-        {"weapon_ssg08", "SSG 08"},      {"weapon_aug", "AUG"},
-        {"weapon_sg556", "SG 553"},      {"weapon_famas", "FAMAS"},
-        {"weapon_galilar", "GALIL"},     {"weapon_g3sg1", "G3SG1"},
-        {"weapon_scar20", "SCAR-20"},    {"weapon_mp9", "MP9"},
-        {"weapon_mp7", "MP7"},           {"weapon_mp5sd", "MP5-SD"},
-        {"weapon_ump45", "UMP-45"},      {"weapon_p90", "P90"},
-        {"weapon_bizon", "BIZON"},       {"weapon_mac10", "MAC-10"},
-        {"weapon_xm1014", "XM1014"},     {"weapon_mag7", "MAG-7"},
-        {"weapon_nova", "NOVA"},         {"weapon_sawedoff", "SAWED-OFF"},
-        {"weapon_m249", "M249"},         {"weapon_negev", "NEGEV"},
-        {"weapon_usp_silencer", "USP-S"}, {"weapon_glock", "GLOCK"},
-        {"weapon_hkp2000", "P2000"},     {"weapon_p250", "P250"},
-        {"weapon_fiveseven", "FIVE-SEVEN"}, {"weapon_tec9", "TEC-9"},
-        {"weapon_cz75a", "CZ75"},        {"weapon_revolver", "R8"},
-        {"weapon_elite", "DUALIES"},     {"weapon_taser", "ZEUS"},
-        {"weapon_hegrenade", "HE"},      {"weapon_flashbang", "FLASH"},
-        {"weapon_smokegrenade", "SMOKE"}, {"weapon_molotov", "MOLOTOV"},
-        {"weapon_incgrenade", "INCENDIARY"}, {"weapon_decoy", "DECOY"},
+// entity is not a weapon we draw. 1.12.0 adds the weapon group for the icon.
+struct DroppedWeapon {
+    const char* designer;
+    const char* label;
+    WeaponClass cls;
+};
+
+inline const DroppedWeapon* find_dropped_weapon(const char* name) {
+    static constexpr DroppedWeapon kWeapons[] = {
+        {"weapon_ak47", "AK-47", WeaponClass::Rifle},
+        {"weapon_m4a1", "M4A4", WeaponClass::Rifle},
+        {"weapon_m4a1_silencer", "M4A1-S", WeaponClass::Rifle},
+        {"weapon_aug", "AUG", WeaponClass::Rifle},
+        {"weapon_sg556", "SG 553", WeaponClass::Rifle},
+        {"weapon_famas", "FAMAS", WeaponClass::Rifle},
+        {"weapon_galilar", "GALIL", WeaponClass::Rifle},
+        {"weapon_awp", "AWP", WeaponClass::Sniper},
+        {"weapon_ssg08", "SSG 08", WeaponClass::Sniper},
+        {"weapon_g3sg1", "G3SG1", WeaponClass::Sniper},
+        {"weapon_scar20", "SCAR-20", WeaponClass::Sniper},
+        {"weapon_mp9", "MP9", WeaponClass::SMG},
+        {"weapon_mp7", "MP7", WeaponClass::SMG},
+        {"weapon_mp5sd", "MP5-SD", WeaponClass::SMG},
+        {"weapon_ump45", "UMP-45", WeaponClass::SMG},
+        {"weapon_p90", "P90", WeaponClass::SMG},
+        {"weapon_bizon", "BIZON", WeaponClass::SMG},
+        {"weapon_mac10", "MAC-10", WeaponClass::SMG},
+        {"weapon_xm1014", "XM1014", WeaponClass::Shotgun},
+        {"weapon_mag7", "MAG-7", WeaponClass::Shotgun},
+        {"weapon_nova", "NOVA", WeaponClass::Shotgun},
+        {"weapon_sawedoff", "SAWED-OFF", WeaponClass::Shotgun},
+        {"weapon_m249", "M249", WeaponClass::MG},
+        {"weapon_negev", "NEGEV", WeaponClass::MG},
+        {"weapon_usp_silencer", "USP-S", WeaponClass::Pistol},
+        {"weapon_glock", "GLOCK", WeaponClass::Pistol},
+        {"weapon_hkp2000", "P2000", WeaponClass::Pistol},
+        {"weapon_p250", "P250", WeaponClass::Pistol},
+        {"weapon_fiveseven", "FIVE-SEVEN", WeaponClass::Pistol},
+        {"weapon_tec9", "TEC-9", WeaponClass::Pistol},
+        {"weapon_cz75a", "CZ75", WeaponClass::Pistol},
+        {"weapon_revolver", "R8", WeaponClass::Pistol},
+        {"weapon_elite", "DUALIES", WeaponClass::Pistol},
+        {"weapon_taser", "ZEUS", WeaponClass::Taser},
+        {"weapon_hegrenade", "HE", WeaponClass::Grenade},
+        {"weapon_flashbang", "FLASH", WeaponClass::Grenade},
+        {"weapon_smokegrenade", "SMOKE", WeaponClass::Grenade},
+        {"weapon_molotov", "MOLOTOV", WeaponClass::Grenade},
+        {"weapon_incgrenade", "INCENDIARY", WeaponClass::Grenade},
+        {"weapon_decoy", "DECOY", WeaponClass::Grenade},
     };
     for (const auto& w : kWeapons) {
-        if (std::strcmp(name, w.designer) == 0) return w.label;
+        if (std::strcmp(name, w.designer) == 0) return &w;
     }
     return nullptr;
+}
+
+inline const char* weapon_display_name(const char* name) {
+    const DroppedWeapon* w = find_dropped_weapon(name);
+    return w != nullptr ? w->label : nullptr;
+}
+
+inline WeaponClass weapon_display_class(const char* name) {
+    const DroppedWeapon* w = find_dropped_weapon(name);
+    return w != nullptr ? w->cls : WeaponClass::None;
 }
 
 // One pass over the entity list. Returns false when the player is not in a
@@ -196,8 +236,11 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                 WorldCache* cache = nullptr);
 
 // Item definition index -> short weapon name ("AK-47", "AWP", ...).
+// 1.12.0: knives, grenades and an empty slot get their own names instead of
+// "KNIFE/OTHER".
 inline const char* weapon_name(uint16_t id) {
     switch (id) {
+        case 0: return "";
         case 1: return "DEAGLE";
         case 2: return "DUALIES";
         case 3: return "FIVE-SEVEN";
@@ -229,12 +272,44 @@ inline const char* weapon_name(uint16_t id) {
         case 38: return "SCAR-20";
         case 39: return "SG 553";
         case 40: return "SSG 08";
+        case 42: return "KNIFE";
+        case 43: return "FLASH";
+        case 44: return "HE";
+        case 45: return "SMOKE";
+        case 46: return "MOLOTOV";
+        case 47: return "DECOY";
+        case 48: return "INCENDIARY";
         case 49: return "C4";
+        case 59: return "KNIFE";
         case 60: return "M4A1-S";
         case 61: return "USP-S";
         case 63: return "CZ75";
         case 64: return "R8";
-        default: return "KNIFE/OTHER";
+        default: return "OTHER";
+    }
+}
+
+// 1.12.0: item definition index -> weapon group for the small icon.
+inline WeaponClass weapon_class(uint16_t id) {
+    switch (id) {
+        case 7: case 8: case 10: case 13: case 16: case 39: case 60:
+            return WeaponClass::Rifle;
+        case 9: case 11: case 38: case 40:
+            return WeaponClass::Sniper;
+        case 17: case 19: case 23: case 24: case 26: case 33: case 34:
+            return WeaponClass::SMG;
+        case 25: case 27: case 29: case 35:
+            return WeaponClass::Shotgun;
+        case 14: case 28:
+            return WeaponClass::MG;
+        case 1: case 2: case 3: case 4: case 30: case 32: case 36: case 61: case 63: case 64:
+            return WeaponClass::Pistol;
+        case 31: return WeaponClass::Taser;
+        case 42: case 59: return WeaponClass::Knife;
+        case 49: return WeaponClass::C4;
+        case 43: case 44: case 45: case 46: case 47: case 48:
+            return WeaponClass::Grenade;
+        default: return WeaponClass::None;
     }
 }
 
