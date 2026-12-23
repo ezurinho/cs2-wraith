@@ -243,6 +243,9 @@ int main(int argc, char** argv) {
     bool last_seen = false;
     bool radar_square = false;
     bool focus_target = false;
+    bool smoke_chip = false;
+    bool refire = false;
+    bool distance_fade = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -294,6 +297,9 @@ int main(int argc, char** argv) {
             radar_square = true;
         }
         else if (a == "--focus") focus_target = true;
+        else if (a == "--smoke") smoke_chip = true;
+        else if (a == "--refire") refire = true;
+        else if (a == "--distance-fade") distance_fade = true;
         else out_path = a;
     }
 
@@ -316,7 +322,8 @@ int main(int argc, char** argv) {
     }
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
         ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health ||
-        trails || nade_warning || last_seen || radar_square || focus_target) {
+        trails || nade_warning || last_seen || radar_square || focus_target || smoke_chip || refire ||
+        distance_fade) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -342,6 +349,14 @@ int main(int argc, char** argv) {
     if (last_seen) cfg.radar_last_seen = true;
     if (radar_square) cfg.radar_square = true;
     if (focus_target) cfg.focus_target = true;
+    if (distance_fade) {
+        cfg.distance_fade = true;
+        cfg.max_distance = 2200.0f;
+    }
+    if (smoke_chip) {
+        cfg.distance = false;
+        cfg.area_effects = false;
+    }
     if (kit) {
         cfg.grenades = false;
     }
@@ -575,7 +590,7 @@ int main(int argc, char** argv) {
                                            380.0f, 620.0f, 28.0f);
         snap.players[snap.player_count++] = far_player;
     }
-    if (radar || radar_fixed || look || sound || death || areas) {
+    if (radar || radar_fixed || look || sound || death || areas || smoke_chip) {
         scale_scene(snap, 1500.0f);
         snap.local_yaw = 35.0f;
     }
@@ -608,6 +623,17 @@ int main(int argc, char** argv) {
             ++snap.spectator_count;
         }
     }
+    if (smoke_chip) {
+        // 1.20.0: a smoke between you and NiKo gives the SMOKE chip.
+        WorldEsp s{};
+        s.kind = WorldKind::Smoke;
+        const Vec3 o = snap.players[3].origin;
+        s.origin = Vec3{o.x * 0.55f, o.y * 0.55f, o.z * 0.55f};
+        s.active_effect = true;
+        s.effect_tick = static_cast<int>((snap.curtime - 5.0f) * kGameTickRate);
+        snap.world[snap.world_count++] = s;
+    }
+    if (refire) snap.players[1].firing = true;
     EspAnimator anim;
     if (idle) {
         for (int i = 0; i < 20; ++i) anim.update(snap, cfg, kW, kH, 0.05f);

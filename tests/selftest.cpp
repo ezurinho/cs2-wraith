@@ -232,7 +232,7 @@ __declspec(noinline) void test_ui_round() {
     check(anim.paused_alpha < 0.05f, "paused pill hidden outside a match");
 
     PlayerEsp p{};
-    ChipDef chips[10];
+    ChipDef chips[12];
     p.flashed = true;
     check(player_chips(p, true, chips) == 1 && chips[0].icon == 0, "flash chip has the star icon");
     p.flashed = false;
@@ -496,7 +496,7 @@ __declspec(noinline) void test_aware_round() {
     check(aiming_at(eye, 45.0f, 0.0f, Vec3{500.0f, 0.0f, 64.0f - 500.0f}, kAimWarnRange),
           "pitch down at a lower target warns");
 
-    ChipDef chips[10];
+    ChipDef chips[12];
     PlayerEsp p{};
     p.aiming_at_you = true;
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"AIMING" &&
@@ -794,7 +794,7 @@ __declspec(noinline) void test_ammo_round() {
 
     PlayerEsp p{};
     p.stealth_reload = true;
-    ChipDef chips[10];
+    ChipDef chips[12];
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"SILENT" &&
               chips[0].slot == 3 && chips[0].icon == 3,
           "silent reload chip uses the reload slot and icon");
@@ -883,7 +883,7 @@ __declspec(noinline) void test_alert_round() {
     check(flash_chip_label(0.06f) == L"FLASH 0.1s", "flash label rounds to one decimal");
 
     PlayerEsp p{};
-    ChipDef chips[10];
+    ChipDef chips[12];
     p.flashed = true;
     p.flash_remaining = 2.4f;
     check(player_chips(p, true, chips) == 1 && chips[0].label == L"FLASH 2.4s" &&
@@ -1288,7 +1288,7 @@ __declspec(noinline) void test_focus_round() {
 
     PlayerEsp p{};
     p.health = 100;
-    ChipDef chips[10];
+    ChipDef chips[12];
     check(player_chips(p, true, chips) == 0, "full health has no low chip");
     p.health = 26;
     check(player_chips(p, true, chips) == 0, "health 26 has no low chip");
@@ -1392,6 +1392,153 @@ __declspec(noinline) void test_focus_round() {
     fanim.players[6].player.teammate = true;
     check(focus_target_index(fanim, 1920.0f, 1080.0f) == -1,
           "focus target ignores teammates and far enemies");
+}
+
+// 1.20.0: smoke chip, re-fire timer chip and distance fade.
+__declspec(noinline) void test_smoke_round() {
+    using namespace wraith;
+    Config defaults;
+    check(!defaults.distance_fade, "distance fade is off by default");
+    Config simple;
+    simple.distance_fade = true;
+    check(!effective_config(simple).distance_fade, "simple mode hides distance fade");
+    simple.advanced_ui = true;
+    check(effective_config(simple).distance_fade, "advanced mode keeps distance fade");
+
+    check(refire_delay(9) == 1.455f, "AWP re-fire delay");
+    check(refire_delay(40) == 1.25f, "SSG 08 re-fire delay");
+    check(refire_delay(1) == 0.225f, "Deagle re-fire delay");
+    check(refire_delay(64) == 0.5f, "R8 re-fire delay");
+    check(refire_delay(35) == 0.88f, "Nova re-fire delay");
+    check(refire_delay(25) == 0.35f, "XM1014 re-fire delay");
+    check(refire_delay(29) == 0.85f, "Sawed-Off re-fire delay");
+    check(refire_delay(27) == 0.85f, "MAG-7 re-fire delay");
+    check(refire_delay(7) == 0.0f, "AK-47 has no re-fire timer");
+    check(refire_delay(42) == 0.0f, "knife has no re-fire timer");
+    check(refire_delay(0) == 0.0f, "unknown weapon has no re-fire timer");
+    check(refire_chip_label(1.455f) == L"REFIRE 1.5s", "re-fire label shows one decimal");
+    check(refire_chip_label(0.0f) == L"REFIRE", "re-fire label at zero has no time");
+
+    PlayerEsp p{};
+    p.health = 100;
+    ChipDef chips[12];
+    check(player_chips(p, true, chips) == 0, "no smoke or refire chip by default");
+    p.behind_smoke = true;
+    check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"SMOKE" &&
+              chips[0].slot == 10 && chips[0].icon == 11,
+          "smoke chip has the cloud icon");
+    check(chips[0].color.r == 196 && chips[0].color.g == 210 && chips[0].color.b == 228,
+          "smoke chip is light gray");
+    check(player_chips(p, false, chips) == 0, "status flags off hides the smoke chip");
+    p.behind_smoke = false;
+    p.refire_remaining = 1.2f;
+    check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"REFIRE 1.2s" &&
+              chips[0].slot == 11 && chips[0].icon == 12,
+          "refire chip has the bullet icon");
+    check(chips[0].color.r == 255 && chips[0].color.g == 196 && chips[0].color.b == 110,
+          "refire chip is gold");
+    p.refire_remaining = 0.04f;
+    check(player_chips(p, true, chips) == 0, "refire chip hides under 0.05 seconds");
+    p.refire_remaining = 0.0f;
+    p.scoped = true;
+    p.walking = true;
+    p.health = 20;
+    p.behind_smoke = true;
+    p.refire_remaining = 0.9f;
+    check(player_chips(p, true, chips) == 5 && std::wstring(chips[3].label) == L"SMOKE" &&
+              std::wstring(chips[4].label) == L"REFIRE 0.9s",
+          "smoke and refire chips come after the other chips");
+
+    // Smoke between you and the enemy.
+    Snapshot snap;
+    snap.in_game = true;
+    snap.curtime = 100.0f;
+    WorldEsp sm{};
+    sm.kind = WorldKind::Smoke;
+    sm.origin = Vec3{500.0f, 0.0f, 0.0f};
+    sm.active_effect = true;
+    sm.effect_tick = static_cast<int>((snap.curtime - 5.0f) * kGameTickRate);
+    snap.world[snap.world_count++] = sm;
+    const Vec3 local{0.0f, 0.0f, 0.0f};
+    check(smoke_between(snap, local, Vec3{1000.0f, 0.0f, 0.0f}), "smoke between you and the enemy");
+    check(!smoke_between(snap, local, Vec3{100.0f, 0.0f, 0.0f}), "smoke past the enemy is ignored");
+    check(smoke_between(snap, local, Vec3{500.0f, 0.0f, 0.0f}), "enemy inside the smoke");
+    check(!smoke_between(snap, local, Vec3{1000.0f, 400.0f, 0.0f}),
+          "smoke far from the line is ignored");
+    snap.world[0].origin = Vec3{500.0f, 100.0f, 0.0f};
+    check(smoke_between(snap, local, Vec3{1000.0f, 0.0f, 0.0f}), "smoke near the line still counts");
+    snap.world[0].origin = Vec3{0.0f, 0.0f, 0.0f};
+    check(!smoke_between(snap, local, Vec3{1000.0f, 0.0f, 0.0f}),
+          "smoke on you is not behind the enemy");
+    snap.world[0].origin = Vec3{-500.0f, 0.0f, 0.0f};
+    check(!smoke_between(snap, local, Vec3{1000.0f, 0.0f, 0.0f}), "smoke behind you is ignored");
+    snap.world[0].origin = Vec3{500.0f, 0.0f, 0.0f};
+    snap.world[0].active_effect = false;
+    check(!smoke_between(snap, local, Vec3{1000.0f, 0.0f, 0.0f}), "smoke in the air is ignored");
+    snap.world[0].active_effect = true;
+    snap.world[0].effect_tick = static_cast<int>((snap.curtime - 20.0f) * kGameTickRate);
+    check(!smoke_between(snap, local, Vec3{1000.0f, 0.0f, 0.0f}), "expired smoke is ignored");
+    snap.world[0].kind = WorldKind::Fire;
+    snap.world[0].effect_tick = static_cast<int>((snap.curtime - 2.0f) * kGameTickRate);
+    check(!smoke_between(snap, local, Vec3{1000.0f, 0.0f, 0.0f}), "fire is not a smoke");
+
+    // Animator: smoke chip and re-fire timer.
+    Snapshot asnap;
+    asnap.in_game = true;
+    asnap.curtime = 100.0f;
+    asnap.view.m[0] = asnap.view.m[5] = 1.0f / 1500.0f;
+    asnap.view.m[10] = asnap.view.m[15] = 1.0f;
+    PlayerEsp ep{};
+    ep.index = 0;
+    ep.health = 100;
+    ep.weapon_id = 9;
+    ep.origin = Vec3{0.0f, -750.0f, 0.0f};
+    ep.head = Vec3{0.0f, 300.0f, 0.0f};
+    asnap.players[asnap.player_count++] = ep;
+    WorldEsp asm_{};
+    asm_.kind = WorldKind::Smoke;
+    asm_.origin = Vec3{0.0f, -375.0f, 0.0f};
+    asm_.active_effect = true;
+    asm_.effect_tick = static_cast<int>((asnap.curtime - 5.0f) * kGameTickRate);
+    asnap.world[asnap.world_count++] = asm_;
+    Config acfg;
+    acfg.animations = false;
+    EspAnimator anim;
+    anim.update(asnap, acfg, 1920.0f, 1080.0f, 0.016f);
+    check(anim.players[0].active && anim.players[0].player.behind_smoke &&
+              anim.players[0].chip_alpha[10] == 1.0f,
+          "smoke chip turns on when a smoke is between you and the enemy");
+    check(anim.players[0].chip_alpha[11] == 0.0f, "no refire chip before a shot");
+    asnap.players[0].firing = true;
+    anim.update(asnap, acfg, 1920.0f, 1080.0f, 0.016f);
+    check(std::fabs(anim.players[0].player.refire_remaining - 1.455f) < 0.001f &&
+              anim.players[0].chip_alpha[11] == 1.0f,
+          "AWP shot starts the refire timer");
+    asnap.players[0].firing = false;
+    asnap.curtime = 101.0f;
+    anim.update(asnap, acfg, 1920.0f, 1080.0f, 0.016f);
+    check(std::fabs(anim.players[0].player.refire_remaining - 0.455f) < 0.001f &&
+              anim.players[0].chip_alpha[11] == 1.0f,
+          "refire timer counts down");
+    asnap.curtime = 101.5f;
+    anim.update(asnap, acfg, 1920.0f, 1080.0f, 0.016f);
+    check(anim.players[0].player.refire_remaining == 0.0f && anim.players[0].chip_alpha[11] == 0.0f,
+          "refire chip turns off when the gun can shoot again");
+    asnap.players[0].weapon_id = 7;
+    asnap.players[0].firing = true;
+    asnap.curtime = 102.0f;
+    anim.update(asnap, acfg, 1920.0f, 1080.0f, 0.016f);
+    check(anim.players[0].player.refire_remaining == 0.0f && anim.players[0].chip_alpha[11] == 0.0f,
+          "AK-47 shot has no refire timer");
+
+    // Distance fade.
+    check(distance_fade_alpha(0.0f, 3000.0f) == 1.0f, "near player is fully visible");
+    check(distance_fade_alpha(1500.0f, 3000.0f) == 1.0f, "fade starts at half max distance");
+    check(std::fabs(distance_fade_alpha(2250.0f, 3000.0f) - 0.7f) < 0.001f,
+          "fade is halfway at 75% of max distance");
+    check(distance_fade_alpha(3000.0f, 3000.0f) == 0.4f, "fade ends at 40% at max distance");
+    check(distance_fade_alpha(4000.0f, 3000.0f) == 0.4f, "fade stays at 40% past max distance");
+    check(distance_fade_alpha(100.0f, 0.0f) == 1.0f, "fade needs a max distance");
 }
 
 }  // namespace
@@ -1915,7 +2062,7 @@ int main(int argc, char** argv) {
         check(segs.size() == 1 && segs[0].text == L"AK-47", "unknown clip omits the clip segment");
 
         // Chips.
-        ChipDef chips[10];
+        ChipDef chips[12];
         check(player_chips(p, true, chips) == 0, "clean player has no chips");
         p.flashed = true;
         p.scoped = true;
@@ -2201,6 +2348,7 @@ int main(int argc, char** argv) {
     test_trail_round();
     test_last_seen_round();
     test_focus_round();
+    test_smoke_round();
 
     // ---- world to screen ----
     {
@@ -2278,6 +2426,7 @@ int main(int argc, char** argv) {
         cfg.spectator_mode = false;
         cfg.radar_square = true;
         cfg.focus_target = true;
+        cfg.distance_fade = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -2317,6 +2466,7 @@ int main(int argc, char** argv) {
               "1.17.0 flags round-trip");
         check(!loaded.radar_last_seen && !loaded.spectator_mode, "1.18.0 flags round-trip");
         check(loaded.radar_square && loaded.focus_target, "1.19.0 flags round-trip");
+        check(loaded.distance_fade, "1.20.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -2335,6 +2485,7 @@ int main(int argc, char** argv) {
               "1.17.0 flags default on");
         check(defaults2.radar_last_seen && defaults2.spectator_mode, "1.18.0 flags default on");
         check(!defaults2.radar_square && !defaults2.focus_target, "1.19.0 flags default off");
+        check(!defaults2.distance_fade, "1.20.0 flags default off");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -2397,6 +2548,9 @@ int main(int argc, char** argv) {
         std::ofstream(tmp_dir / "bad-focus-target.json") << "{\"focus_target\": \"yes\"}";
         check(!refused.load(tmp_dir / "bad-focus-target.json", cerr),
               "non-bool focus_target rejected");
+        std::ofstream(tmp_dir / "bad-distance-fade.json") << "{\"distance_fade\": 1}";
+        check(!refused.load(tmp_dir / "bad-distance-fade.json", cerr),
+              "non-bool distance_fade rejected");
         std::ofstream(tmp_dir / "bad-config5.json") << "[1, 2, 3]";
         check(!refused.load(tmp_dir / "bad-config5.json", cerr), "non-object config root rejected");
         std::ofstream(tmp_dir / "bad-config6.json") << "{\"render_fps\": 29}";
@@ -2560,7 +2714,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.19.0"},
+            {"tag_name", "v1.20.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -2572,7 +2726,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.19.0" && info.tag == "v1.19.0", "release version from tag");
+        check(info.version == "1.20.0" && info.tag == "v1.20.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -2650,16 +2804,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.20.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.19.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.20.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.19.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.20.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -2692,13 +2846,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.19.0",
-                  ("check_and_stage stages 1.19.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.20.0",
+                  ("check_and_stage stages 1.20.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.19.0", "staged_update_version reads 1.19.0");
+            check(staged_update_version(stage_dir) == "1.20.0", "staged_update_version reads 1.20.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.19.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.20.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -2852,7 +3006,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.19.0";
+            uopt.current_version = "1.20.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -2864,7 +3018,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.20.0";
+            uopt.current_version = "1.21.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -2881,13 +3035,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.19.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.20.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.20.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -2896,39 +3050,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.20.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.20.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.20.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.20.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.21.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.20.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.20.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.19.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.20.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

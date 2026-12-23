@@ -52,6 +52,8 @@ struct PlayerEsp {
     bool aiming_at_you = false;  // 1.10.0: enemy eye angles point at the local player
     float pitch = 0.0f;     // 1.10.0: m_angEyeAngles.x
     float yaw = 0.0f;       // 1.10.0: m_angEyeAngles.y
+    bool behind_smoke = false;      // 1.20.0: inside a smoke or behind one from you
+    float refire_remaining = 0.0f;  // 1.20.0: seconds until the gun can shoot again
 
     bool has_bones = false;
     int health = 0;
@@ -375,6 +377,23 @@ inline int weapon_max_clip(uint16_t id) {
         case 64: return 8;                              // R8
         case 31: return 1;                              // ZEUS
         default: return 0;
+    }
+}
+
+// 1.20.0: seconds until a gun can shoot again after a shot. Only the slow
+// guns from the CS2 weapon data: AWP, SSG 08, Deagle, R8 and shotguns.
+// 0 means no re-fire timer (fast guns and unknown items).
+inline float refire_delay(uint16_t id) {
+    switch (id) {
+        case 9: return 1.455f;   // AWP
+        case 40: return 1.25f;   // SSG 08
+        case 1: return 0.225f;   // Desert Eagle
+        case 64: return 0.5f;    // R8 Revolver
+        case 35: return 0.88f;   // Nova
+        case 25: return 0.35f;   // XM1014
+        case 29: return 0.85f;   // Sawed-Off
+        case 27: return 0.85f;   // MAG-7
+        default: return 0.0f;
     }
 }
 

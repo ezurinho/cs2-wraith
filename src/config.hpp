@@ -58,6 +58,7 @@ struct Config {
     bool spectator_mode = true;  // 1.18.0: camera mode next to each spectator name (Advanced)
     bool radar_square = false;   // 1.19.0: square radar frame instead of a circle (Advanced)
     bool focus_target = false;   // 1.19.0: pulsing halo on the enemy nearest your crosshair (Advanced)
+    bool distance_fade = false;  // 1.20.0: fade far players down to 40% near max distance (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

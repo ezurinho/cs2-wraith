@@ -321,6 +321,21 @@ void draw_chip_icon(Graphics& g, int icon, float cx, float cy, float r, const Rg
             g.FillPolygon(&br, tri, 3);
             break;
         }
+        case 11: {  // smoke: cloud
+            g.FillEllipse(&br, cx - r * 0.80f, cy - r * 0.34f, r * 0.84f, r * 0.84f);
+            g.FillEllipse(&br, cx - r * 0.52f, cy - r * 0.64f, r * 1.04f, r * 1.04f);
+            g.FillEllipse(&br, cx - r * 0.04f, cy - r * 0.34f, r * 0.84f, r * 0.84f);
+            g.FillRectangle(&br, cx - r * 0.80f, cy + r * 0.05f, r * 1.60f, r * 0.45f);
+            break;
+        }
+        case 12: {  // refire: bullet
+            g.FillRectangle(&br, cx - r * 0.26f, cy - r * 0.15f, r * 0.52f, r * 0.95f);
+            PointF tip[3] = {PointF(cx - r * 0.26f, cy - r * 0.15f),
+                             PointF(cx + r * 0.26f, cy - r * 0.15f),
+                             PointF(cx, cy - r * 0.90f)};
+            g.FillPolygon(&br, tip, 3);
+            break;
+        }
         default: {
             g.FillEllipse(&br, cx - r * 0.5f, cy - r * 0.5f, r, r);
             break;
@@ -722,10 +737,13 @@ void draw_corners(Graphics& g, const Pen& pen, float left, float top, float widt
 
 void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, const PlayerAnim& a,
                         const RenderFonts& fonts, float W, float H, float time, bool animate) {
-    const float alpha = a.alpha;
+    const PlayerEsp& p = a.player;
+    const float dist = distance_3d(p.origin, snap.local_origin);
+    // 1.20.0: fade far players down to 40% near the max distance.
+    const float fade = cfg.distance_fade ? distance_fade_alpha(dist, cfg.max_distance) : 1.0f;
+    const float alpha = a.alpha * fade;
     if (alpha <= 0.01f) return;
 
-    const PlayerEsp& p = a.player;
     const BoxGeometry& b = a.box;
     const float left = b.left;
     const float top = b.top;
@@ -737,7 +755,6 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     const Rgba accent = blend_color(base, cfg.visible_color, a.spotted_mix);
     const Rgba text = cfg.text_color;
     const Rgba muted = muted_text(cfg);
-    const float dist = distance_3d(p.origin, snap.local_origin);
 
     // 1.10.0: short line from the player's eyes showing where they look.
     if (cfg.look_lines && p.has_angles) {
@@ -974,7 +991,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     }
 
     if (cfg.status_flags) {
-        ChipDef chips[10];
+        ChipDef chips[12];
         const int n = player_chips(p, true, chips, cfg.aim_warning);
         struct ChipLayout {
             const ChipDef* def;
@@ -1951,13 +1968,18 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             const float pulse = cfg.animations ? 0.5f + 0.5f * std::sin(anim.time * 6.0f) : 0.5f;
             const Rgba base = fa.player.teammate ? cfg.team_color : cfg.enemy_color;
             const Rgba accent = blend_color(base, cfg.visible_color, fa.spotted_mix);
+            const float fade = cfg.distance_fade
+                                   ? distance_fade_alpha(distance_3d(fa.player.origin, snap.local_origin),
+                                                         cfg.max_distance)
+                                   : 1.0f;
+            const float ha = fa.alpha * fade;
             const float grow = 6.0f + 2.0f * pulse;
             const EspRect hr{fa.box.left - grow, fa.box.top - grow, fa.box.width + grow * 2.0f,
                              fa.box.height + grow * 2.0f};
-            Pen glow(rgba(accent, fa.alpha * (0.10f + 0.12f * pulse)), 6.0f);
+            Pen glow(rgba(accent, ha * (0.10f + 0.12f * pulse)), 6.0f);
             glow.SetLineJoin(LineJoinRound);
             stroke_round(g, glow, hr, 8.0f);
-            Pen halo(rgba(accent, fa.alpha * (0.55f + 0.40f * pulse)), 2.0f);
+            Pen halo(rgba(accent, ha * (0.55f + 0.40f * pulse)), 2.0f);
             halo.SetLineJoin(LineJoinRound);
             stroke_round(g, halo, hr, 8.0f);
         }

@@ -62,6 +62,7 @@ inline Config effective_config(const Config& cfg) {
     out.nade_warning = false;
     out.radar_square = false;
     out.focus_target = false;
+    out.distance_fade = false;
     return out;
 }
 
@@ -71,6 +72,18 @@ inline float exp_approach(float current, float target, float dt, float tau) {
     if (dt <= 0.0f || tau <= 0.0f) return current;
     const float k = 1.0f - std::exp(-dt / tau);
     return current + (target - current) * k;
+}
+
+// 1.20.0: fade far players down to 40% between half and full max distance.
+inline constexpr float kFadeMinAlpha = 0.4f;
+
+inline float distance_fade_alpha(float dist, float max_dist) {
+    if (!(max_dist > 0.0f)) return 1.0f;
+    const float start = max_dist * 0.5f;
+    if (!(dist > start)) return 1.0f;
+    if (dist >= max_dist) return kFadeMinAlpha;
+    const float t = (dist - start) / (max_dist - start);
+    return 1.0f + (kFadeMinAlpha - 1.0f) * t;
 }
 
 inline Rgba blend_color(const Rgba& a, const Rgba& b, float t) {
@@ -168,6 +181,14 @@ inline std::wstring flash_chip_label(float remaining) {
     return buf;
 }
 
+// 1.20.0: REFIRE chip label. Shows the seconds until the gun can shoot again.
+inline std::wstring refire_chip_label(float remaining) {
+    if (!(remaining > 0.05f)) return L"REFIRE";
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"REFIRE %.1fs", remaining);
+    return buf;
+}
+
 // 1.15.0: edge arrow label: player name and distance. Long names are cut.
 inline std::wstring edge_arrow_label(const char* name, float dist) {
     wchar_t buf[24]{};
@@ -185,14 +206,14 @@ inline std::wstring edge_arrow_label(const char* name, float dist) {
 struct ChipDef {
     std::wstring label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet
 };
 
 // 1.19.0: a player at or under this health gets the LOW chip.
 inline constexpr int kLowHealth = 25;
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[10], bool aim_enabled = true) {
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[12], bool aim_enabled = true) {
     if (!enabled) return 0;
     int n = 0;
     if (p.flashed) out[n++] = ChipDef{flash_chip_label(p.flash_remaining), Rgba{255, 190, 74, 255}, 0, 0};
@@ -214,6 +235,10 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[10], bool 
     if (p.walking) out[n++] = ChipDef{L"WALK", Rgba{170, 220, 120, 255}, 8, 9};
     if (p.health > 0 && p.health <= kLowHealth) {
         out[n++] = ChipDef{L"LOW", Rgba{255, 90, 90, 255}, 9, 10};
+    }
+    if (p.behind_smoke) out[n++] = ChipDef{L"SMOKE", Rgba{196, 210, 228, 255}, 10, 11};
+    if (p.refire_remaining > 0.05f) {
+        out[n++] = ChipDef{refire_chip_label(p.refire_remaining), Rgba{255, 196, 110, 255}, 11, 12};
     }
     return n;
 }
@@ -466,6 +491,33 @@ inline float world_time_left(const WorldEsp& w, float curtime) {
     return std::max(0.0f, w.detonate_time - curtime);
 }
 
+// 1.20.0: true when an active smoke sits on the enemy or on the line from
+// the local player to the enemy (2D, in game units).
+inline bool smoke_between(const Snapshot& snap, const Vec3& from, const Vec3& to) {
+    const float r2 = kSmokeRadius * kSmokeRadius;
+    for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
+        const WorldEsp& w = snap.world[i];
+        if (w.kind != WorldKind::Smoke) continue;
+        if (!w.active_effect) continue;
+        if (world_time_left(w, snap.curtime) <= 0.0f) continue;
+        const float ex = to.x - w.origin.x;
+        const float ey = to.y - w.origin.y;
+        if (ex * ex + ey * ey <= r2) return true;
+        const float tx = to.x - from.x;
+        const float ty = to.y - from.y;
+        const float len2 = tx * tx + ty * ty;
+        if (len2 <= 0.0001f) continue;
+        const float t = ((w.origin.x - from.x) * tx + (w.origin.y - from.y) * ty) / len2;
+        if (t <= 0.0f || t >= 1.0f) continue;
+        const float px = from.x + tx * t;
+        const float py = from.y + ty * t;
+        const float dx = w.origin.x - px;
+        const float dy = w.origin.y - py;
+        if (dx * dx + dy * dy <= r2) return true;
+    }
+    return false;
+}
+
 inline std::wstring world_time_text(const WorldEsp& w, float curtime) {
     if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit ||
         w.kind == WorldKind::Weapon) {
@@ -711,8 +763,9 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[10] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float chip_slide[10] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_alpha[12] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_slide[12] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float refire_until = -1000.0f;  // 1.20.0: game time when the gun can shoot again
     float sound_pulse = 0.0f;  // 1.14.0: footstep ring, 1 -> 0
     float last_emit_sound = 0.0f;
     bool has_emit_sound = false;
@@ -805,6 +858,14 @@ struct EspAnimator {
             a.player = p;
             a.box = box;
 
+            // 1.20.0: smoke between you and the enemy, and the re-fire timer.
+            a.player.behind_smoke = smoke_between(snap, snap.local_origin, p.origin);
+            if (p.firing) {
+                const float delay = refire_delay(p.weapon_id);
+                if (delay > 0.0f) a.refire_until = snap.curtime + delay;
+            }
+            a.player.refire_remaining = std::max(0.0f, a.refire_until - snap.curtime);
+
             // 1.14.0: m_flEmitSoundTime changes on each footstep. A change
             // starts a sound ring that fades out over 0.7 seconds.
             if (p.emit_sound_time > 0.0f) {
@@ -872,11 +933,12 @@ struct EspAnimator {
                 a.trail_timer = 0.0f;
             }
 
-            const bool flags[10] = {p.flashed, p.scoped, p.defusing,
+            const bool flags[12] = {p.flashed, p.scoped, p.defusing,
                                     p.reloading || p.stealth_reload, p.has_c4 || p.planting,
                                     p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking,
-                                    p.health > 0 && p.health <= kLowHealth};
-            for (int c = 0; c < 10; ++c) {
+                                    p.health > 0 && p.health <= kLowHealth,
+                                    a.player.behind_smoke, a.player.refire_remaining > 0.05f};
+            for (int c = 0; c < 12; ++c) {
                 const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
                                        : (cfg.status_flags && flags[c]);
                 const float target = on ? 1.0f : 0.0f;
@@ -907,7 +969,7 @@ struct EspAnimator {
             a.alpha = exp_approach(a.alpha, 0.0f, dt, 0.085f);
             a.fire_glow *= std::exp(-dt / 0.16f);
             a.sound_pulse = std::max(0.0f, a.sound_pulse - dt / 0.7f);
-            for (int c = 0; c < 10; ++c) {
+            for (int c = 0; c < 12; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }
