@@ -346,6 +346,22 @@ void draw_chip_icon(Graphics& g, int icon, float cx, float cy, float r, const Rg
             g.DrawLine(&pen, cx - s * 0.86f, cy - s * 0.92f, cx + s * 0.86f, cy + s * 0.92f);
             break;
         }
+        case 14: {  // callout: map pin
+            g.DrawEllipse(&pen, cx - r * 0.62f, cy - r * 0.92f, r * 1.24f, r * 1.24f);
+            g.FillEllipse(&br, cx - r * 0.22f, cy - r * 0.52f, r * 0.44f, r * 0.44f);
+            PointF tip[3] = {PointF(cx - r * 0.42f, cy - r * 0.10f),
+                             PointF(cx + r * 0.42f, cy - r * 0.10f),
+                             PointF(cx, cy + r * 0.95f)};
+            g.FillPolygon(&br, tip, 3);
+            break;
+        }
+        case 15: {  // air: up arrow
+            g.DrawLine(&pen, cx, cy + r * 0.85f, cx, cy - r * 0.85f);
+            PointF tip[3] = {PointF(cx, cy - r * 0.95f), PointF(cx - r * 0.62f, cy - r * 0.20f),
+                             PointF(cx + r * 0.62f, cy - r * 0.20f)};
+            g.FillPolygon(&br, tip, 3);
+            break;
+        }
         default: {
             g.FillEllipse(&br, cx - r * 0.5f, cy - r * 0.5f, r, r);
             break;
@@ -1094,8 +1110,8 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     }
 
     if (cfg.status_flags) {
-        ChipDef chips[13];
-        const int n = player_chips(p, true, chips, cfg.aim_warning);
+        ChipDef chips[15];
+        const int n = player_chips(p, true, chips, cfg.aim_warning, cfg.callout);
         struct ChipLayout {
             const ChipDef* def;
             float w;
@@ -1139,20 +1155,24 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
                              chip_h * 0.5f);
                 draw_chip_icon(g, c.def->icon, pill.x + chip_pad + icon_r, pill.y + chip_h * 0.5f, icon_r, cc, ca);
                 // 1.22.0: defuse progress ring around the DEFUSING chip icon.
+                // 1.28.0: plant progress ring around the PLANTING chip icon.
+                float ring_progress = -1.0f;
                 if (c.def->slot == 2) {
-                    const float dp = defuse_ring_progress(snap.bomb, snap.curtime);
-                    if (dp >= 0.0f) {
-                        const float ix = pill.x + chip_pad + icon_r;
-                        const float iy = pill.y + chip_h * 0.5f;
-                        const float rr = icon_r + 2.2f;
-                        Pen track(rgba(cc, ca * 0.25f), 1.4f);
-                        g.DrawEllipse(&track, ix - rr, iy - rr, rr * 2.0f, rr * 2.0f);
-                        if (dp > 0.005f) {
-                            Pen arc(rgba(cc, ca * 0.95f), 1.8f);
-                            arc.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
-                            g.DrawArc(&arc, ix - rr, iy - rr, rr * 2.0f, rr * 2.0f, -90.0f,
-                                      360.0f * dp);
-                        }
+                    ring_progress = defuse_ring_progress(snap.bomb, snap.curtime);
+                } else if (c.def->slot == 4 && a.player.plant_remaining > 0.05f) {
+                    ring_progress = plant_ring_progress(a.player.plant_remaining);
+                }
+                if (ring_progress >= 0.0f) {
+                    const float ix = pill.x + chip_pad + icon_r;
+                    const float iy = pill.y + chip_h * 0.5f;
+                    const float rr = icon_r + 2.2f;
+                    Pen track(rgba(cc, ca * 0.25f), 1.4f);
+                    g.DrawEllipse(&track, ix - rr, iy - rr, rr * 2.0f, rr * 2.0f);
+                    if (ring_progress > 0.005f) {
+                        Pen arc(rgba(cc, ca * 0.95f), 1.8f);
+                        arc.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                        g.DrawArc(&arc, ix - rr, iy - rr, rr * 2.0f, rr * 2.0f, -90.0f,
+                                  360.0f * ring_progress);
                     }
                 }
                 draw_text(g, c.def->label, fonts.chip, rgba(cc, ca),
@@ -1182,8 +1202,87 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     }
 }
 
+// 1.28.0: top-center round card. Shows the round number, team score,
+// alive players and the round timer (or freeze / warmup state).
+void draw_round_hud(Graphics& g, const Snapshot& snap, const RenderFonts& fonts, float W,
+                    float alpha, float time, bool animate) {
+    if (alpha <= 0.01f || !snap.match.valid) return;
+    const MatchInfo& m = snap.match;
+    const float card_w = 340.0f;
+    const float card_h = 44.0f;
+    const float x = W * 0.5f - card_w * 0.5f;
+    const float y = 54.0f;
+    const EspRect card{x, y, card_w, card_h};
+    const Rgba muted{170, 180, 196, 255};
+    const Rgba t_col{255, 170, 90, 255};
+    const Rgba ct_col{111, 211, 255, 255};
+
+    draw_shadow(g, card, 12.0f, alpha * 0.9f);
+    draw_glass(g, card, 12.0f, alpha, 200.0f);
+    Pen border(rgba(Rgba{255, 255, 255, 255}, alpha * 0.14f), 1.0f);
+    stroke_round(g, border, EspRect{x + 0.5f, y + 0.5f, card_w - 1.0f, card_h - 1.0f}, 12.0f);
+    Pen sep(rgba(Rgba{255, 255, 255, 255}, alpha * 0.10f), 1.0f);
+    g.DrawLine(&sep, x + 124.0f, y + 10.0f, x + 124.0f, y + card_h - 10.0f);
+    g.DrawLine(&sep, x + 236.0f, y + 10.0f, x + 236.0f, y + card_h - 10.0f);
+
+    draw_text(g, match_round_text(m), fonts.chip, rgba(muted, alpha),
+              EspRect{x + 14.0f, y + 5.0f, 104.0f, 14.0f}, StringAlignmentNear, StringAlignmentCenter);
+    if (m.have_scores) {
+        const std::wstring ts = L"T " + std::to_wstring(m.score_t);
+        const std::wstring cs = std::to_wstring(m.score_ct) + L" CT";
+        const SizeF tsz = measure_text(g, ts, fonts.small_font);
+        const SizeF csz = measure_text(g, cs, fonts.small_font);
+        const float gap = 12.0f;
+        const float total = tsz.Width + gap + csz.Width;
+        const float sx = x + 14.0f + std::max(0.0f, (104.0f - total) * 0.5f);
+        draw_text(g, ts, fonts.small_font, rgba(t_col, alpha),
+                  EspRect{sx, y + 20.0f, tsz.Width + 2.0f, 18.0f}, StringAlignmentNear,
+                  StringAlignmentCenter);
+        draw_text(g, L"-", fonts.small_font, rgba(muted, alpha),
+                  EspRect{sx + tsz.Width, y + 20.0f, gap, 18.0f}, StringAlignmentCenter,
+                  StringAlignmentCenter);
+        draw_text(g, cs, fonts.small_font, rgba(ct_col, alpha),
+                  EspRect{sx + tsz.Width + gap, y + 20.0f, csz.Width + 2.0f, 18.0f},
+                  StringAlignmentNear, StringAlignmentCenter);
+    } else {
+        draw_text(g, L"SCORE --", fonts.small_font, rgba(muted, alpha * 0.8f),
+                  EspRect{x + 14.0f, y + 20.0f, 104.0f, 18.0f}, StringAlignmentNear,
+                  StringAlignmentCenter);
+    }
+
+    const std::wstring tt = match_time_text(m, snap.curtime);
+    const bool clock = match_time_is_clock(m);
+    const Rgba tc = match_time_color(m, snap.curtime);
+    float ta = alpha;
+    if (match_urgent(m, snap.curtime) && animate) {
+        const float pulse = 0.5f + 0.5f * std::sin(time * 9.0f);
+        ta *= 0.72f + 0.28f * pulse;
+    }
+    draw_text(g, tt, clock ? fonts.bomb_time : fonts.bomb_label, rgba(tc, ta),
+              EspRect{x + 128.0f, y + 4.0f, 104.0f, card_h - 8.0f}, StringAlignmentCenter,
+              StringAlignmentCenter);
+
+    int alive_t = 0;
+    int alive_ct = 0;
+    match_alive_counts(snap, alive_t, alive_ct);
+    const float dot_x = x + 246.0f;
+    const float row1 = y + 6.0f;
+    const float row2 = y + 23.0f;
+    SolidBrush tdot(rgba(t_col, alpha));
+    g.FillEllipse(&tdot, dot_x, row1 + 5.0f, 5.0f, 5.0f);
+    draw_text(g, L"T " + std::to_wstring(alive_t), fonts.small_font, rgba(t_col, alpha),
+              EspRect{dot_x + 9.0f, row1, 76.0f, 15.0f}, StringAlignmentNear,
+              StringAlignmentCenter);
+    SolidBrush ctdot(rgba(ct_col, alpha));
+    g.FillEllipse(&ctdot, dot_x, row2 + 5.0f, 5.0f, 5.0f);
+    draw_text(g, L"CT " + std::to_wstring(alive_ct), fonts.small_font, rgba(ct_col, alpha),
+              EspRect{dot_x + 9.0f, row2, 76.0f, 15.0f}, StringAlignmentNear,
+              StringAlignmentCenter);
+}
+
 void draw_bomb_card(Graphics& g, const BombEsp& bomb, float curtime, float alpha, float time,
-                    bool animate, const RenderFonts& fonts, float W, const char* defuser_name) {
+                    bool animate, const RenderFonts& fonts, float W, const char* defuser_name,
+                    float top = 54.0f) {
     if (alpha <= 0.01f) return;
     const bool defused = bomb.defused;
     const bool defusing = bomb.being_defused && !defused;
@@ -1194,7 +1293,7 @@ void draw_bomb_card(Graphics& g, const BombEsp& bomb, float curtime, float alpha
     const float card_w = 252.0f;
     const float card_h = 64.0f;
     const float x = W * 0.5f - card_w * 0.5f;
-    const float y = 54.0f;
+    const float y = top;
     const bool urgent = bomb_urgent(bomb, curtime);
     const float pulse = (urgent && animate) ? 0.5f + 0.5f * std::sin(time * 9.0f) : 0.0f;
     const EspRect card{x, y, card_w, card_h};
@@ -1653,6 +1752,26 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
                 }
             }
         }
+    }
+
+    // 1.28.0: A and B bombsite letters from the player manager.
+    if (cfg.radar_sites) {
+        auto draw_site = [&](const Vec3& pos, const wchar_t* letter, const Rgba& color) {
+            const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, pos, range, square);
+            if (!rp.show) return;
+            const float sa = alpha * (rp.clamped ? 0.55f : 0.90f);
+            const float sr = 7.0f;
+            SolidBrush fill(rgba(Rgba{10, 12, 17, 255}, sa * 0.78f));
+            g.FillEllipse(&fill, rp.x - sr, rp.y - sr, sr * 2.0f, sr * 2.0f);
+            Pen pen(rgba(color, sa * 0.85f), 1.2f);
+            g.DrawEllipse(&pen, rp.x - sr, rp.y - sr, sr * 2.0f, sr * 2.0f);
+            draw_text(g, letter, fonts.chip, rgba(color, sa),
+                      EspRect{rp.x - sr, rp.y - sr, sr * 2.0f, sr * 2.0f}, StringAlignmentCenter,
+                      StringAlignmentCenter);
+            taken.push_back(EspRect{rp.x - sr, rp.y - sr, sr * 2.0f, sr * 2.0f});
+        };
+        if (snap.sites.have_a) draw_site(snap.sites.a, L"A", Rgba{255, 205, 74, 255});
+        if (snap.sites.have_b) draw_site(snap.sites.b, L"B", Rgba{111, 211, 255, 255});
     }
 
     // Planted bomb: pulsing dot colored by state.
@@ -2619,9 +2738,14 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         draw_heard_list(g, anim, cfg, fonts, H, anim.heard_alpha);
     }
 
+    if (anim.match_alpha > 0.01f) {
+        draw_round_hud(g, snap, fonts, W, anim.match_alpha, anim.time, cfg.animations);
+    }
+
     if (anim.bomb_alpha > 0.01f) {
+        const float bomb_top = 54.0f + 50.0f * (cfg.round_hud ? anim.match_alpha : 0.0f);
         draw_bomb_card(g, anim.last_bomb, anim.last_curtime, anim.bomb_alpha, anim.time, cfg.animations,
-                       fonts, W, anim.defuser_name);
+                       fonts, W, anim.defuser_name, bomb_top);
     }
 
     // 1.25.0: movement HUD at the bottom center.

@@ -1,13 +1,14 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-23T11:29:17Z",
+  "generated_utc": "2026-12-23T16:05:44Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
     "dwLocalPlayerController": 39019264,
     "dwViewMatrix": 39207888,
     "dwPlantedC4": 38555496,
-    "dwGlobalVars": 35826384
+    "dwGlobalVars": 35826384,
+    "dwGameRules": 39183352
   },
   "fields": {
     "C_CSPlayerPawn.m_pGameSceneNode": 816,
@@ -47,6 +48,8 @@
     "C_CSPlayerPawn.m_bIsWalking": 7856,
     "C_CSPlayerPawn.m_vRagdollServerOrigin": 7592,
     "C_CSPlayerPawn.m_bKilledByHeadshot": 7933,
+    "C_CSPlayerPawn.m_szLastPlaceName": 5564,
+    "C_CSPlayerPawn.m_bOnGroundLastTick": 7608,
     "C_CSWeaponBase.m_bInReload": 6780,
     "C_CSWeaponBase.m_bIsInStealthReload": 6808,
     "C_PlantedC4.m_flDefuseLength": 4820,
@@ -56,6 +59,7 @@
     "CCSPlayerController.m_bPawnHasDefuser": 2368,
     "CCSPlayerController.m_bPawnHasHelmet": 2369,
     "C_C4.m_bStartedArming": 8040,
+    "C_C4.m_fArmedTime": 8044,
     "CEntityInstance.m_pEntity": 16,
     "CEntityIdentity.m_designerName": 32,
     "C_BaseGrenade.m_flDetonateTime": 4720,
@@ -72,7 +76,18 @@
     "C_BasePlayerPawn.m_flDeathTime": 5208,
     "CPlayer_ObserverServices.m_hObserverTarget": 76,
     "CPlayer_ObserverServices.m_iObserverMode": 72,
-    "C_BaseCSGrenade.m_bPinPulled": 8035
+    "C_BaseCSGrenade.m_bPinPulled": 8035,
+    "C_CSGameRulesProxy.m_pGameRules": 1536,
+    "C_CSGameRules.m_bFreezePeriod": 64,
+    "C_CSGameRules.m_bWarmupPeriod": 65,
+    "C_CSGameRules.m_iFreezeTime": 100,
+    "C_CSGameRules.m_iRoundTime": 104,
+    "C_CSGameRules.m_fRoundStartTime": 112,
+    "C_CSGameRules.m_totalRoundsPlayed": 136,
+    "C_CSPlayerResource.m_bombsiteCenterA": 1608,
+    "C_CSPlayerResource.m_bombsiteCenterB": 1620,
+    "C_Team.m_iScore": 1584,
+    "C_BaseEntity.m_iTeamNum": 999
   },
   "relative": {
     "model_state_bones": 128,

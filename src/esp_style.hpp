@@ -61,6 +61,9 @@ inline Config effective_config(const Config& cfg) {
     out.sound_arrows = false;      // 1.26.0
     out.heard_list = false;        // 1.27.0
     out.arrow_info = false;        // 1.27.0
+    out.round_hud = false;         // 1.28.0
+    out.radar_sites = false;       // 1.28.0
+    out.callout = false;           // 1.28.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -500,6 +503,31 @@ inline std::wstring refire_chip_label(float remaining) {
     return buf;
 }
 
+// 1.28.0: PLANTING chip label. Shows the seconds left to finish the plant.
+inline std::wstring plant_chip_label(float remaining) {
+    if (!(remaining > 0.05f)) return L"PLANTING";
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"PLANTING %.1fs", remaining);
+    return buf;
+}
+
+// 1.28.0: progress ring for the plant chip. CS2 plant time is 3.2 seconds.
+inline float plant_ring_progress(float remaining) {
+    if (!(remaining > 0.0f)) return -1.0f;
+    return clamp01(1.0f - remaining / 3.2f);
+}
+
+// 1.28.0: map callout chip label. Uppercase and cut long names.
+inline std::wstring callout_chip_label(const char* place) {
+    if (place == nullptr || place[0] == '\0') return L"";
+    std::wstring out = widen_ascii(place);
+    for (wchar_t& ch : out) {
+        if (ch >= L'a' && ch <= L'z') ch = static_cast<wchar_t>(ch - L'a' + L'A');
+    }
+    if (out.size() > 14) out = out.substr(0, 13) + L"\u2026";
+    return out;
+}
+
 // 1.15.0: edge arrow label: player name and distance. Long names are cut.
 // 1.24.0: an enemy whose crosshair is on you gets the AIMING tag.
 // 1.27.0: optional health and weapon for the arrow info option.
@@ -523,14 +551,15 @@ inline std::wstring edge_arrow_label(const char* name, float dist, bool aiming =
 struct ChipDef {
     std::wstring label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor, 13 callout, 14 air
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash, 14 map pin, 15 up arrow
 };
 
 // 1.19.0: a player at or under this health gets the LOW chip.
 inline constexpr int kLowHealth = 25;
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[13], bool aim_enabled = true) {
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[15], bool aim_enabled = true,
+                        bool callout_enabled = false) {
     if (!enabled) return 0;
     int n = 0;
     if (p.flashed) out[n++] = ChipDef{flash_chip_label(p.flash_remaining), Rgba{255, 190, 74, 255}, 0, 0};
@@ -542,7 +571,7 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[13], bool 
         out[n++] = ChipDef{L"RELOAD", Rgba{186, 170, 255, 255}, 3, 3};
     }
     if (p.planting) {
-        out[n++] = ChipDef{L"PLANTING", Rgba{255, 90, 90, 255}, 4, 5};
+        out[n++] = ChipDef{plant_chip_label(p.plant_remaining), Rgba{255, 90, 90, 255}, 4, 5};
     } else if (p.has_c4) {
         out[n++] = ChipDef{L"C4", Rgba{255, 150, 70, 255}, 4, 4};
     }
@@ -559,6 +588,12 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[13], bool 
     }
     if (p.armor <= 0 && p.health > 0) {
         out[n++] = ChipDef{L"NO ARMOR", Rgba{169, 199, 232, 255}, 12, 13};
+    }
+    if (callout_enabled && p.place[0] != '\0') {
+        out[n++] = ChipDef{callout_chip_label(p.place), Rgba{150, 190, 230, 255}, 13, 14};
+    }
+    if (p.airborne) {
+        out[n++] = ChipDef{L"AIR", Rgba{111, 211, 255, 255}, 14, 15};
     }
     return n;
 }
@@ -1184,6 +1219,85 @@ inline std::wstring radar_label_text(const PlayerEsp& p, bool names, bool health
     return out;
 }
 
+// 1.28.0: round HUD helpers. The timer counts down from m_iRoundTime after
+// the freeze time ends. Freeze time shows its own countdown.
+inline float match_round_remaining(const MatchInfo& m, float curtime) {
+    if (!m.valid || m.warmup || m.freeze) return 0.0f;
+    if (!(m.round_time > 0) || !(m.round_start > 0.0f)) return 0.0f;
+    const float elapsed = curtime - m.round_start;
+    return std::clamp(static_cast<float>(m.round_time) - elapsed, 0.0f,
+                      static_cast<float>(m.round_time));
+}
+
+inline float match_freeze_remaining(const MatchInfo& m, float curtime) {
+    if (!m.valid || !m.freeze) return 0.0f;
+    if (m.round_start > curtime) return std::clamp(m.round_start - curtime, 0.0f, 60.0f);
+    if (m.freeze_time > 0.0f && m.round_start > 0.0f) {
+        const float left = m.round_start + m.freeze_time - curtime;
+        if (left > 0.0f) return std::clamp(left, 0.0f, 60.0f);
+    }
+    return 0.0f;
+}
+
+inline bool match_time_is_clock(const MatchInfo& m) {
+    return m.valid && !m.warmup && !m.freeze && m.round_time > 0 && m.round_start > 0.0f;
+}
+
+inline bool match_urgent(const MatchInfo& m, float curtime) {
+    return match_time_is_clock(m) && match_round_remaining(m, curtime) <= 10.0f;
+}
+
+inline std::wstring match_time_text(const MatchInfo& m, float curtime) {
+    if (!m.valid) return L"--:--";
+    if (m.warmup) return L"WARMUP";
+    if (m.freeze) {
+        const float left = match_freeze_remaining(m, curtime);
+        if (left > 0.05f) {
+            wchar_t buf[24]{};
+            std::swprintf(buf, 24, L"FREEZE %.1fs", left);
+            return buf;
+        }
+        return L"FREEZE";
+    }
+    if (!(m.round_time > 0) || !(m.round_start > 0.0f)) return L"--:--";
+    const float left = match_round_remaining(m, curtime);
+    const int secs = std::max(0, static_cast<int>(std::ceil(left - 0.001f)));
+    wchar_t buf[16]{};
+    std::swprintf(buf, 16, L"%d:%02d", secs / 60, secs % 60);
+    return buf;
+}
+
+inline Rgba match_time_color(const MatchInfo& m, float curtime) {
+    if (!m.valid || m.warmup) return Rgba{170, 180, 196, 255};
+    if (m.freeze) return Rgba{111, 211, 255, 255};
+    if (!match_time_is_clock(m)) return Rgba{170, 180, 196, 255};
+    const float left = match_round_remaining(m, curtime);
+    if (left <= 5.0f) return Rgba{255, 90, 90, 255};
+    if (left <= 10.0f) return Rgba{255, 205, 74, 255};
+    return Rgba{245, 247, 250, 255};
+}
+
+inline std::wstring match_round_text(const MatchInfo& m) {
+    if (!m.valid || m.warmup || m.round_number <= 0) return L"ROUND --";
+    return L"ROUND " + std::to_wstring(m.round_number);
+}
+
+// 1.28.0: alive players per team from the snapshot plus the local player.
+inline void match_alive_counts(const Snapshot& snap, int& t, int& ct) {
+    t = 0;
+    ct = 0;
+    if (snap.local_alive) {
+        if (snap.local_team == 2) ++t;
+        else if (snap.local_team == 3) ++ct;
+    }
+    for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
+        const PlayerEsp& p = snap.players[i];
+        if (p.health <= 0) continue;
+        if (p.team == 2) ++t;
+        else if (p.team == 3) ++ct;
+    }
+}
+
 // 1.12.0: radar name label side. The label goes toward the center so it
 // stays inside the circle: -1 = left of the dot, +1 = right of the dot.
 inline int radar_name_side(const EspRect& r, float x) {
@@ -1261,8 +1375,8 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[13] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float chip_slide[13] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_alpha[15] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_slide[15] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float refire_until = -1000.0f;  // 1.20.0: game time when the gun can shoot again
     float sound_pulse = 0.0f;  // 1.14.0: sound ring, 1 -> 0
     int sound_kind = 0;        // 1.26.0: sound source for the ring color
@@ -1309,6 +1423,7 @@ struct EspAnimator {
     float radar_alpha = 0.0f;  // 1.9.0: radar fade in and out
     float spectator_alpha = 0.0f;  // 1.10.0: spectator card fade in and out
     float economy_alpha = 0.0f;  // 1.23.0: enemy economy pill fade in and out
+    float match_alpha = 0.0f;    // 1.28.0: round HUD card fade in and out
     // 1.25.0: movement HUD speed and the 3 s speed graph for the local player.
     SpeedTracker local_speed_tracker{};
     float local_speed = 0.0f;
@@ -1362,6 +1477,9 @@ struct EspAnimator {
         const bool economy_on = draw_enabled && cfg.enemy_economy;
         economy_alpha = animate ? exp_approach(economy_alpha, economy_on ? 1.0f : 0.0f, dt, 0.10f)
                                 : (economy_on ? 1.0f : 0.0f);
+        const bool match_on = draw_enabled && cfg.round_hud && snap.match.valid;
+        match_alpha = animate ? exp_approach(match_alpha, match_on ? 1.0f : 0.0f, dt, 0.10f)
+                              : (match_on ? 1.0f : 0.0f);
         const bool speed_on = draw_enabled && cfg.movement_hud && snap.has_local;
         speed_hud_alpha = animate ? exp_approach(speed_hud_alpha, speed_on ? 1.0f : 0.0f, dt, 0.10f)
                                   : (speed_on ? 1.0f : 0.0f);
@@ -1593,13 +1711,14 @@ struct EspAnimator {
                 a.trail_timer = 0.0f;
             }
 
-            const bool flags[13] = {p.flashed, p.scoped, p.defusing,
+            const bool flags[15] = {p.flashed, p.scoped, p.defusing,
                                     p.reloading || p.stealth_reload, p.has_c4 || p.planting,
                                     p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking,
                                     p.health > 0 && p.health <= kLowHealth,
                                     a.player.behind_smoke, a.player.refire_remaining > 0.05f,
-                                    p.armor <= 0 && p.health > 0};
-            for (int c = 0; c < 13; ++c) {
+                                    p.armor <= 0 && p.health > 0,
+                                    cfg.callout && p.place[0] != '\0', p.airborne};
+            for (int c = 0; c < 15; ++c) {
                 const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
                                        : (cfg.status_flags && flags[c]);
                 const float target = on ? 1.0f : 0.0f;
@@ -1646,7 +1765,7 @@ struct EspAnimator {
             a.speed_tracker.reset();
             a.speed = 0.0f;
             a.player.speed = 0.0f;
-            for (int c = 0; c < 13; ++c) {
+            for (int c = 0; c < 15; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }

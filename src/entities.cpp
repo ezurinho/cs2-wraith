@@ -94,6 +94,134 @@ void scan_world_entities(const Process& proc, uintptr_t entity_list, const Offse
     }
 }
 
+// 1.28.0: find the player manager and both team managers for the round HUD
+// and the radar site labels. Runs every 2 seconds and stops early when all
+// three are found.
+void scan_special_entities(const Process& proc, uintptr_t entity_list, const Offsets& off,
+                           WorldCache& cache) {
+    cache.player_manager = 0;
+    cache.team_t = 0;
+    cache.team_ct = 0;
+    const uint32_t per_chunk = 1u << off.entityChunkShift;
+    for (uint32_t c = 0; c < kWorldScanChunks; ++c) {
+        uintptr_t chunk = 0;
+        if (!proc.read(entity_list + off.entityListStart +
+                           static_cast<uintptr_t>(off.entityChunkStride) * c,
+                       chunk) ||
+            chunk == 0) {
+            continue;
+        }
+        for (uint32_t s = 0; s < per_chunk; ++s) {
+            const uint32_t idx = (c << off.entityChunkShift) | s;
+            if (idx == 0) continue;
+            uintptr_t entity = 0;
+            if (!proc.read(chunk + static_cast<uintptr_t>(off.entityStride) * s, entity) ||
+                entity == 0) {
+                continue;
+            }
+            char name[48]{};
+            if (!read_designer_name(proc, entity, off, name, sizeof(name))) continue;
+            if (std::strcmp(name, "cs_player_manager") == 0) {
+                cache.player_manager = entity;
+            } else if (std::strcmp(name, "cs_team_manager") == 0 && off.haveEntityTeam) {
+                uint8_t team = 0;
+                if (proc.read(entity + off.entityTeam, team)) {
+                    if (team == 2) cache.team_t = entity;
+                    else if (team == 3) cache.team_ct = entity;
+                }
+            }
+            if (cache.player_manager != 0 &&
+                (!off.haveEntityTeam || (cache.team_t != 0 && cache.team_ct != 0))) {
+                return;
+            }
+        }
+    }
+}
+
+// 1.28.0: read the round state from C_CSGameRules. Returns false when the
+// values do not look like a real match, so a wrong pointer never draws.
+bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& off, float curtime,
+                         MatchInfo& out) {
+    if (rules == 0) return false;
+    uint8_t freeze = 0;
+    uint8_t warmup = 0;
+    int freeze_time = 0;
+    int round_time = 0;
+    int total_rounds = 0;
+    float round_start = 0.0f;
+    if (!proc.read(rules + off.matchFreezePeriod, freeze)) return false;
+    if (!proc.read(rules + off.matchWarmupPeriod, warmup)) return false;
+    if (!proc.read(rules + off.matchFreezeTime, freeze_time)) return false;
+    if (!proc.read(rules + off.matchRoundTime, round_time)) return false;
+    if (!proc.read(rules + off.matchRoundStart, round_start)) return false;
+    if (!proc.read(rules + off.matchTotalRounds, total_rounds)) return false;
+    if (freeze > 1 || warmup > 1) return false;
+    if (!std::isfinite(round_start)) return false;
+    if (warmup == 0 && curtime > 0.0f && round_start > 0.0f &&
+        std::fabs(round_start - curtime) > 3600.0f) {
+        return false;
+    }
+    if (freeze_time < 0 || freeze_time > 120) return false;
+    if (round_time < 0 || round_time > 900) return false;
+    if (total_rounds < 0 || total_rounds > 100) return false;
+    if (warmup == 0 && round_time < 5) return false;
+    MatchInfo m{};
+    m.valid = true;
+    m.freeze = freeze != 0;
+    m.warmup = warmup != 0;
+    m.freeze_time = static_cast<float>(freeze_time);
+    m.round_time = round_time;
+    m.round_start = round_start;
+    m.round_number = m.warmup ? 0 : total_rounds + 1;
+    out = m;
+    return true;
+}
+
+void read_match_rules(const Process& proc, uintptr_t client, const Offsets& off, float curtime,
+                      Snapshot& out) {
+    if (!off.haveMatchRules) return;
+    uintptr_t proxy = 0;
+    if (!proc.read(client + off.dwGameRules, proxy) || proxy == 0) return;
+    uintptr_t rules = 0;
+    if (proc.read(proxy + off.gameRulesProxy, rules) && rules != 0) {
+        if (read_match_rules_at(proc, rules, off, curtime, out.match)) return;
+    }
+    read_match_rules_at(proc, proxy, off, curtime, out.match);
+}
+
+void read_match_extra(const Process& proc, const Offsets& off, const WorldCache& cache,
+                      Snapshot& out) {
+    if (cache.player_manager != 0) {
+        if (off.haveBombsiteA) {
+            Vec3 a{};
+            if (proc.read(cache.player_manager + off.bombsiteA, a) && sane_vec(a) &&
+                (std::fabs(a.x) + std::fabs(a.y) + std::fabs(a.z) > 1.0f)) {
+                out.sites.a = a;
+                out.sites.have_a = true;
+            }
+        }
+        if (off.haveBombsiteB) {
+            Vec3 b{};
+            if (proc.read(cache.player_manager + off.bombsiteB, b) && sane_vec(b) &&
+                (std::fabs(b.x) + std::fabs(b.y) + std::fabs(b.z) > 1.0f)) {
+                out.sites.b = b;
+                out.sites.have_b = true;
+            }
+        }
+    }
+    if (off.haveTeamScore && cache.team_t != 0 && cache.team_ct != 0) {
+        int st = 0;
+        int sct = 0;
+        if (proc.read(cache.team_t + off.teamScore, st) &&
+            proc.read(cache.team_ct + off.teamScore, sct) && st >= 0 && st <= 100 && sct >= 0 &&
+            sct <= 100) {
+            out.match.score_t = st;
+            out.match.score_ct = sct;
+            out.match.have_scores = true;
+        }
+    }
+}
+
 void read_world_entities(const Process& proc, const Offsets& off, const WorldCache& cache,
                          Snapshot& out) {
     for (int i = 0; i < cache.count && out.world_count < kMaxWorldEsp; ++i) {
@@ -219,6 +347,10 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
 
     out.has_local = true;
     proc.read(local_pawn + off.pawnTeam, out.local_team);
+    uint8_t local_life = 1;
+    if (proc.read(local_pawn + off.pawnLifeState, local_life)) {
+        out.local_alive = local_life == 0;
+    }
     uint8_t local_defusing = 0;
     if (proc.read(local_pawn + off.pawnDefusing, local_defusing)) {
         out.local_defusing = local_defusing != 0;
@@ -325,6 +457,16 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         p.health = health;
         p.team = team;
         p.teammate = (team == out.local_team && team > 1);
+        if (off.havePawnPlace) {
+            char raw_place[18]{};
+            if (proc.read_raw(pawn + off.pawnPlace, raw_place, 17)) {
+                copy_text(raw_place, p.place, sizeof(p.place));
+            }
+        }
+        if (off.havePawnOnGround) {
+            uint8_t on_ground = 1;
+            if (proc.read(pawn + off.pawnOnGround, on_ground)) p.airborne = on_ground == 0;
+        }
         p.origin = origin;
         p.head = Vec3{origin.x + view_offset.x, origin.y + view_offset.y, origin.z + view_offset.z};
         proc.read(pawn + off.pawnArmor, p.armor);
@@ -422,6 +564,14 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                                 p.planting = arming != 0;
                             }
                         }
+                        if (p.planting && off.haveC4ArmedTime && out.curtime > 0.0f) {
+                            float armed = 0.0f;
+                            if (proc.read(weapon + off.c4ArmedTime, armed) &&
+                                std::isfinite(armed) && armed > 0.0f) {
+                                const float left = armed - out.curtime;
+                                if (left > 0.0f && left <= 10.0f) p.plant_remaining = left;
+                            }
+                        }
                     }
                     if (off.haveWeaponReload) {
                         uint8_t reloading = 0;
@@ -497,13 +647,24 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         }
     }
 
-    if (cache && off.world_scan_ready()) {
+    read_match_rules(proc, client, off, out.curtime, out);
+
+    if (cache) {
         const auto now = std::chrono::steady_clock::now();
-        if (now >= cache->next_scan) {
-            scan_world_entities(proc, entity_list, off, *cache);
-            cache->next_scan = now + std::chrono::milliseconds(500);
+        if (off.world_scan_ready()) {
+            if (now >= cache->next_scan) {
+                scan_world_entities(proc, entity_list, off, *cache);
+                cache->next_scan = now + std::chrono::milliseconds(500);
+            }
+            read_world_entities(proc, off, *cache, out);
         }
-        read_world_entities(proc, off, *cache, out);
+        if (off.haveEntityIdentity && off.haveEntityDesignerName) {
+            if (now >= cache->next_special_scan) {
+                scan_special_entities(proc, entity_list, off, *cache);
+                cache->next_special_scan = now + std::chrono::milliseconds(2000);
+            }
+        }
+        read_match_extra(proc, off, *cache, out);
     }
 
     out.in_game = true;

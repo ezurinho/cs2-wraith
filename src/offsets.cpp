@@ -48,6 +48,16 @@ bool pullFieldOptional(const json& fields, const char* name, uint32_t& out) {
     return true;
 }
 
+// 1.28.0: optional client global — absent leaves the feature off.
+bool pullClientOptional(const json& client, const char* key, uint32_t& out) {
+    const auto it = client.find(key);
+    if (it == client.end() || !it->is_number_unsigned()) return false;
+    const uint64_t v = it->get<uint64_t>();
+    if (v == 0 || v > 0xFFFFFFFFull) return false;
+    out = static_cast<uint32_t>(v);
+    return true;
+}
+
 bool pullField(const json& fields, const char* name, uint32_t& out, std::string& err) {
     const auto it = fields.find(name);
     if (it == fields.end()) {
@@ -111,6 +121,7 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     const json& fields = doc["fields"];
     const json& rel = doc["relative"];
 
+    haveGameRules = pullClientOptional(client, "dwGameRules", dwGameRules);
     if (!pull(client, "dwEntityList", dwEntityList, err) ||
         !pull(client, "dwLocalPlayerPawn", dwLocalPlayerPawn, err) ||
         !pull(client, "dwLocalPlayerController", dwLocalPlayerController, err) ||
@@ -217,6 +228,24 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     // 1.18.0: optional field for the spectator camera mode.
     haveObserverMode =
         pullFieldOptional(fields, "CPlayer_ObserverServices.m_iObserverMode", observerMode);
+    // 1.28.0: optional fields for the round HUD, radar sites, callout, air
+    // chip and plant timer.
+    haveGameRulesProxy = pullFieldOptional(fields, "C_CSGameRulesProxy.m_pGameRules", gameRulesProxy);
+    const bool haveFreeze = pullFieldOptional(fields, "C_CSGameRules.m_bFreezePeriod", matchFreezePeriod);
+    const bool haveWarmup = pullFieldOptional(fields, "C_CSGameRules.m_bWarmupPeriod", matchWarmupPeriod);
+    const bool haveFreezeTime = pullFieldOptional(fields, "C_CSGameRules.m_iFreezeTime", matchFreezeTime);
+    const bool haveRoundTime = pullFieldOptional(fields, "C_CSGameRules.m_iRoundTime", matchRoundTime);
+    const bool haveRoundStart = pullFieldOptional(fields, "C_CSGameRules.m_fRoundStartTime", matchRoundStart);
+    const bool haveTotalRounds = pullFieldOptional(fields, "C_CSGameRules.m_totalRoundsPlayed", matchTotalRounds);
+    haveMatchRules = haveGameRules && haveGameRulesProxy && haveFreeze && haveWarmup &&
+                     haveFreezeTime && haveRoundTime && haveRoundStart && haveTotalRounds;
+    havePawnPlace = pullFieldOptional(fields, "C_CSPlayerPawn.m_szLastPlaceName", pawnPlace);
+    havePawnOnGround = pullFieldOptional(fields, "C_CSPlayerPawn.m_bOnGroundLastTick", pawnOnGround);
+    haveC4ArmedTime = pullFieldOptional(fields, "C_C4.m_fArmedTime", c4ArmedTime);
+    haveBombsiteA = pullFieldOptional(fields, "C_CSPlayerResource.m_bombsiteCenterA", bombsiteA);
+    haveBombsiteB = pullFieldOptional(fields, "C_CSPlayerResource.m_bombsiteCenterB", bombsiteB);
+    haveTeamScore = pullFieldOptional(fields, "C_Team.m_iScore", teamScore);
+    haveEntityTeam = pullFieldOptional(fields, "C_BaseEntity.m_iTeamNum", entityTeam);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

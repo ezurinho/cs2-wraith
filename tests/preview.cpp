@@ -116,6 +116,7 @@ Snapshot make_scene(bool alt) {
     snap.curtime = 100.0f;
     snap.local_team = 2;
     snap.has_local = true;
+    snap.local_alive = true;
     snap.local_origin = Vec3{0.0f, 0.0f, 0.0f};
 
     auto add = [&](PlayerEsp p) {
@@ -185,6 +186,8 @@ void scale_scene(Snapshot& snap, float k) {
     }
     scale_xy(snap.local_origin);
     scale_xy(snap.bomb.origin);
+    if (snap.sites.have_a) scale_xy(snap.sites.a);
+    if (snap.sites.have_b) scale_xy(snap.sites.b);
     for (int i = 0; i < snap.world_count; ++i) {
         scale_xy(snap.world[i].origin);
         for (int c = 0; c < snap.world[i].fire_cells && c < kMaxFireCells; ++c) {
@@ -263,6 +266,12 @@ int main(int argc, char** argv) {
     bool legit_mode = false;
     bool heard_list = false;
     bool arrow_info = false;
+    bool round_hud = false;
+    bool round_freeze = false;
+    bool radar_sites = false;
+    bool callout = false;
+    bool air = false;
+    bool plant_timer = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -333,6 +342,15 @@ int main(int argc, char** argv) {
         else if (a == "--legit") legit_mode = true;
         else if (a == "--heard-list") heard_list = true;
         else if (a == "--arrow-info") arrow_info = true;
+        else if (a == "--round-hud") round_hud = true;
+        else if (a == "--round-freeze") round_freeze = true;
+        else if (a == "--radar-sites") {
+            radar = true;
+            radar_sites = true;
+        }
+        else if (a == "--callout") callout = true;
+        else if (a == "--air") air = true;
+        else if (a == "--plant-timer") plant_timer = true;
         else out_path = a;
     }
 
@@ -358,7 +376,8 @@ int main(int argc, char** argv) {
         trails || nade_warning || last_seen || radar_square || focus_target || smoke_chip || refire ||
         distance_fade || crosshair_fade || far_dot || damage_numbers || projectile_trails || economy ||
         bomb_arrow || bullet_tracers || speed || hitmarker || radar_height || head_dot || velocity ||
-        sound_arrows || legit_mode || heard_list || arrow_info) {
+        sound_arrows || legit_mode || heard_list || arrow_info || round_hud || round_freeze ||
+        radar_sites || callout || air || plant_timer) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -396,6 +415,9 @@ int main(int argc, char** argv) {
     if (legit_mode) cfg.legit_mode = true;
     if (heard_list) cfg.heard_list = true;
     if (arrow_info) cfg.arrow_info = true;
+    if (round_hud || round_freeze) cfg.round_hud = true;
+    if (radar_sites) cfg.radar_sites = true;
+    if (callout) cfg.callout = true;
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
     if (nade_warning) cfg.nade_warning = true;
@@ -456,7 +478,7 @@ int main(int argc, char** argv) {
     }
     if (spotted) cfg.spotted_only = true;
 
-    Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar || radar_fixed);
+    Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar || radar_fixed || radar_sites);
     if (defused) {
         snap.bomb.being_defused = false;
         snap.bomb.defused = true;
@@ -683,7 +705,7 @@ int main(int argc, char** argv) {
         far_he.detonate_time = snap.curtime + 1.5f;
         snap.world[snap.world_count++] = far_he;
     }
-    if (radar || radar_fixed) {
+    if (radar || radar_fixed || radar_sites) {
         WorldEsp smoke{};
         smoke.kind = WorldKind::Smoke;
         smoke.origin = world_at(520.0f, 760.0f, 30.0f);
@@ -727,8 +749,14 @@ int main(int argc, char** argv) {
         flash.detonate_time = snap.curtime + 0.8f;
         snap.world[snap.world_count++] = flash;
     }
-    if (radar || radar_fixed || radar_height || look || sound || death || areas || smoke_chip ||
-        world || bullet_tracers || velocity) {
+    if (radar_sites) {
+        snap.sites.have_a = true;
+        snap.sites.a = world_at(300.0f, 300.0f, 30.0f);
+        snap.sites.have_b = true;
+        snap.sites.b = world_at(1300.0f, 1050.0f, 30.0f);
+    }
+    if (radar || radar_fixed || radar_height || radar_sites || look || sound || death || areas ||
+        smoke_chip || world || bullet_tracers || velocity) {
         scale_scene(snap, 1500.0f);
         snap.local_yaw = 35.0f;
     }
@@ -737,7 +765,7 @@ int main(int argc, char** argv) {
         // near the same level.
         snap.local_origin.z = 30.0f * kUnitsPerMeter;
     }
-    if ((radar || radar_fixed || radar_height) && !look) {
+    if ((radar || radar_fixed || radar_height || radar_sites) && !look) {
         for (int i = 0; i < snap.player_count; ++i) {
             snap.players[i].yaw = 20.0f + 55.0f * static_cast<float>(i);
             snap.players[i].has_angles = true;
@@ -801,6 +829,35 @@ int main(int argc, char** argv) {
             p.yaw = shooter_yaws[k];
             p.shots_fired = 5;
         }
+    }
+    if (round_hud || round_freeze) {
+        snap.match.valid = true;
+        snap.match.round_number = 5;
+        snap.match.score_t = 2;
+        snap.match.score_ct = 3;
+        snap.match.have_scores = true;
+        snap.match.round_time = 115;
+        snap.match.freeze_time = 15.0f;
+        if (round_freeze) {
+            snap.match.freeze = true;
+            snap.match.round_start = snap.curtime + 3.2f;
+        } else {
+            snap.match.round_start = snap.curtime - 33.0f;
+        }
+    }
+    if (callout) {
+        set_text(snap.players[0].place, sizeof(snap.players[0].place), "Bombsite A");
+        set_text(snap.players[1].place, sizeof(snap.players[1].place), "Mid");
+        set_text(snap.players[2].place, sizeof(snap.players[2].place), "CT Spawn");
+        set_text(snap.players[3].place, sizeof(snap.players[3].place), "Long A");
+        set_text(snap.players[4].place, sizeof(snap.players[4].place), "Bombsite B");
+    }
+    if (air) {
+        snap.players[0].airborne = true;
+        snap.players[3].airborne = true;
+    }
+    if (plant_timer) {
+        snap.players[4].plant_remaining = 1.2f;
     }
     EspAnimator anim;
     if (idle) {

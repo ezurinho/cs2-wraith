@@ -75,6 +75,9 @@ struct Config {
     bool legit_mode = false;     // 1.27.0: show enemies only when spotted or heard (Simple + Advanced)
     bool heard_list = false;     // 1.27.0: bottom-left card with enemies you just heard (Advanced)
     bool arrow_info = false;     // 1.27.0: health and weapon on edge arrow labels (Advanced)
+    bool round_hud = false;      // 1.28.0: top-center round, score, alive and timer card (Advanced)
+    bool radar_sites = true;     // 1.28.0: A and B site letters on the radar (Advanced)
+    bool callout = false;        // 1.28.0: map callout chip for each player (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

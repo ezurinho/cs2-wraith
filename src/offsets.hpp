@@ -15,6 +15,9 @@ struct Offsets {
     uint32_t dwViewMatrix = 0;
     uint32_t dwPlantedC4 = 0;
     uint32_t dwGlobalVars = 0;
+    // 1.28.0: optional game rules pointer for the round HUD.
+    bool haveGameRules = false;
+    uint32_t dwGameRules = 0;
 
     uint32_t pawnSceneNode = 0;
     uint32_t pawnHealth = 0;
@@ -106,6 +109,31 @@ struct Offsets {
     // 1.18.0: optional field — spectator camera mode.
     bool haveObserverMode = false;
     uint32_t observerMode = 0;
+    // 1.28.0: optional fields — round HUD, radar sites, callout, air chip and
+    // plant timer. A stale dump without them turns those parts off.
+    bool haveGameRulesProxy = false;
+    uint32_t gameRulesProxy = 0;
+    bool haveMatchRules = false;
+    uint32_t matchFreezePeriod = 0;
+    uint32_t matchWarmupPeriod = 0;
+    uint32_t matchFreezeTime = 0;
+    uint32_t matchRoundTime = 0;
+    uint32_t matchRoundStart = 0;
+    uint32_t matchTotalRounds = 0;
+    bool havePawnPlace = false;
+    uint32_t pawnPlace = 0;
+    bool havePawnOnGround = false;
+    uint32_t pawnOnGround = 0;
+    bool haveC4ArmedTime = false;
+    uint32_t c4ArmedTime = 0;
+    bool haveBombsiteA = false;
+    uint32_t bombsiteA = 0;
+    bool haveBombsiteB = false;
+    uint32_t bombsiteB = 0;
+    bool haveTeamScore = false;
+    uint32_t teamScore = 0;
+    bool haveEntityTeam = false;
+    uint32_t entityTeam = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

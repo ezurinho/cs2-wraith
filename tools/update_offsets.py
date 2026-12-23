@@ -33,6 +33,9 @@ CLIENT_OFFSETS = (
     "dwGlobalVars",
 )
 
+# 1.28.0: optional client globals. A dump without them turns the feature off.
+CLIENT_OPTIONAL = ("dwGameRules",)
+
 # class -> fields the cheat reads. Every one must exist in the dump.
 REQUIRED_FIELDS = {
     "C_CSPlayerPawn": (
@@ -83,11 +86,13 @@ OPTIONAL_FIELDS = {
         "m_bIsWalking",
         "m_vRagdollServerOrigin",
         "m_bKilledByHeadshot",
+        "m_szLastPlaceName",
+        "m_bOnGroundLastTick",
     ),
     "C_CSWeaponBase": ("m_bInReload", "m_bIsInStealthReload"),
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
     "CCSPlayerController": ("m_bPawnHasDefuser", "m_bPawnHasHelmet"),
-    "C_C4": ("m_bStartedArming",),
+    "C_C4": ("m_bStartedArming", "m_fArmedTime"),
     # 1.8.0: world entities (grenades, fire, dropped C4) and the entity name.
     "CEntityInstance": ("m_pEntity",),
     "CEntityIdentity": ("m_designerName",),
@@ -106,6 +111,19 @@ OPTIONAL_FIELDS = {
     "CPlayer_ObserverServices": ("m_hObserverTarget", "m_iObserverMode"),
     # 1.13.0: silent reload and pulled grenade pin chips.
     "C_BaseCSGrenade": ("m_bPinPulled",),
+    # 1.28.0: round HUD, radar sites and team scores.
+    "C_CSGameRulesProxy": ("m_pGameRules",),
+    "C_CSGameRules": (
+        "m_bFreezePeriod",
+        "m_bWarmupPeriod",
+        "m_iFreezeTime",
+        "m_iRoundTime",
+        "m_fRoundStartTime",
+        "m_totalRoundsPlayed",
+    ),
+    "C_CSPlayerResource": ("m_bombsiteCenterA", "m_bombsiteCenterB"),
+    "C_Team": ("m_iScore",),
+    "C_BaseEntity": ("m_iTeamNum",),
 }
 
 # Values that are pointers inside a sub-object, not schema fields. The bone
@@ -157,6 +175,11 @@ def build(offsets_raw: dict, client_raw: dict, warnings: list[str] | None = None
         if key not in client:
             raise KeyError(f"client.dll.{key} missing from dump")
         client_out[key] = int(client[key])
+    for key in CLIENT_OPTIONAL:
+        if key in client:
+            client_out[key] = int(client[key])
+        elif warnings is not None:
+            warnings.append(f"optional client offset {key} missing from dump, feature off")
 
     fields = {}
     for cls, names in REQUIRED_FIELDS.items():

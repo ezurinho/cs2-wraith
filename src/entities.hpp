@@ -55,6 +55,9 @@ struct PlayerEsp {
     bool behind_smoke = false;      // 1.20.0: inside a smoke or behind one from you
     float refire_remaining = 0.0f;  // 1.20.0: seconds until the gun can shoot again
     float speed = 0.0f;             // 1.25.0: horizontal speed in u/s, set by the animator
+    bool airborne = false;          // 1.28.0: m_bOnGroundLastTick is false
+    float plant_remaining = 0.0f;   // 1.28.0: seconds left to finish planting
+    char place[20]{};               // 1.28.0: m_szLastPlaceName map callout
 
     bool has_bones = false;
     int health = 0;
@@ -118,6 +121,27 @@ struct DeadEsp {
     char name[48]{};
 };
 
+// 1.28.0: match state from the game rules, team managers and player manager.
+struct MatchInfo {
+    bool valid = false;
+    bool freeze = false;
+    bool warmup = false;
+    int round_number = 0;
+    int score_t = 0;
+    int score_ct = 0;
+    bool have_scores = false;
+    int round_time = 0;
+    float round_start = 0.0f;
+    float freeze_time = 0.0f;
+};
+
+struct MapSites {
+    bool have_a = false;
+    bool have_b = false;
+    Vec3 a{};
+    Vec3 b{};
+};
+
 struct Snapshot {
     bool in_game = false;
     ViewMatrix view{};
@@ -125,8 +149,11 @@ struct Snapshot {
     Vec3 local_origin{};
     float local_yaw = 0.0f;  // 1.9.0: local pawn m_angEyeAngles.y for the radar
     bool has_local = false;
+    bool local_alive = false;     // 1.28.0: local pawn life state is alive
     bool local_defusing = false;  // 1.6.0: local pawn m_bIsDefusing
     int local_team = 0;
+    MatchInfo match{};            // 1.28.0: round HUD state
+    MapSites sites{};             // 1.28.0: bombsite centers for the radar
     WindowRect window{};  // 1.4.0: CS2 client area in virtual screen pixels
     BombEsp bomb{};
     PlayerEsp players[kMaxPlayers]{};
@@ -167,6 +194,11 @@ struct WorldCache {
     Entry entries[kMaxWorldEsp]{};
     int count = 0;
     std::chrono::steady_clock::time_point next_scan{};
+    // 1.28.0: special entities for the round HUD and radar sites.
+    uintptr_t player_manager = 0;
+    uintptr_t team_t = 0;
+    uintptr_t team_ct = 0;
+    std::chrono::steady_clock::time_point next_special_scan{};
 };
 
 // 1.8.0: designer name -> world entity kind. 1.9.0 adds item_defuser.

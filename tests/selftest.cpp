@@ -232,7 +232,7 @@ __declspec(noinline) void test_ui_round() {
     check(anim.paused_alpha < 0.05f, "paused pill hidden outside a match");
 
     PlayerEsp p{};
-    ChipDef chips[13];
+    ChipDef chips[15];
     p.flashed = true;
     check(player_chips(p, true, chips) == 1 && chips[0].icon == 0, "flash chip has the star icon");
     p.flashed = false;
@@ -496,7 +496,7 @@ __declspec(noinline) void test_aware_round() {
     check(aiming_at(eye, 45.0f, 0.0f, Vec3{500.0f, 0.0f, 64.0f - 500.0f}, kAimWarnRange),
           "pitch down at a lower target warns");
 
-    ChipDef chips[13];
+    ChipDef chips[15];
     PlayerEsp p{};
     p.aiming_at_you = true;
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"AIMING" &&
@@ -794,7 +794,7 @@ __declspec(noinline) void test_ammo_round() {
 
     PlayerEsp p{};
     p.stealth_reload = true;
-    ChipDef chips[13];
+    ChipDef chips[15];
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"SILENT" &&
               chips[0].slot == 3 && chips[0].icon == 3,
           "silent reload chip uses the reload slot and icon");
@@ -883,7 +883,7 @@ __declspec(noinline) void test_alert_round() {
     check(flash_chip_label(0.06f) == L"FLASH 0.1s", "flash label rounds to one decimal");
 
     PlayerEsp p{};
-    ChipDef chips[13];
+    ChipDef chips[15];
     p.flashed = true;
     p.flash_remaining = 2.4f;
     check(player_chips(p, true, chips) == 1 && chips[0].label == L"FLASH 2.4s" &&
@@ -1289,7 +1289,7 @@ __declspec(noinline) void test_focus_round() {
     PlayerEsp p{};
     p.health = 100;
     p.armor = 100;
-    ChipDef chips[13];
+    ChipDef chips[15];
     check(player_chips(p, true, chips) == 0, "full health has no low chip");
     p.health = 26;
     check(player_chips(p, true, chips) == 0, "health 26 has no low chip");
@@ -1423,7 +1423,7 @@ __declspec(noinline) void test_smoke_round() {
     PlayerEsp p{};
     p.health = 100;
     p.armor = 100;
-    ChipDef chips[13];
+    ChipDef chips[15];
     check(player_chips(p, true, chips) == 0, "no smoke or refire chip by default");
     p.behind_smoke = true;
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"SMOKE" &&
@@ -1570,7 +1570,7 @@ __declspec(noinline) void test_fade_round() {
     PlayerEsp p{};
     p.health = 100;
     p.armor = 100;
-    ChipDef chips[13];
+    ChipDef chips[15];
     check(player_chips(p, true, chips) == 0, "armored player has no no-armor chip");
     p.armor = 0;
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"NO ARMOR" &&
@@ -2789,6 +2789,280 @@ __declspec(noinline) void test_hearing_round() {
     check(!ranim.heard_active[3], "a player who leaves the snapshot leaves the heard list");
 }
 
+// 1.28.0: round HUD, radar sites, callout chip, air chip and plant timer.
+__declspec(noinline) void test_round_hud_round() {
+    using namespace wraith;
+    Config defaults;
+    check(!defaults.round_hud && defaults.radar_sites && !defaults.callout,
+          "1.28.0 flags default");
+    Config simple;
+    simple.round_hud = true;
+    simple.radar_sites = true;
+    simple.callout = true;
+    const Config simple_eff = effective_config(simple);
+    check(!simple_eff.round_hud && !simple_eff.radar_sites && !simple_eff.callout,
+          "simple mode hides the 1.28.0 extras");
+    simple.advanced_ui = true;
+    const Config adv = effective_config(simple);
+    check(adv.round_hud && adv.radar_sites && adv.callout,
+          "advanced mode keeps the 1.28.0 extras");
+
+    const Rgba gray{170, 180, 196, 255};
+    const Rgba white{245, 247, 250, 255};
+    const Rgba amber{255, 205, 74, 255};
+    const Rgba red{255, 90, 90, 255};
+    const Rgba cyan{111, 211, 255, 255};
+    MatchInfo m{};
+    check(match_time_text(m, 100.0f) == L"--:--" && match_round_text(m) == L"ROUND --",
+          "invalid match shows placeholder text");
+    check(!match_time_is_clock(m) && !match_urgent(m, 100.0f) &&
+              match_round_remaining(m, 100.0f) == 0.0f && match_freeze_remaining(m, 100.0f) == 0.0f,
+          "invalid match has no timer");
+    check(match_time_color(m, 100.0f).r == gray.r, "invalid match timer is gray");
+
+    m.valid = true;
+    m.round_number = 5;
+    m.round_time = 115;
+    m.round_start = 67.0f;
+    check(match_round_text(m) == L"ROUND 5", "round number text");
+    check(match_time_is_clock(m) && !match_urgent(m, 100.0f), "live round has a clock");
+    check(std::fabs(match_round_remaining(m, 100.0f) - 82.0f) < 0.01f,
+          "round timer counts down from round start");
+    check(match_time_text(m, 100.0f) == L"1:22", "live round timer text");
+    check(match_time_color(m, 100.0f).r == white.r, "live round timer is white");
+    check(match_urgent(m, 172.0f) && match_time_text(m, 172.0f) == L"0:10",
+          "ten seconds left is urgent");
+    check(match_time_color(m, 172.0f).r == amber.r, "ten seconds left is amber");
+    check(match_urgent(m, 177.0f) && match_time_text(m, 177.0f) == L"0:05",
+          "five seconds left is urgent");
+    check(match_time_color(m, 177.0f).r == red.r, "five seconds left is red");
+    check(match_time_text(m, 200.0f) == L"0:00" && match_round_remaining(m, 200.0f) == 0.0f,
+          "round timer stops at zero");
+    check(match_time_color(m, 200.0f).r == red.r, "zero round timer is red");
+
+    MatchInfo no_clock = m;
+    no_clock.round_time = 0;
+    check(match_time_text(no_clock, 100.0f) == L"--:--" && !match_time_is_clock(no_clock),
+          "missing round time shows placeholder");
+    check(match_time_color(no_clock, 100.0f).r == gray.r, "missing round time is gray");
+
+    MatchInfo fz = m;
+    fz.freeze = true;
+    fz.freeze_time = 15.0f;
+    fz.round_start = 103.2f;
+    check(match_freeze_remaining(fz, 100.0f) > 3.19f && match_freeze_remaining(fz, 100.0f) < 3.21f,
+          "freeze time counts down");
+    check(match_time_text(fz, 100.0f) == L"FREEZE 3.2s", "freeze timer text");
+    check(match_time_color(fz, 100.0f).r == cyan.r, "freeze timer is cyan");
+    check(!match_time_is_clock(fz) && !match_urgent(fz, 100.0f) &&
+              match_round_remaining(fz, 100.0f) == 0.0f,
+          "freeze period has no round clock");
+    fz.round_start = 98.0f;
+    check(match_time_text(fz, 100.0f) == L"FREEZE 13.0s", "freeze timer uses freeze time fallback");
+    check(match_time_text(fz, 120.0f) == L"FREEZE", "expired freeze keeps the freeze tag");
+
+    MatchInfo warm = m;
+    warm.warmup = true;
+    check(match_time_text(warm, 100.0f) == L"WARMUP" && match_round_text(warm) == L"ROUND --",
+          "warmup text");
+    check(match_time_color(warm, 100.0f).r == gray.r && !match_time_is_clock(warm) &&
+              !match_urgent(warm, 100.0f),
+          "warmup has no round clock");
+
+    Snapshot alive;
+    alive.local_alive = true;
+    alive.local_team = 2;
+    PlayerEsp ap{};
+    ap.health = 100;
+    ap.team = 2;
+    alive.players[alive.player_count++] = ap;
+    ap.health = 0;
+    ap.team = 2;
+    alive.players[alive.player_count++] = ap;
+    ap.health = 100;
+    ap.team = 3;
+    alive.players[alive.player_count++] = ap;
+    ap.health = 100;
+    ap.team = 1;
+    alive.players[alive.player_count++] = ap;
+    int t_alive = 0;
+    int ct_alive = 0;
+    match_alive_counts(alive, t_alive, ct_alive);
+    check(t_alive == 2 && ct_alive == 1, "alive counts include the local player and skip dead");
+    alive.local_alive = false;
+    match_alive_counts(alive, t_alive, ct_alive);
+    check(t_alive == 1 && ct_alive == 1, "dead local player is not counted");
+    alive.local_alive = true;
+    alive.local_team = 3;
+    match_alive_counts(alive, t_alive, ct_alive);
+    check(t_alive == 1 && ct_alive == 2, "local CT player counts for CT");
+    alive.local_team = 0;
+    match_alive_counts(alive, t_alive, ct_alive);
+    check(t_alive == 1 && ct_alive == 1, "unknown local team adds no alive count");
+
+    check(plant_chip_label(0.0f) == L"PLANTING" && plant_chip_label(0.04f) == L"PLANTING" &&
+              plant_chip_label(NAN) == L"PLANTING",
+          "plant chip without a timer");
+    check(plant_chip_label(1.2f) == L"PLANTING 1.2s", "plant chip shows seconds left");
+    check(plant_ring_progress(0.0f) == -1.0f && plant_ring_progress(-1.0f) == -1.0f &&
+              plant_ring_progress(NAN) == -1.0f,
+          "plant ring hides without a timer");
+    check(plant_ring_progress(3.2f) == 0.0f && plant_ring_progress(5.0f) == 0.0f,
+          "plant ring starts empty");
+    check(std::fabs(plant_ring_progress(1.6f) - 0.5f) < 0.001f, "plant ring is half at half time");
+    check(plant_ring_progress(0.1f) > 0.96f, "plant ring is almost full at the end");
+
+    check(callout_chip_label("Bombsite A") == L"BOMBSITE A" &&
+              callout_chip_label("Mid") == L"MID",
+          "callout chip is uppercase");
+    check(callout_chip_label("") == L"" && callout_chip_label(nullptr) == L"",
+          "empty callout gives no label");
+    check(callout_chip_label("Very Long Callout Name") == L"VERY LONG CAL\u2026",
+          "long callout is cut");
+
+    ChipDef chips[15]{};
+    PlayerEsp cp{};
+    cp.health = 100;
+    cp.armor = 100;
+    cp.planting = true;
+    cp.plant_remaining = 1.2f;
+    check(player_chips(cp, true, chips) == 1 && chips[0].label == L"PLANTING 1.2s" &&
+              chips[0].slot == 4 && chips[0].icon == 5,
+          "planting chip shows the plant timer");
+    cp.plant_remaining = 0.0f;
+    check(player_chips(cp, true, chips) == 1 && chips[0].label == L"PLANTING",
+          "planting chip without a timer stays short");
+
+    PlayerEsp place{};
+    place.health = 100;
+    place.armor = 100;
+    std::snprintf(place.place, sizeof(place.place), "Bombsite A");
+    check(player_chips(place, true, chips) == 0, "callout chip is off by default");
+    check(player_chips(place, true, chips, true, true) == 1 &&
+              chips[0].label == L"BOMBSITE A" && chips[0].slot == 13 && chips[0].icon == 14 &&
+              chips[0].color.r == 150 && chips[0].color.g == 190 && chips[0].color.b == 230,
+          "callout chip shows the place");
+    place.place[0] = '\0';
+    check(player_chips(place, true, chips, true, true) == 0, "empty place gives no callout chip");
+
+    PlayerEsp air{};
+    air.health = 100;
+    air.armor = 100;
+    air.airborne = true;
+    check(player_chips(air, true, chips) == 1 && chips[0].label == L"AIR" &&
+              chips[0].slot == 14 && chips[0].icon == 15 && chips[0].color.r == 111 &&
+              chips[0].color.g == 211 && chips[0].color.b == 255,
+          "air chip shows when the player is off the ground");
+    air.airborne = false;
+    check(player_chips(air, true, chips) == 0, "air chip hides on the ground");
+
+    PlayerEsp all{};
+    all.health = 100;
+    all.armor = 100;
+    all.planting = true;
+    all.plant_remaining = 1.2f;
+    all.airborne = true;
+    std::snprintf(all.place, sizeof(all.place), "Bombsite A");
+    check(player_chips(all, true, chips, true, true) == 3 &&
+              chips[0].slot == 4 && chips[1].slot == 13 && chips[2].slot == 14,
+          "plant, callout and air chips stack in order");
+
+    MapSites sites;
+    check(!sites.have_a && !sites.have_b, "radar sites are off by default");
+    Snapshot rs;
+    check(!rs.sites.have_a && !rs.sites.have_b, "snapshot sites are off by default");
+    const EspRect rr = radar_rect(1920.0f);
+    const float rcx = rr.x + rr.w * 0.5f;
+    const float rcy = rr.y + rr.h * 0.5f;
+    const Vec3 origin{0.0f, 0.0f, 0.0f};
+    const RadarPoint sa = radar_point(rr, origin, 0.0f, Vec3{900.0f, 0.0f, 0.0f}, kRadarRange);
+    check(sa.show && !sa.clamped && std::fabs(sa.x - rcx) < 0.01f && sa.y < rcy,
+          "site A projects on the radar");
+    const RadarPoint sb = radar_point(rr, origin, 0.0f, Vec3{0.0f, 900.0f, 0.0f}, kRadarRange);
+    check(sb.show && std::fabs(sb.x - (rcx - 43.0f)) < 0.01f && std::fabs(sb.y - rcy) < 0.01f,
+          "site B projects on the radar");
+    const RadarPoint far_site = radar_point(rr, origin, 0.0f, Vec3{5000.0f, 0.0f, 0.0f}, kRadarRange);
+    check(far_site.show && far_site.clamped, "far site clamps to the radar rim");
+
+    Snapshot ms;
+    ms.in_game = true;
+    ms.has_local = true;
+    ms.curtime = 100.0f;
+    ms.local_origin = Vec3{0.0f, 0.0f, 0.0f};
+    ms.view.m[0] = ms.view.m[5] = 1.0f / 1500.0f;
+    ms.view.m[10] = ms.view.m[15] = 1.0f;
+    ms.match.valid = true;
+    ms.match.round_number = 5;
+    ms.match.round_time = 115;
+    ms.match.round_start = 67.0f;
+    Config mcfg;
+    mcfg.advanced_ui = true;
+    mcfg.round_hud = true;
+    mcfg.animations = false;
+    EspAnimator manim;
+    manim.update(ms, mcfg, 1920.0f, 1080.0f, 0.016f);
+    check(manim.match_alpha == 1.0f, "round HUD shows with animations off");
+    mcfg.round_hud = false;
+    manim.update(ms, mcfg, 1920.0f, 1080.0f, 0.016f);
+    check(manim.match_alpha == 0.0f, "round HUD hides when off");
+    mcfg.round_hud = true;
+    ms.match.valid = false;
+    manim.update(ms, mcfg, 1920.0f, 1080.0f, 0.016f);
+    check(manim.match_alpha == 0.0f, "round HUD hides without match data");
+
+    ms.match.valid = true;
+    Config fcfg = mcfg;
+    fcfg.animations = true;
+    EspAnimator fanim;
+    fanim.update(ms, fcfg, 1920.0f, 1080.0f, 0.016f);
+    check(fanim.match_alpha > 0.0f && fanim.match_alpha < 1.0f, "round HUD fades in");
+    for (int i = 0; i < 40; ++i) fanim.update(ms, fcfg, 1920.0f, 1080.0f, 0.05f);
+    check(fanim.match_alpha > 0.95f, "round HUD reaches full alpha");
+    fcfg.round_hud = false;
+    fanim.update(ms, fcfg, 1920.0f, 1080.0f, 0.016f);
+    check(fanim.match_alpha < 1.0f, "round HUD fades out");
+    for (int i = 0; i < 40; ++i) fanim.update(ms, fcfg, 1920.0f, 1080.0f, 0.05f);
+    check(fanim.match_alpha < 0.05f, "round HUD fades out fully");
+
+    Snapshot cs;
+    cs.in_game = true;
+    cs.has_local = true;
+    cs.curtime = 100.0f;
+    cs.view.m[0] = cs.view.m[5] = 1.0f / 1500.0f;
+    cs.view.m[10] = cs.view.m[15] = 1.0f;
+    PlayerEsp cplayer{};
+    cplayer.index = 1;
+    cplayer.health = 100;
+    cplayer.armor = 100;
+    cplayer.team = 3;
+    cplayer.origin = Vec3{0.0f, -750.0f, 0.0f};
+    cplayer.head = Vec3{0.0f, 300.0f, 0.0f};
+    std::snprintf(cplayer.name, sizeof(cplayer.name), "s1mple");
+    std::snprintf(cplayer.place, sizeof(cplayer.place), "Bombsite A");
+    cplayer.planting = true;
+    cplayer.plant_remaining = 1.2f;
+    cplayer.airborne = true;
+    cs.players[cs.player_count++] = cplayer;
+    Config ccfg;
+    ccfg.advanced_ui = true;
+    ccfg.animations = false;
+    ccfg.status_flags = true;
+    ccfg.callout = true;
+    EspAnimator canim;
+    canim.update(cs, ccfg, 1920.0f, 1080.0f, 0.016f);
+    check(canim.players[1].chip_alpha[4] == 1.0f && canim.players[1].chip_alpha[13] == 1.0f &&
+              canim.players[1].chip_alpha[14] == 1.0f,
+          "plant, callout and air chips show in the animator");
+    ccfg.callout = false;
+    canim.update(cs, ccfg, 1920.0f, 1080.0f, 0.016f);
+    check(canim.players[1].chip_alpha[13] == 0.0f && canim.players[1].chip_alpha[14] == 1.0f,
+          "callout chip hides when the option is off");
+    ccfg.status_flags = false;
+    canim.update(cs, ccfg, 1920.0f, 1080.0f, 0.016f);
+    check(canim.players[1].chip_alpha[4] == 0.0f && canim.players[1].chip_alpha[14] == 0.0f,
+          "status flags off hides the plant and air chips");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2868,6 +3142,20 @@ int main(int argc, char** argv) {
     check(off.haveInfernoType && off.infernoType > 0, "inferno type offset present");
     // 1.18.0: spectator camera mode field rides offsets.json too.
     check(off.haveObserverMode && off.observerMode > 0, "observer mode offset present");
+    // 1.28.0: round HUD, radar sites, callout, air chip and plant timer fields.
+    check(off.haveGameRules && off.dwGameRules > 0, "game rules pointer present");
+    check(off.haveGameRulesProxy && off.gameRulesProxy > 0, "game rules proxy offset present");
+    check(off.haveMatchRules && off.matchFreezePeriod > 0 && off.matchWarmupPeriod > 0 &&
+              off.matchFreezeTime > 0 && off.matchRoundTime > 0 && off.matchRoundStart > 0 &&
+              off.matchTotalRounds > 0,
+          "match rules offsets present");
+    check(off.havePawnPlace && off.pawnPlace > 0, "callout place offset present");
+    check(off.havePawnOnGround && off.pawnOnGround > 0, "on-ground offset present");
+    check(off.haveC4ArmedTime && off.c4ArmedTime > 0, "C4 armed time offset present");
+    check(off.haveBombsiteA && off.bombsiteA > 0 && off.haveBombsiteB && off.bombsiteB > 0,
+          "bombsite center offsets present");
+    check(off.haveTeamScore && off.teamScore > 0, "team score offset present");
+    check(off.haveEntityTeam && off.entityTeam > 0, "entity team offset present");
     // An offsets file without the optional fields still loads, features off.
     {
         std::ifstream src(offsets_path);
@@ -2893,6 +3181,28 @@ int main(int argc, char** argv) {
         check(softer.havePawnScoped && softer.havePawnShots,
               "other optional fields still load after stripping flash");
 
+        {
+            nlohmann::json doc = nlohmann::json::parse(original);
+            doc["client"].erase("dwGameRules");
+            const auto no_rules_path = tmp_dir / "no-game-rules-offsets.json";
+            std::ofstream(no_rules_path) << doc.dump(2) + "\n";
+            Offsets no_rules;
+            check(no_rules.load(no_rules_path, soft_err) && !no_rules.haveGameRules &&
+                      !no_rules.haveMatchRules,
+                  "missing game rules pointer turns the round HUD off");
+            check(no_rules.havePawnPlace && no_rules.haveC4ArmedTime,
+                  "other 1.28.0 fields still load without game rules");
+        }
+        {
+            const std::string no_round_time_text = strip_field(original, "C_CSGameRules.m_iRoundTime");
+            const auto no_round_time_path = tmp_dir / "no-round-time-offsets.json";
+            std::ofstream(no_round_time_path) << no_round_time_text;
+            Offsets no_round_time;
+            check(no_round_time.load(no_round_time_path, soft_err) && no_round_time.haveGameRules &&
+                      !no_round_time.haveMatchRules,
+                  "missing match field turns the round HUD off");
+        }
+
         std::string none_text = original;
         for (const char* key : {"C_CSPlayerPawn.m_flFlashDuration", "C_CSPlayerPawn.m_bIsScoped",
                                 "C_CSPlayerPawn.m_iShotsFired", "C_CSWeaponBase.m_bInReload",
@@ -2908,8 +3218,27 @@ int main(int argc, char** argv) {
                                 "C_BasePlayerPawn.m_flDeathTime",
                                 "C_CSPlayerPawn.m_bKilledByHeadshot",
                                 "C_Inferno.m_nInfernoType",
-                                "CPlayer_ObserverServices.m_iObserverMode"}) {
+                                "CPlayer_ObserverServices.m_iObserverMode",
+                                "C_CSGameRulesProxy.m_pGameRules",
+                                "C_CSGameRules.m_bFreezePeriod",
+                                "C_CSGameRules.m_bWarmupPeriod",
+                                "C_CSGameRules.m_iFreezeTime",
+                                "C_CSGameRules.m_iRoundTime",
+                                "C_CSGameRules.m_fRoundStartTime",
+                                "C_CSGameRules.m_totalRoundsPlayed",
+                                "C_CSPlayerPawn.m_szLastPlaceName",
+                                "C_CSPlayerPawn.m_bOnGroundLastTick",
+                                "C_C4.m_fArmedTime",
+                                "C_CSPlayerResource.m_bombsiteCenterA",
+                                "C_CSPlayerResource.m_bombsiteCenterB",
+                                "C_Team.m_iScore",
+                                "C_BaseEntity.m_iTeamNum"}) {
             none_text = strip_field(none_text, key);
+        }
+        {
+            nlohmann::json doc = nlohmann::json::parse(none_text);
+            doc["client"].erase("dwGameRules");
+            none_text = doc.dump(2) + "\n";
         }
         const auto none_path = tmp_dir / "no-optional-offsets.json";
         std::ofstream(none_path) << none_text;
@@ -2922,7 +3251,10 @@ int main(int argc, char** argv) {
                   !none.haveWeaponStealthReload && !none.haveWeaponPinPulled &&
                   !none.havePawnFlashEnd && !none.havePawnEmitSound && !none.havePawnWalking &&
                   !none.haveRagdollOrigin && !none.haveDeathTime && !none.haveKilledByHeadshot &&
-                  !none.haveInfernoType && !none.haveObserverMode,
+                  !none.haveInfernoType && !none.haveObserverMode && !none.haveGameRules &&
+                  !none.haveGameRulesProxy && !none.haveMatchRules && !none.havePawnPlace &&
+                  !none.havePawnOnGround && !none.haveC4ArmedTime && !none.haveBombsiteA &&
+                  !none.haveBombsiteB && !none.haveTeamScore && !none.haveEntityTeam,
               "all optional fields absent loads with features off");
         check(none.pawnHealth == off.pawnHealth && none.entityStride == off.entityStride,
               "core fields still load without optional fields");
@@ -3310,7 +3642,7 @@ int main(int argc, char** argv) {
         check(segs.size() == 1 && segs[0].text == L"AK-47", "unknown clip omits the clip segment");
 
         // Chips.
-        ChipDef chips[13];
+        ChipDef chips[15];
         check(player_chips(p, true, chips) == 0, "clean player has no chips");
         p.flashed = true;
         p.scoped = true;
@@ -3604,6 +3936,7 @@ int main(int argc, char** argv) {
     test_motion_round();
     test_awareness_round();
     test_hearing_round();
+    test_round_hud_round();
 
     // ---- world to screen ----
     {
@@ -3698,6 +4031,9 @@ int main(int argc, char** argv) {
         cfg.legit_mode = true;
         cfg.heard_list = true;
         cfg.arrow_info = true;
+        cfg.round_hud = true;
+        cfg.radar_sites = false;
+        cfg.callout = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -3748,6 +4084,8 @@ int main(int argc, char** argv) {
               "1.26.0 flags round-trip");
         check(loaded.legit_mode && loaded.heard_list && loaded.arrow_info,
               "1.27.0 flags round-trip");
+        check(loaded.round_hud && !loaded.radar_sites && loaded.callout,
+              "1.28.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -3778,6 +4116,8 @@ int main(int argc, char** argv) {
               "1.26.0 flags default off");
         check(!defaults2.legit_mode && !defaults2.heard_list && !defaults2.arrow_info,
               "1.27.0 flags default off");
+        check(!defaults2.round_hud && defaults2.radar_sites && !defaults2.callout,
+              "1.28.0 flags default");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -3818,6 +4158,12 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-head-dot.json", cerr), "non-bool head_dot rejected");
         std::ofstream(tmp_dir / "bad-heard-list.json") << "{\"heard_list\": 1}";
         check(!refused.load(tmp_dir / "bad-heard-list.json", cerr), "non-bool heard_list rejected");
+        std::ofstream(tmp_dir / "bad-round-hud.json") << "{\"round_hud\": 1}";
+        check(!refused.load(tmp_dir / "bad-round-hud.json", cerr), "non-bool round_hud rejected");
+        std::ofstream(tmp_dir / "bad-radar-sites.json") << "{\"radar_sites\": \"yes\"}";
+        check(!refused.load(tmp_dir / "bad-radar-sites.json", cerr), "non-bool radar_sites rejected");
+        std::ofstream(tmp_dir / "bad-callout.json") << "{\"callout\": 1}";
+        check(!refused.load(tmp_dir / "bad-callout.json", cerr), "non-bool callout rejected");
         std::ofstream(tmp_dir / "bad-death-markers.json") << "{\"death_markers\": \"yes\"}";
         check(!refused.load(tmp_dir / "bad-death-markers.json", cerr), "non-bool death_markers rejected");
         std::ofstream(tmp_dir / "bad-spotted-only.json") << "{\"spotted_only\": 1}";
@@ -4027,7 +4373,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.27.0"},
+            {"tag_name", "v1.28.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -4039,7 +4385,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.27.0" && info.tag == "v1.27.0", "release version from tag");
+        check(info.version == "1.28.0" && info.tag == "v1.28.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -4117,16 +4463,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.28.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.27.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.28.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.27.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.28.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -4159,13 +4505,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.27.0",
-                  ("check_and_stage stages 1.27.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.28.0",
+                  ("check_and_stage stages 1.28.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.27.0", "staged_update_version reads 1.27.0");
+            check(staged_update_version(stage_dir) == "1.28.0", "staged_update_version reads 1.28.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.27.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.28.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -4319,7 +4665,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.27.0";
+            uopt.current_version = "1.28.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -4331,7 +4677,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.28.0";
+            uopt.current_version = "1.29.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -4348,13 +4694,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.27.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.28.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.28.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -4363,39 +4709,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.28.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.28.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.28.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.28.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.29.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.28.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.28.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.28.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

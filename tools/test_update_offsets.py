@@ -17,7 +17,10 @@ import update_offsets as uo  # noqa: E402
 
 def fake_dump(classes: dict) -> tuple[dict, dict]:
     offsets_raw = {
-        "client.dll": {key: 0x1000 + i for i, key in enumerate(uo.CLIENT_OFFSETS)}
+        "client.dll": {
+            key: 0x1000 + i
+            for i, key in enumerate(uo.CLIENT_OFFSETS + uo.CLIENT_OPTIONAL)
+        }
     }
     client_raw = {"client.dll": {"classes": classes}}
     return offsets_raw, client_raw
@@ -74,7 +77,7 @@ class BuildTests(unittest.TestCase):
             for name in names
         }
         self.assertEqual(set(data["fields"]), expected)
-        self.assertEqual(set(data["client"]), set(uo.CLIENT_OFFSETS))
+        self.assertEqual(set(data["client"]), set(uo.CLIENT_OFFSETS) | set(uo.CLIENT_OPTIONAL))
         self.assertEqual(data["relative"], uo.RELATIVE)
         self.assertEqual(data["source"], "https://github.com/a2x/cs2-dumper")
 
@@ -102,6 +105,15 @@ class BuildTests(unittest.TestCase):
         with self.assertRaises(KeyError):
             uo.build(offsets_raw, client_raw)
 
+    def test_missing_optional_client_offset_is_skipped_with_warning(self):
+        offsets_raw, client_raw = fake_dump(all_fields_classes())
+        del offsets_raw["client.dll"]["dwGameRules"]
+        warnings: list[str] = []
+        data = uo.build(offsets_raw, client_raw, warnings)
+        self.assertNotIn("dwGameRules", data["client"])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("dwGameRules", warnings[0])
+
     def test_missing_class_fails(self):
         classes = all_fields_classes()
         del classes["C_PlantedC4"]
@@ -122,13 +134,14 @@ class RepoSyncTests(unittest.TestCase):
             for name in names
         }
         self.assertEqual(set(shipped["fields"]), expected)
-        self.assertEqual(set(shipped["client"]), set(uo.CLIENT_OFFSETS))
+        self.assertEqual(set(shipped["client"]), set(uo.CLIENT_OFFSETS) | set(uo.CLIENT_OPTIONAL))
         self.assertEqual(shipped["relative"], uo.RELATIVE)
 
     def test_generator_matches_cpp_loader(self):
         cpp = (ROOT / "src" / "offsets.cpp").read_text(encoding="utf-8")
         required = set(re.findall(r'pullField\(fields,\s*"([^"]+)"', cpp))
         optional = set(re.findall(r'pullFieldOptional\(fields,\s*"([^"]+)"', cpp))
+        optional_client = set(re.findall(r'pullClientOptional\(client,\s*"([^"]+)"', cpp))
         gen_required = {
             f"{cls}.{name}"
             for cls, names in uo.REQUIRED_FIELDS.items()
@@ -141,6 +154,7 @@ class RepoSyncTests(unittest.TestCase):
         }
         self.assertEqual(gen_required, required)
         self.assertEqual(gen_optional, optional)
+        self.assertEqual(set(uo.CLIENT_OPTIONAL), optional_client)
 
 
 if __name__ == "__main__":
