@@ -76,6 +76,8 @@ struct PlayerEsp {
     int headshots = -1;             // 1.34.0: match headshot kills for HS%
     int equipment_value = -1;       // 1.36.0: m_unCurrentEquipmentValue, -1 unknown
     int mvps = -1;                  // 1.36.0: match MVPs from the controller
+    int spent = -1;                 // 1.37.0: m_iCashSpentThisRound, -1 unknown
+    int mvp_reason = -1;            // 1.37.0: m_eMvpReason, -1 unknown
 
     bool has_bones = false;
     int health = 0;
@@ -175,6 +177,10 @@ struct MatchInfo {
     // 1.35.0: loss counter per team for the loss bonus (-1 unknown).
     int ct_losses = -1;
     int t_losses = -1;
+    // 1.37.0: overtime index (0 regulation, 1+ overtime) and bomb dropped.
+    int overtime = 0;
+    bool bomb_dropped = false;
+    bool have_bomb_dropped = false;
 };
 
 struct MapSites {
@@ -207,6 +213,7 @@ struct Snapshot {
     int local_damage = -1;    // 1.34.0: match damage dealt for ADR
     int local_headshots = -1; // 1.34.0: match headshot kills for HS%
     int local_mvps = -1;      // 1.36.0: match MVPs for the player table
+    int local_mvp_reason = -1;  // 1.37.0: m_eMvpReason for the local player
     float local_round_damage = -1.0f;  // 1.35.0: damage dealt this round
     int local_round_kills = -1;        // 1.35.0: kills this round
     int local_round_hs = -1;           // 1.35.0: headshot kills this round

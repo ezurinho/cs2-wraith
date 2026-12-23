@@ -1372,6 +1372,57 @@ void draw_round_hud(Graphics& g, const Snapshot& snap, const RenderFonts& fonts,
               StringAlignmentCenter);
 }
 
+// 1.37.0: small pill under the round HUD for overtime and match point.
+void draw_match_status_pill(Graphics& g, const Snapshot& snap, const RenderFonts& fonts, float W,
+                            float alpha, float time, bool animate) {
+    if (alpha <= 0.01f) return;
+    const MatchInfo& m = snap.match;
+    const std::wstring ot = match_overtime_text(m.overtime);
+    const bool mp = match_point_team(m) != 0;
+    if (ot.empty() && !mp) return;
+    const std::wstring sep = L"\u00B7";
+    const std::wstring mp_text = L"MATCH POINT";
+    const SizeF ot_sz = ot.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, ot, fonts.chip);
+    const SizeF sep_sz = (!ot.empty() && mp) ? measure_text(g, sep, fonts.chip) : SizeF(0.0f, 0.0f);
+    const SizeF mp_sz = mp ? measure_text(g, mp_text, fonts.chip) : SizeF(0.0f, 0.0f);
+    const float pad_x = 10.0f;
+    const float h = 22.0f;
+    const float r = h * 0.5f;
+    const float gap = 6.0f;
+    const float w = pad_x + ot_sz.Width +
+                    (sep_sz.Width > 0.0f ? gap + sep_sz.Width + gap : 0.0f) + mp_sz.Width +
+                    pad_x;
+    const float x = W * 0.5f - w * 0.5f;
+    const float y = 104.0f;
+    const EspRect pill{x, y, w, h};
+    const Rgba cyan{111, 211, 255, 255};
+    const Rgba amber{255, 205, 74, 255};
+    const Rgba muted{170, 180, 196, 255};
+    const Rgba accent = mp ? amber : cyan;
+    const float pulse = (mp && animate) ? 0.5f + 0.5f * std::sin(time * 6.0f) : 0.5f;
+    const float mp_a = alpha * (mp ? 0.78f + 0.22f * pulse : 1.0f);
+    draw_shadow(g, pill, r, alpha * 0.85f);
+    draw_glass(g, pill, r, alpha, 190.0f);
+    Pen border(rgba(accent, alpha * (mp ? 0.55f + 0.35f * pulse : 0.45f)), 1.0f);
+    stroke_round(g, border, EspRect{x + 0.5f, y + 0.5f, w - 1.0f, h - 1.0f}, r);
+    float cx = x + pad_x;
+    if (!ot.empty()) {
+        draw_text(g, ot, fonts.chip, rgba(cyan, alpha), EspRect{cx, y, ot_sz.Width + 2.0f, h},
+                  StringAlignmentNear, StringAlignmentCenter, false);
+        cx += ot_sz.Width;
+    }
+    if (!ot.empty() && mp) {
+        cx += gap;
+        draw_text(g, sep, fonts.chip, rgba(muted, alpha), EspRect{cx, y, sep_sz.Width + 2.0f, h},
+                  StringAlignmentNear, StringAlignmentCenter, false);
+        cx += sep_sz.Width + gap;
+    }
+    if (mp) {
+        draw_text(g, mp_text, fonts.chip, rgba(amber, mp_a), EspRect{cx, y, mp_sz.Width + 2.0f, h},
+                  StringAlignmentNear, StringAlignmentCenter, false);
+    }
+}
+
 // 1.34.0: thin strip under the round HUD with the last rounds: T orange, CT
 // blue, draw or unknown gray. The newest round has a brighter pill.
 void draw_round_history(Graphics& g, const Snapshot& snap, const RenderFonts& fonts, float W,
@@ -1423,8 +1474,8 @@ void draw_round_history(Graphics& g, const Snapshot& snap, const RenderFonts& fo
 // 1.34.0: big banner at the top middle when the round ends: winner, reason
 // and round number. Fades in fast and fades out when the next round starts.
 void draw_round_end_banner(Graphics& g, const Snapshot& snap, const Config& cfg,
-                           const RenderFonts& fonts, float W, float H, float alpha, float time,
-                           bool animate) {
+                           const EspAnimator& anim, const RenderFonts& fonts, float W, float H,
+                           float alpha, float time, bool animate) {
     if (alpha <= 0.01f) return;
     const MatchInfo& m = snap.match;
     const int winner = round_end_winner(m);
@@ -1435,8 +1486,11 @@ void draw_round_end_banner(Graphics& g, const Snapshot& snap, const Config& cfg,
     const Rgba muted{170, 180, 196, 255};
     const bool show_dmg = cfg.round_damage && snap.has_local && snap.local_round_damage >= 0.0f;
     const bool show_score = round_end_score_visible(m);
+    const bool show_mvp =
+        anim.mvp_valid && anim.mvp_round == m.round_number && anim.mvp_name[0] != '\0';
     const float card_w = 340.0f;
-    const float card_h = 96.0f + (show_score ? 18.0f : 0.0f) + (show_dmg ? 18.0f : 0.0f);
+    const float card_h = 96.0f + (show_score ? 18.0f : 0.0f) + (show_dmg ? 18.0f : 0.0f) +
+                          (show_mvp ? 18.0f : 0.0f);
     const float x = W * 0.5f - card_w * 0.5f;
     const float y = H * 0.30f - card_h * 0.5f;
     const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 4.0f) : 0.5f;
@@ -1495,6 +1549,40 @@ void draw_round_end_banner(Graphics& g, const Snapshot& snap, const Config& cfg,
                   fonts.small_font, rgba(Rgba{255, 205, 74, 255}, alpha),
                   EspRect{x + 12.0f, line_y, card_w - 24.0f, 18.0f}, StringAlignmentCenter,
                   StringAlignmentCenter);
+    }
+    if (show_mvp) {
+        // 1.37.0: round MVP name and reason.
+        const float mvp_y = line_y + (show_dmg ? 18.0f : 0.0f);
+        const std::wstring mvp_label = L"MVP";
+        const std::wstring mvp_name = widen_ascii(anim.mvp_name);
+        const std::wstring mvp_reason = mvp_reason_text(anim.mvp_reason);
+        const std::wstring dot = L"\u00B7";
+        const SizeF l_sz = measure_text(g, mvp_label, fonts.small_font);
+        const SizeF n_sz = measure_text(g, mvp_name, fonts.small_font);
+        const SizeF r_sz = mvp_reason.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, mvp_reason, fonts.small_font);
+        const SizeF d_sz = mvp_reason.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, dot, fonts.small_font);
+        const float gap = 5.0f;
+        const float total = l_sz.Width + gap + n_sz.Width +
+                            (mvp_reason.empty() ? 0.0f : gap + d_sz.Width + gap + r_sz.Width);
+        float sx = x + (card_w - total) * 0.5f;
+        draw_text(g, mvp_label, fonts.small_font, rgba(Rgba{255, 205, 74, 255}, alpha),
+                  EspRect{sx, mvp_y, l_sz.Width + 2.0f, 18.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += l_sz.Width + gap;
+        draw_text(g, mvp_name, fonts.small_font, rgba(Rgba{245, 247, 250, 255}, alpha),
+                  EspRect{sx, mvp_y, n_sz.Width + 2.0f, 18.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += n_sz.Width;
+        if (!mvp_reason.empty()) {
+            sx += gap;
+            draw_text(g, dot, fonts.small_font, rgba(Rgba{170, 180, 196, 255}, alpha),
+                      EspRect{sx, mvp_y, d_sz.Width + 2.0f, 18.0f}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+            sx += d_sz.Width + gap;
+            draw_text(g, mvp_reason, fonts.small_font, rgba(Rgba{170, 180, 196, 255}, alpha),
+                      EspRect{sx, mvp_y, r_sz.Width + 2.0f, 18.0f}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+        }
     }
 }
 
@@ -2205,9 +2293,13 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         }
         const int p_ring = radar_player_ring(p);
         if (p_ring != 0) {
-            const Rgba rc = p_ring == 2 ? Rgba{255, 90, 90, 255} : Rgba{255, 150, 70, 255};
-            Pen rpen(rgba(rc, alpha * 0.9f), 1.4f);
-            const float rr = dr + 2.4f;
+            const Rgba rc = p_ring == 2 ? Rgba{255, 90, 90, 255}
+                                        : (p_ring == 3 ? Rgba{255, 205, 74, 255}
+                                                       : Rgba{255, 150, 70, 255});
+            const float ring_a =
+                p_ring == 3 ? alpha * arrow_pulse_alpha(anim.time, cfg.animations) : alpha * 0.9f;
+            Pen rpen(rgba(rc, ring_a), p_ring == 3 ? 1.8f : 1.4f);
+            const float rr = dr + (p_ring == 3 ? 3.4f : 2.4f);
             g.DrawEllipse(&rpen, rp.x - rr, rp.y - rr, rr * 2.0f, rr * 2.0f);
         }
         // 1.25.0: above / below chevron on the radar dot.
@@ -2457,6 +2549,9 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
     // 1.36.0: total gear value of the alive enemies.
     const std::wstring gear = enemy_gear_text(eco.gear, eco.have_gear);
     const SizeF gear_sz = gear.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, gear, fonts.chip);
+    // 1.37.0: cash the enemy team spent this round.
+    const std::wstring spent = enemy_spent_text(eco.spent, eco.have_spent);
+    const SizeF spent_sz = spent.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, spent, fonts.chip);
     const float pad_x = 11.0f;
     const float h = 28.0f;
     const float r = h * 0.5f;
@@ -2465,6 +2560,7 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
     const float w = pad_x + dot + gap + title_sz.Width + gap + money_sz.Width + gap + sep_sz.Width +
                     gap + alive_sz.Width +
                     (gear.empty() ? 0.0f : gap + sep_sz.Width + gap + gear_sz.Width) +
+                    (spent.empty() ? 0.0f : gap + sep_sz.Width + gap + spent_sz.Width) +
                     (buy.show ? gap + sep_sz.Width + gap + buy_sz.Width : 0.0f) +
                     (loss.empty() ? 0.0f : gap + sep_sz.Width + gap + loss_sz.Width) + pad_x;
     const EspRect pill{14.0f, player_table_bottom(snap, cfg.player_table), w, h};
@@ -2507,6 +2603,17 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
                   EspRect{cx, pill.y, gear_sz.Width + 2.0f, h}, StringAlignmentNear,
                   StringAlignmentCenter, false);
         cx += gear_sz.Width;
+    }
+    if (!spent.empty()) {
+        cx += gap;
+        draw_text(g, sep, fonts.chip, rgba(muted, alpha),
+                  EspRect{cx, pill.y, sep_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        cx += sep_sz.Width + gap;
+        draw_text(g, spent, fonts.chip, rgba(Rgba{186, 170, 255, 255}, alpha),
+                  EspRect{cx, pill.y, spent_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        cx += spent_sz.Width;
     }
     if (buy.show) {
         cx += gap;
@@ -3627,13 +3734,19 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         draw_round_hud(g, snap, fonts, W, anim.match_alpha, anim.time, cfg.animations);
     }
 
+    if (anim.match_status_alpha > 0.01f) {
+        draw_match_status_pill(g, snap, fonts, W, anim.match_status_alpha, anim.time, cfg.animations);
+    }
+
     if (anim.history_alpha > 0.01f) {
-        const float history_top = 54.0f + 50.0f * (cfg.round_hud ? anim.match_alpha : 0.0f);
+        const float history_top = 54.0f + 50.0f * (cfg.round_hud ? anim.match_alpha : 0.0f) +
+                                  26.0f * anim.match_status_alpha;
         draw_round_history(g, snap, fonts, W, history_top, anim.history_alpha);
     }
 
     if (anim.bomb_alpha > 0.01f) {
         const float bomb_top = 54.0f + 50.0f * (cfg.round_hud ? anim.match_alpha : 0.0f) +
+                               26.0f * anim.match_status_alpha +
                                30.0f * (cfg.round_history ? anim.history_alpha : 0.0f);
         const float bomb_dist =
             snap.has_local ? distance_3d(anim.last_bomb.origin, snap.local_origin) : -1.0f;
@@ -3642,7 +3755,7 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     }
 
     if (anim.round_end_alpha > 0.01f) {
-        draw_round_end_banner(g, snap, cfg, fonts, W, H, anim.round_end_alpha, anim.time,
+        draw_round_end_banner(g, snap, cfg, anim, fonts, W, H, anim.round_end_alpha, anim.time,
                               cfg.animations);
     }
 

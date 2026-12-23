@@ -336,6 +336,11 @@ int main(int argc, char** argv) {
     bool kill_feed = false;
     bool kill_feed_radar = false;
     bool you_died = false;
+    bool match_point = false;
+    bool overtime = false;
+    bool round_end_mvp = false;
+    bool bomb_events = false;
+    bool radar_aim = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -462,6 +467,14 @@ int main(int argc, char** argv) {
             kill_feed_radar = true;
         }
         else if (a == "--you-died") you_died = true;
+        else if (a == "--match-point") match_point = true;
+        else if (a == "--overtime") overtime = true;
+        else if (a == "--round-end-mvp") round_end_mvp = true;
+        else if (a == "--bomb-events") bomb_events = true;
+        else if (a == "--radar-aim") {
+            radar = true;
+            radar_aim = true;
+        }
         else out_path = a;
     }
 
@@ -492,7 +505,8 @@ int main(int argc, char** argv) {
         equipment || dropped_ammo || death_weapon || radar_enemy_fov || jump || clutch || stats ||
         table || nade_predict || last_seen_screen || round_end || round_history || table_stats ||
         team_utility || team_utility_none || round_damage || round_damage_speed ||
-        round_end_damage || utility_stack || kill_feed || kill_feed_radar || you_died) {
+        round_end_damage || utility_stack || kill_feed || kill_feed_radar || you_died ||
+        match_point || overtime || round_end_mvp || bomb_events) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -578,6 +592,16 @@ int main(int argc, char** argv) {
     if (round_end_damage) {
         cfg.round_end = true;
         cfg.round_hud = true;
+    }
+    if (match_point || overtime) cfg.round_hud = true;
+    if (round_end_mvp) {
+        cfg.round_end = true;
+        cfg.round_hud = true;
+        cfg.round_damage = true;
+    }
+    if (bomb_events) {
+        cfg.event_log = true;
+        cfg.bomb = false;
     }
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
@@ -809,6 +833,11 @@ int main(int argc, char** argv) {
         const int gear[5] = {4200, 4750, 3900, 2100, 800};
         for (int i = 0; i < 5 && i < snap.player_count; ++i) {
             snap.players[i].equipment_value = gear[i];
+        }
+        // 1.37.0: cash spent this round for the SPENT segment.
+        const int spent[5] = {4700, 5200, 4300, 2500, 800};
+        for (int i = 0; i < 5 && i < snap.player_count; ++i) {
+            snap.players[i].spent = spent[i];
         }
         // 1.35.0: loss counters for the loss bonus segment.
         snap.match.valid = true;
@@ -1044,6 +1073,11 @@ int main(int argc, char** argv) {
         snap.players[4].yaw = 270.0f;
         snap.players[4].has_angles = true;
     }
+    if (radar_aim) {
+        // 1.37.0: one enemy aims at you, so the radar dot gets the aim ring.
+        const Vec3 local_eye{snap.local_origin.x, snap.local_origin.y, snap.local_origin.z + 64.0f};
+        aim_player_at_local(snap.players[0], local_eye);
+    }
     if (spectators) {
         const char* names[] = {"Vitaliy", "s1mple", "device", "NiKo", "ropz", "rofl"};
         const uint8_t modes[] = {2, 3, 2, 4, 3, 2};
@@ -1119,6 +1153,46 @@ int main(int argc, char** argv) {
         snap.match.end_reason = 7;
         snap.match.have_round_end = true;
     }
+    if (match_point || overtime) {
+        // 1.37.0: match point and overtime pill under the round HUD.
+        snap.match.valid = true;
+        snap.match.round_number = overtime ? 29 : 22;
+        snap.match.score_t = overtime ? 15 : 12;
+        snap.match.score_ct = overtime ? 14 : 9;
+        snap.match.have_scores = true;
+        snap.match.round_time = 115;
+        snap.match.round_start = snap.curtime - 33.0f;
+        snap.match.overtime = overtime ? 1 : 0;
+    }
+    if (round_end_mvp) {
+        // 1.37.0: round end banner with score, damage and the MVP line.
+        snap.match.valid = true;
+        snap.match.round_number = 5;
+        snap.match.score_t = 2;
+        snap.match.score_ct = 4;
+        snap.match.have_scores = true;
+        snap.match.round_time = 99;
+        snap.match.round_start = 1.0f;
+        snap.match.win_status = 3;
+        snap.match.win_reason = 7;
+        snap.match.winner_team = 3;
+        snap.match.end_reason = 7;
+        snap.match.have_round_end = true;
+        snap.local_round_damage = 145.0f;
+        snap.local_round_kills = 2;
+        snap.local_round_hs = 1;
+        snap.players[1].mvps = 2;
+    }
+    if (bomb_events) {
+        // 1.37.0: round 5 with the bomb dropped, picked up and planted.
+        snap.match.valid = true;
+        snap.match.round_number = 5;
+        snap.match.round_time = 115;
+        snap.match.round_start = snap.curtime - 33.0f;
+        snap.match.have_bomb_dropped = true;
+        snap.match.bomb_dropped = false;
+        snap.bomb.valid = false;
+    }
     if (you_died) {
         // 1.36.0: round 8 is running when the local player dies.
         snap.match.valid = true;
@@ -1158,6 +1232,22 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 20; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
     } else {
         for (int i = 0; i < 40; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+        if (round_end_mvp) {
+            snap.players[1].mvps = 3;
+            snap.players[1].mvp_reason = 1;
+            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+        }
+        if (bomb_events) {
+            snap.match.bomb_dropped = true;
+            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            snap.match.bomb_dropped = false;
+            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            snap.bomb.valid = true;
+            snap.bomb.site = 0;
+            snap.bomb.blow_time = snap.curtime + 35.0f;
+            snap.bomb.timer_length = 40.0f;
+            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+        }
         if (bullet_tracers) {
             const int shooters[3] = {0, 3, 4};
             for (int k = 0; k < 3; ++k) snap.players[shooters[k]].shots_fired = 6;

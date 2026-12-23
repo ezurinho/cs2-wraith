@@ -4420,6 +4420,287 @@ __declspec(noinline) void test_table_mvp_round() {
     check(local_ok && enemy_ok, "player table rows carry MVPs");
 }
 
+// 1.37.0: overtime and match point pill under the round HUD.
+__declspec(noinline) void test_match_point_round() {
+    using namespace wraith;
+    check(match_target_wins(0) == 13 && match_target_wins(1) == 16 && match_target_wins(2) == 19,
+          "match target wins by overtime");
+    check(match_target_wins(-2) == 13, "negative overtime uses regulation target");
+
+    MatchInfo m;
+    check(match_point_team(m) == 0 && !match_status_visible(m), "no match point without a match");
+    m.valid = true;
+    check(match_point_team(m) == 0, "no match point without scores");
+    m.have_scores = true;
+    m.score_t = 12;
+    m.score_ct = 9;
+    check(match_point_team(m) == 2, "T at 12 is match point");
+    check(match_status_visible(m), "match point pill shows");
+    check(match_status_text(m) == L"MATCH POINT", "match point text");
+    m.score_t = 9;
+    m.score_ct = 12;
+    check(match_point_team(m) == 3, "CT at 12 is match point");
+    m.score_t = 12;
+    m.score_ct = 12;
+    check(match_point_team(m) == 0, "12-12 is not match point");
+    check(!match_status_visible(m), "12-12 hides the pill");
+    m.score_t = 13;
+    m.score_ct = 9;
+    check(match_point_team(m) == 0, "13 wins is not match point");
+    m.score_t = 11;
+    m.score_ct = 12;
+    check(match_point_team(m) == 3, "CT at 12 with T 11 is match point");
+    m.warmup = true;
+    check(match_point_team(m) == 0 && !match_status_visible(m), "warmup hides match point");
+    m.warmup = false;
+
+    m.overtime = 1;
+    m.score_t = 15;
+    m.score_ct = 14;
+    check(match_point_team(m) == 2, "OT1 T at 15 is match point");
+    check(match_overtime_text(1) == L"OT 1" && match_overtime_text(2) == L"OT 2" &&
+              match_overtime_text(0).empty() && match_overtime_text(-1).empty(),
+          "overtime text");
+    check(match_overtime_text(50) == L"OT 20", "overtime text is capped");
+    check(match_status_text(m) == L"OT 1 \u00B7 MATCH POINT", "overtime match point text");
+    m.score_t = 14;
+    m.score_ct = 13;
+    check(match_point_team(m) == 0 && match_status_visible(m), "OT1 without match point still shows");
+    check(match_status_text(m) == L"OT 1", "overtime only text");
+    m.score_t = 15;
+    m.score_ct = 15;
+    check(match_point_team(m) == 0, "15-15 in OT1 is not match point");
+    m.overtime = 2;
+    m.score_t = 18;
+    m.score_ct = 17;
+    check(match_point_team(m) == 2, "OT2 T at 18 is match point");
+
+    Config cfg;
+    cfg.enabled = true;
+    cfg.animations = false;
+    cfg.round_hud = true;
+    Snapshot snap;
+    snap.in_game = true;
+    snap.match.valid = true;
+    snap.match.have_scores = true;
+    snap.match.score_t = 12;
+    snap.match.score_ct = 9;
+    snap.match.round_number = 22;
+    EspAnimator anim;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.match_status_alpha == 1.0f, "animator shows the match point pill");
+    snap.match.score_t = 13;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.match_status_alpha == 0.0f, "animator hides the pill after match point");
+    snap.match.score_t = 12;
+    cfg.round_hud = false;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.match_status_alpha == 0.0f, "round HUD off hides the match point pill");
+}
+
+// 1.37.0: round MVP line in the round end banner.
+__declspec(noinline) void test_round_mvp_round() {
+    using namespace wraith;
+    check(mvp_reason_text(1) == L"MOST KILLS" && mvp_reason_text(2) == L"BOMB DEFUSED" &&
+              mvp_reason_text(3) == L"BOMB PLANTED",
+          "MVP reason text");
+    check(mvp_reason_text(0).empty() && mvp_reason_text(9).empty(), "unknown MVP reason is empty");
+    check(round_end_mvp_text("s1mple", 1) == L"MVP s1mple \u00B7 MOST KILLS", "MVP line text");
+    check(round_end_mvp_text("s1mple", 0) == L"MVP s1mple", "MVP line without a reason");
+    check(round_end_mvp_text("", 1).empty() && round_end_mvp_text(nullptr, 1).empty(),
+          "MVP line needs a name");
+
+    Config cfg;
+    cfg.enabled = true;
+    cfg.animations = false;
+    cfg.round_end = true;
+    Snapshot snap;
+    snap.in_game = true;
+    snap.curtime = 100.0f;
+    snap.match.valid = true;
+    snap.match.round_number = 5;
+    snap.match.score_t = 2;
+    snap.match.score_ct = 4;
+    snap.match.have_scores = true;
+    snap.match.win_status = 3;
+    snap.match.win_reason = 7;
+    snap.match.winner_team = 3;
+    snap.match.end_reason = 7;
+    snap.match.have_round_end = true;
+    PlayerEsp p{};
+    p.index = 1;
+    p.team = 3;
+    p.health = 100;
+    std::snprintf(p.name, sizeof(p.name), "s1mple");
+    p.mvps = 2;
+    p.mvp_reason = 1;
+    snap.players[snap.player_count++] = p;
+    EspAnimator anim;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(!anim.mvp_valid, "first MVP count does not trigger the banner");
+    snap.players[0].mvps = 3;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.mvp_valid && anim.mvp_round == 5 && std::string(anim.mvp_name) == "s1mple" &&
+              anim.mvp_reason == 1,
+          "MVP count going up sets the round MVP");
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.mvp_valid && std::string(anim.mvp_name) == "s1mple", "MVP stays for the round");
+    snap.match.round_number = 6;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(!anim.mvp_valid, "new round clears the round MVP");
+    snap.players[0].mvps = 0;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(!anim.mvp_valid, "MVP count going down does not trigger the banner");
+
+    Snapshot local;
+    local.in_game = true;
+    local.curtime = 100.0f;
+    local.has_local = true;
+    local.local_has_info = true;
+    std::snprintf(local.local_name, sizeof(local.local_name), "me");
+    local.local_mvps = 4;
+    local.local_mvp_reason = 2;
+    local.match.valid = true;
+    local.match.round_number = 7;
+    local.match.have_round_end = true;
+    EspAnimator lanim;
+    lanim.update(local, cfg, 1920.0f, 1080.0f, 0.05f);
+    local.local_mvps = 5;
+    lanim.update(local, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(lanim.mvp_valid && std::string(lanim.mvp_name) == "me" && lanim.mvp_reason == 2 &&
+              lanim.mvp_round == 7,
+          "local MVP count going up sets the round MVP");
+}
+
+// 1.37.0: enemy cash spent this round in the economy pill.
+__declspec(noinline) void test_enemy_spent_round() {
+    using namespace wraith;
+    Snapshot snap;
+    snap.local_team = 2;
+    PlayerEsp e1{};
+    e1.team = 3;
+    e1.health = 100;
+    e1.money = 4000;
+    e1.spent = 4700;
+    snap.players[snap.player_count++] = e1;
+    PlayerEsp e2{};
+    e2.team = 3;
+    e2.health = 80;
+    e2.money = 3000;
+    e2.spent = 5200;
+    snap.players[snap.player_count++] = e2;
+    PlayerEsp dead{};
+    dead.team = 3;
+    dead.health = 0;
+    dead.money = 9000;
+    dead.spent = 9000;
+    snap.players[snap.player_count++] = dead;
+    PlayerEsp mate{};
+    mate.team = 2;
+    mate.health = 100;
+    mate.money = 2000;
+    mate.spent = 3000;
+    mate.teammate = true;
+    snap.players[snap.player_count++] = mate;
+    const EnemyEconomy eco = enemy_economy(snap);
+    check(eco.alive == 2 && eco.money == 7000, "enemy economy counts alive enemies only");
+    check(eco.have_spent && eco.spent == 9900, "enemy spent sums the alive enemies");
+    check(enemy_spent_text(eco.spent, eco.have_spent) == L"SPENT $9900", "enemy spent text");
+    check(enemy_spent_text(0, true) == L"SPENT $0", "enemy spent text at zero");
+    check(enemy_spent_text(500, false).empty(), "enemy spent text hidden without a value");
+
+    Snapshot unknown;
+    unknown.local_team = 2;
+    PlayerEsp u{};
+    u.team = 3;
+    u.health = 100;
+    u.spent = -1;
+    unknown.players[unknown.player_count++] = u;
+    const EnemyEconomy ueco = enemy_economy(unknown);
+    check(ueco.alive == 1 && !ueco.have_spent && ueco.spent == 0,
+          "enemy spent stays off without spent values");
+    check(enemy_spent_text(ueco.spent, ueco.have_spent).empty(), "no spent text without values");
+}
+
+// 1.37.0: radar ring for an enemy aiming at you.
+__declspec(noinline) void test_radar_aim_ring() {
+    using namespace wraith;
+    PlayerEsp p{};
+    check(radar_player_ring(p) == 0, "plain player has no radar ring");
+    p.aiming_at_you = true;
+    check(radar_player_ring(p) == 3, "aiming player gets the aim ring");
+    p.has_c4 = true;
+    check(radar_player_ring(p) == 3, "aim ring beats the C4 ring");
+    p.defusing = true;
+    check(radar_player_ring(p) == 2, "defuse ring beats the aim ring");
+    p.defusing = false;
+    p.aiming_at_you = false;
+    check(radar_player_ring(p) == 1, "C4 carrier keeps the C4 ring");
+}
+
+// 1.37.0: C4 dropped and picked up rows in the event log.
+__declspec(noinline) void test_bomb_events_round() {
+    using namespace wraith;
+    Config cfg;
+    cfg.enabled = true;
+    cfg.animations = false;
+    cfg.event_log = true;
+    Snapshot snap;
+    snap.in_game = true;
+    snap.curtime = 100.0f;
+    snap.match.valid = true;
+    snap.match.round_number = 5;
+    snap.match.have_bomb_dropped = true;
+    snap.match.bomb_dropped = false;
+    EspAnimator anim;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    bool dropped = false;
+    for (int i = 0; i < anim.event_count; ++i) {
+        if (anim.events[i].text == L"C4 DROPPED") dropped = true;
+    }
+    check(!dropped, "no C4 dropped row before the bomb is dropped");
+    snap.match.bomb_dropped = true;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.event_count > 0 && anim.events[0].text == L"C4 DROPPED", "C4 dropped row");
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.events[0].text == L"C4 DROPPED" && anim.events[1].text == L"ROUND 5",
+          "C4 dropped row does not repeat");
+    snap.match.bomb_dropped = false;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.events[0].text == L"C4 PICKED UP" && anim.events[1].text == L"C4 DROPPED",
+          "C4 picked up row");
+    snap.match.bomb_dropped = true;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    snap.bomb.valid = true;
+    snap.bomb.blow_time = snap.curtime + 35.0f;
+    snap.match.bomb_dropped = false;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.events[0].text == L"C4 PLANTED A" && anim.events[1].text == L"C4 DROPPED",
+          "planted bomb does not log a pickup");
+    snap.match.round_number = 6;
+    snap.bomb.valid = false;
+    snap.match.bomb_dropped = false;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.events[0].text == L"ROUND 6", "new round clears the bomb dropped state");
+    snap.match.bomb_dropped = true;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.05f);
+    check(anim.events[0].text == L"C4 DROPPED", "bomb dropped works again in the new round");
+
+    Snapshot no_off;
+    no_off.in_game = true;
+    no_off.curtime = 100.0f;
+    no_off.match.valid = true;
+    no_off.match.round_number = 5;
+    no_off.match.bomb_dropped = true;
+    EspAnimator no_anim;
+    no_anim.update(no_off, cfg, 1920.0f, 1080.0f, 0.05f);
+    bool any_dropped = false;
+    for (int i = 0; i < no_anim.event_count; ++i) {
+        if (no_anim.events[i].text == L"C4 DROPPED") any_dropped = true;
+    }
+    check(!any_dropped, "no C4 dropped row without the offset");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -4545,6 +4826,11 @@ int main(int argc, char** argv) {
     check(off.haveKillerIndex && off.killerIndex > 0, "killer index offset present");
     check(off.haveEquipmentValue && off.equipmentValue > 0, "equipment value offset present");
     check(off.haveMvps && off.mvps > 0, "MVP offset present");
+    // 1.37.0: overtime, MVP reason, cash spent and bomb dropped fields.
+    check(off.haveOvertime && off.overtimePlaying > 0, "overtime offset present");
+    check(off.haveMvpReason && off.mvpReason > 0, "MVP reason offset present");
+    check(off.haveMoneySpent && off.moneySpent > 0, "cash spent offset present");
+    check(off.haveBombDropped && off.bombDropped > 0, "bomb dropped offset present");
     // An offsets file without the optional fields still loads, features off.
     {
         std::ifstream src(offsets_path);
@@ -4730,6 +5016,42 @@ int main(int argc, char** argv) {
                       no_mvp.haveKillerIndex,
                   "missing MVP field loads with the MVP column off");
         }
+        {
+            const std::string no_ot_text = strip_field(original, "C_CSGameRules.m_nOvertimePlaying");
+            const auto no_ot_path = tmp_dir / "no-overtime-offsets.json";
+            std::ofstream(no_ot_path) << no_ot_text;
+            Offsets no_ot;
+            check(no_ot.load(no_ot_path, soft_err) && !no_ot.haveOvertime && no_ot.haveMvpReason,
+                  "missing overtime loads with the match point pill off");
+        }
+        {
+            const std::string no_reason_text = strip_field(original, "CCSPlayerController.m_eMvpReason");
+            const auto no_reason_path = tmp_dir / "no-mvp-reason-offsets.json";
+            std::ofstream(no_reason_path) << no_reason_text;
+            Offsets no_reason;
+            check(no_reason.load(no_reason_path, soft_err) && !no_reason.haveMvpReason &&
+                      no_reason.haveOvertime,
+                  "missing MVP reason loads with the MVP line off");
+        }
+        {
+            const std::string no_spent_text =
+                strip_field(original, "CCSPlayerController_InGameMoneyServices.m_iCashSpentThisRound");
+            const auto no_spent_path = tmp_dir / "no-money-spent-offsets.json";
+            std::ofstream(no_spent_path) << no_spent_text;
+            Offsets no_spent;
+            check(no_spent.load(no_spent_path, soft_err) && !no_spent.haveMoneySpent &&
+                      no_spent.haveOvertime,
+                  "missing cash spent loads with the spent segment off");
+        }
+        {
+            const std::string no_dropped_text = strip_field(original, "C_CSGameRules.m_bBombDropped");
+            const auto no_dropped_path = tmp_dir / "no-bomb-dropped-offsets.json";
+            std::ofstream(no_dropped_path) << no_dropped_text;
+            Offsets no_dropped;
+            check(no_dropped.load(no_dropped_path, soft_err) && !no_dropped.haveBombDropped &&
+                      no_dropped.haveOvertime,
+                  "missing bomb dropped loads with the bomb events off");
+        }
 
         std::string none_text = original;
         for (const char* key : {"C_CSPlayerPawn.m_flFlashDuration", "C_CSPlayerPawn.m_bIsScoped",
@@ -4784,7 +5106,11 @@ int main(int argc, char** argv) {
                                 "C_CSGameRules.m_iNumConsecutiveTerroristLoses",
                                 "C_CSPlayerPawn.m_nLastKillerIndex",
                                 "C_CSPlayerPawn.m_unCurrentEquipmentValue",
-                                "CCSPlayerController.m_iMVPs"}) {
+                                "CCSPlayerController.m_iMVPs",
+                                "C_CSGameRules.m_nOvertimePlaying",
+                                "CCSPlayerController.m_eMvpReason",
+                                "CCSPlayerController_InGameMoneyServices.m_iCashSpentThisRound",
+                                "C_CSGameRules.m_bBombDropped"}) {
             none_text = strip_field(none_text, key);
         }
         {
@@ -4815,7 +5141,9 @@ int main(int argc, char** argv) {
                   !none.haveRoundResults && !none.haveMatchDamage && !none.haveMatchHeadshots &&
                   !none.haveRoundDamage && !none.haveRoundKills &&
                   !none.haveRoundKillsHeadshots && !none.haveLossBonus &&
-                  !none.haveKillerIndex && !none.haveEquipmentValue && !none.haveMvps,
+                  !none.haveKillerIndex && !none.haveEquipmentValue && !none.haveMvps &&
+                  !none.haveOvertime && !none.haveMvpReason && !none.haveMoneySpent &&
+                  !none.haveBombDropped,
               "all optional fields absent loads with features off");
         check(none.pawnHealth == off.pawnHealth && none.entityStride == off.entityStride,
               "core fields still load without optional fields");
@@ -5520,6 +5848,11 @@ int main(int argc, char** argv) {
     test_enemy_gear_round();
     test_round_end_score_round();
     test_table_mvp_round();
+    test_match_point_round();
+    test_round_mvp_round();
+    test_enemy_spent_round();
+    test_radar_aim_ring();
+    test_bomb_events_round();
 
     // ---- world to screen ----
     {
@@ -6033,7 +6366,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.36.0"},
+            {"tag_name", "v1.37.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -6045,7 +6378,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.36.0" && info.tag == "v1.36.0", "release version from tag");
+        check(info.version == "1.37.0" && info.tag == "v1.37.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -6123,16 +6456,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.36.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.37.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.36.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.37.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.36.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.37.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -6165,13 +6498,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.36.0",
+            check(res.state == UpdateResult::State::Staged && res.version == "1.37.0",
                   ("check_and_stage stages 1.33.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.36.0", "staged_update_version reads 1.33.0");
+            check(staged_update_version(stage_dir) == "1.37.0", "staged_update_version reads 1.33.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.36.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.37.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -6325,7 +6658,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.36.0";
+            uopt.current_version = "1.37.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -6337,7 +6670,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.37.0";
+            uopt.current_version = "1.38.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -6354,13 +6687,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.36.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.37.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.36.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.37.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -6369,39 +6702,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.36.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.37.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.36.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.37.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.36.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.37.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.37.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.38.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.36.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.37.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.36.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.37.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.36.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.37.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

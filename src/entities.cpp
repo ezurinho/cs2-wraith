@@ -319,6 +319,18 @@ bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& of
         if (proc.read(rules + off.lossBonusCT, ctl) && ctl >= 0 && ctl <= 20) m.ct_losses = ctl;
         if (proc.read(rules + off.lossBonusT, tl) && tl >= 0 && tl <= 20) m.t_losses = tl;
     }
+    // 1.37.0: overtime index and bomb dropped state.
+    if (off.haveOvertime) {
+        int ot = 0;
+        if (proc.read(rules + off.overtimePlaying, ot) && ot >= 0 && ot <= 20) m.overtime = ot;
+    }
+    if (off.haveBombDropped) {
+        uint8_t dropped = 0;
+        if (proc.read(rules + off.bombDropped, dropped)) {
+            m.bomb_dropped = dropped != 0;
+            m.have_bomb_dropped = true;
+        }
+    }
     m.have_round_end = off.haveRoundWinStatus || off.haveRoundEndWinner;
     out = m;
     return true;
@@ -560,6 +572,12 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         int mvp = -1;
         if (proc.read(local_controller + off.mvps, mvp) && mvp >= 0 && mvp <= 999) {
             out.local_mvps = mvp;
+        }
+    }
+    if (off.haveMvpReason) {
+        int reason = -1;
+        if (proc.read(local_controller + off.mvpReason, reason) && reason >= 0 && reason <= 20) {
+            out.local_mvp_reason = reason;
         }
     }
     if (off.haveActionTracking && off.haveRoundDamage) {
@@ -808,6 +826,12 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         uintptr_t money_services = 0;
         if (proc.read(controller + off.controllerMoneyServices, money_services) && money_services != 0) {
             proc.read(money_services + off.moneyAccount, p.money);
+            if (off.haveMoneySpent) {
+                int spent = -1;
+                if (proc.read(money_services + off.moneySpent, spent) && spent >= 0 && spent <= 100000) {
+                    p.spent = spent;
+                }
+            }
         }
         int kills = -1;
         int deaths = -1;
@@ -824,6 +848,12 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         if (off.haveMvps) {
             int mvp = -1;
             if (proc.read(controller + off.mvps, mvp) && mvp >= 0 && mvp <= 999) p.mvps = mvp;
+        }
+        if (off.haveMvpReason) {
+            int reason = -1;
+            if (proc.read(controller + off.mvpReason, reason) && reason >= 0 && reason <= 20) {
+                p.mvp_reason = reason;
+            }
         }
         if (off.haveEquipmentValue) {
             uint16_t eq = 0;

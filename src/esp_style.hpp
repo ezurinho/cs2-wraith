@@ -1375,6 +1375,8 @@ struct EnemyEconomy {
     int money = 0;
     int gear = 0;         // 1.36.0: equipment value of the alive enemies
     bool have_gear = false;  // 1.36.0: at least one enemy has a gear value
+    int spent = 0;        // 1.37.0: cash spent this round by the alive enemies
+    bool have_spent = false;  // 1.37.0: at least one enemy has a spent value
 };
 
 inline EnemyEconomy enemy_economy(const Snapshot& snap) {
@@ -1389,6 +1391,10 @@ inline EnemyEconomy enemy_economy(const Snapshot& snap) {
             out.gear += p.equipment_value;
             out.have_gear = true;
         }
+        if (p.spent >= 0) {
+            out.spent += p.spent;
+            out.have_spent = true;
+        }
     }
     return out;
 }
@@ -1401,6 +1407,12 @@ inline std::wstring money_text(int money) {
 inline std::wstring enemy_gear_text(int gear, bool have) {
     if (!have) return L"";
     return L"GEAR " + money_text(std::max(0, gear));
+}
+
+// 1.37.0: cash the enemy team spent this round.
+inline std::wstring enemy_spent_text(int spent, bool have) {
+    if (!have) return L"";
+    return L"SPENT " + money_text(std::max(0, spent));
 }
 
 // 1.24.0: likely next buy of the enemy team from the money per alive player.
@@ -1684,6 +1696,7 @@ inline bool radar_world_visible(const WorldEsp& w, const Config& cfg, bool bomb_
 // 1.11.0: ring around a radar player dot. 0 none, 1 holds the C4, 2 defusing.
 inline int radar_player_ring(const PlayerEsp& p) {
     if (p.defusing) return 2;
+    if (p.aiming_at_you) return 3;
     if (p.has_c4) return 1;
     return 0;
 }
@@ -1852,6 +1865,57 @@ inline bool round_end_score_visible(const MatchInfo& m) {
 inline std::wstring round_end_score_text(int score_t, int score_ct) {
     return L"T " + std::to_wstring(std::max(0, score_t)) + L" - " +
            std::to_wstring(std::max(0, score_ct)) + L" CT";
+}
+
+// 1.37.0: overtime and match point. Regulation is first to 13; overtime k
+// is first to 13 + 3 * k (OT1 first to 16, OT2 first to 19).
+inline int match_target_wins(int overtime) {
+    return 13 + 3 * std::max(0, overtime);
+}
+
+inline int match_point_team(const MatchInfo& m) {
+    if (!m.valid || m.warmup || !m.have_scores) return 0;
+    const int target = match_target_wins(m.overtime);
+    if (m.score_t == target - 1 && m.score_ct < target - 1) return 2;
+    if (m.score_ct == target - 1 && m.score_t < target - 1) return 3;
+    return 0;
+}
+
+inline std::wstring match_overtime_text(int overtime) {
+    if (overtime <= 0) return L"";
+    return L"OT " + std::to_wstring(std::min(overtime, 20));
+}
+
+inline bool match_status_visible(const MatchInfo& m) {
+    return m.valid && !m.warmup && (m.overtime > 0 || match_point_team(m) != 0);
+}
+
+inline std::wstring match_status_text(const MatchInfo& m) {
+    const std::wstring ot = match_overtime_text(m.overtime);
+    const bool mp = match_point_team(m) != 0;
+    if (!ot.empty() && mp) return ot + L" \u00B7 MATCH POINT";
+    if (!ot.empty()) return ot;
+    if (mp) return L"MATCH POINT";
+    return L"";
+}
+
+// 1.37.0: round MVP reason from m_eMvpReason (1 most kills, 2 bomb
+// defused, 3 bomb planted).
+inline std::wstring mvp_reason_text(int reason) {
+    switch (reason) {
+        case 1: return L"MOST KILLS";
+        case 2: return L"BOMB DEFUSED";
+        case 3: return L"BOMB PLANTED";
+        default: return L"";
+    }
+}
+
+inline std::wstring round_end_mvp_text(const char* name, int reason) {
+    if (name == nullptr || name[0] == '\0') return L"";
+    std::wstring out = L"MVP " + widen_ascii(name);
+    const std::wstring r = mvp_reason_text(reason);
+    if (!r.empty()) out += L" \u00B7 " + r;
+    return out;
 }
 
 // 1.34.0: round history strip. Codes from m_iMatchStats_RoundResults:
@@ -2212,6 +2276,18 @@ struct EspAnimator {
     int kill_count = 0;
     float kill_feed_alpha = 0.0f;
     float last_local_death_time = 0.0f;
+    // 1.37.0: match point pill, round MVP and bomb dropped events.
+    float match_status_alpha = 0.0f;
+    bool mvp_valid = false;
+    int mvp_round = 0;
+    char mvp_name[48]{};
+    int mvp_reason = -1;
+    std::array<int, kMaxPlayers> prev_mvps{};
+    std::array<bool, kMaxPlayers> mvps_seen{};
+    int prev_local_mvps = 0;
+    bool local_mvps_seen = false;
+    bool event_bomb_dropped = false;
+    bool has_event_bomb_dropped = false;
     // 1.29.0: event log card and transition state.
     std::array<LogEvent, kEventLogMax> events{};
     int event_count = 0;
@@ -2323,6 +2399,10 @@ struct EspAnimator {
         const bool match_on = draw_enabled && cfg.round_hud && snap.match.valid;
         match_alpha = animate ? exp_approach(match_alpha, match_on ? 1.0f : 0.0f, dt, 0.10f)
                               : (match_on ? 1.0f : 0.0f);
+        const bool match_status_on = draw_enabled && cfg.round_hud && match_status_visible(snap.match);
+        match_status_alpha = animate
+                                 ? exp_approach(match_status_alpha, match_status_on ? 1.0f : 0.0f, dt, 0.10f)
+                                 : (match_status_on ? 1.0f : 0.0f);
         const int re_winner = round_end_winner(snap.match);
         const bool re_on = draw_enabled && cfg.round_end && re_winner != 0 &&
                            !snap.match.freeze && !snap.match.warmup;
@@ -2341,6 +2421,40 @@ struct EspAnimator {
         const bool re_show = re_on && round_end_age < kRoundEndSeconds;
         round_end_alpha = animate ? exp_approach(round_end_alpha, re_show ? 1.0f : 0.0f, dt, 0.08f)
                                   : (re_show ? 1.0f : 0.0f);
+        // 1.37.0: round MVP from the MVP count going up at round end.
+        if (snap.match.valid && !snap.match.warmup && snap.match.round_number > 0) {
+            if (mvp_valid && mvp_round != snap.match.round_number) {
+                mvp_valid = false;
+                mvp_name[0] = '\0';
+                mvp_reason = -1;
+            }
+            for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
+                const PlayerEsp& p = snap.players[i];
+                if (p.mvps < 0) continue;
+                if (mvps_seen[i] && p.mvps > prev_mvps[i]) {
+                    std::snprintf(mvp_name, sizeof(mvp_name), "%s", p.name);
+                    mvp_reason = p.mvp_reason;
+                    mvp_round = snap.match.round_number;
+                    mvp_valid = mvp_name[0] != '\0';
+                }
+                prev_mvps[i] = p.mvps;
+                mvps_seen[i] = true;
+            }
+            if (snap.local_mvps >= 0) {
+                if (local_mvps_seen && snap.local_mvps > prev_local_mvps) {
+                    std::snprintf(mvp_name, sizeof(mvp_name), "%s", snap.local_name);
+                    mvp_reason = snap.local_mvp_reason;
+                    mvp_round = snap.match.round_number;
+                    mvp_valid = mvp_name[0] != '\0';
+                }
+                prev_local_mvps = snap.local_mvps;
+                local_mvps_seen = true;
+            }
+        } else {
+            mvp_valid = false;
+            mvp_name[0] = '\0';
+            mvp_reason = -1;
+        }
         const bool history_on =
             draw_enabled && cfg.round_history && !round_history_items(snap.match).empty();
         history_alpha = animate ? exp_approach(history_alpha, history_on ? 1.0f : 0.0f, dt, 0.10f)
@@ -2396,6 +2510,8 @@ struct EspAnimator {
             kill_count = 0;
             kill_feed_alpha = 0.0f;
             last_local_death_time = 0.0f;
+            event_bomb_dropped = false;
+            has_event_bomb_dropped = false;
         } else {
             int keep = 0;
             for (int i = 0; i < event_count; ++i) {
@@ -2414,6 +2530,8 @@ struct EspAnimator {
                         last_death_time.fill(0.0f);
                         kill_count = 0;
                         last_local_death_time = 0.0f;
+                        event_bomb_dropped = false;
+                        has_event_bomb_dropped = false;
                     }
                     last_round = snap.match.round_number;
                     has_last_round = true;
@@ -2433,6 +2551,22 @@ struct EspAnimator {
             event_bomb_valid = snap.bomb.valid;
             event_bomb_defused = snap.bomb.defused;
             event_bomb_blow = snap.bomb.blow_time;
+            // 1.37.0: C4 dropped and picked up rows from m_bBombDropped.
+            if (snap.match.have_bomb_dropped && snap.match.valid && !snap.match.warmup) {
+                if (!has_event_bomb_dropped) {
+                    event_bomb_dropped = snap.match.bomb_dropped;
+                    has_event_bomb_dropped = true;
+                } else if (snap.match.bomb_dropped && !event_bomb_dropped) {
+                    add_event(L"C4 DROPPED", Rgba{255, 150, 70, 255});
+                    event_bomb_dropped = true;
+                } else if (!snap.match.bomb_dropped && event_bomb_dropped) {
+                    if (!snap.bomb.valid) add_event(L"C4 PICKED UP", Rgba{255, 150, 70, 255});
+                    event_bomb_dropped = false;
+                }
+            } else {
+                has_event_bomb_dropped = false;
+                event_bomb_dropped = false;
+            }
             if (has_last_local_alive && last_local_alive && !snap.local_alive) {
                 if (snap.has_local_dead) {
                     add_event(death_event_text("YOU", snap.local_dead.headshot,

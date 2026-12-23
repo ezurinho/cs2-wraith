@@ -280,6 +280,11 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveKillerIndex = pullFieldOptional(fields, "C_CSPlayerPawn.m_nLastKillerIndex", killerIndex);
     haveEquipmentValue = pullFieldOptional(fields, "C_CSPlayerPawn.m_unCurrentEquipmentValue", equipmentValue);
     haveMvps = pullFieldOptional(fields, "CCSPlayerController.m_iMVPs", mvps);
+    // 1.37.0: optional fields — overtime, MVP reason, cash spent and bomb dropped.
+    haveOvertime = pullFieldOptional(fields, "C_CSGameRules.m_nOvertimePlaying", overtimePlaying);
+    haveMvpReason = pullFieldOptional(fields, "CCSPlayerController.m_eMvpReason", mvpReason);
+    haveMoneySpent = pullFieldOptional(fields, "CCSPlayerController_InGameMoneyServices.m_iCashSpentThisRound", moneySpent);
+    haveBombDropped = pullFieldOptional(fields, "C_CSGameRules.m_bBombDropped", bombDropped);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

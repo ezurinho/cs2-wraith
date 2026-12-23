@@ -188,6 +188,15 @@ struct Offsets {
     uint32_t equipmentValue = 0;
     bool haveMvps = false;
     uint32_t mvps = 0;
+    // 1.37.0: optional fields — overtime, MVP reason, cash spent and bomb dropped.
+    bool haveOvertime = false;
+    uint32_t overtimePlaying = 0;
+    bool haveMvpReason = false;
+    uint32_t mvpReason = 0;
+    bool haveMoneySpent = false;
+    uint32_t moneySpent = 0;
+    bool haveBombDropped = false;
+    uint32_t bombDropped = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

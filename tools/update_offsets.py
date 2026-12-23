@@ -99,13 +99,16 @@ OPTIONAL_FIELDS = {
     # 1.30.0: weapon inventory for equipment icons.
     "CPlayer_WeaponServices": ("m_hMyWeapons",),
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
-    # 1.36.0: MVPs for the player table.
+    # 1.36.0: MVPs for the player table. 1.37.0: MVP reason for the banner.
     "CCSPlayerController": (
         "m_bPawnHasDefuser",
         "m_bPawnHasHelmet",
         "m_pActionTrackingServices",
         "m_iMVPs",
+        "m_eMvpReason",
     ),
+    # 1.37.0: cash spent this round for the enemy economy pill.
+    "CCSPlayerController_InGameMoneyServices": ("m_iCashSpentThisRound",),
     # 1.31.0: match K/D/A for the info pill. 1.35.0: round damage and kills.
     "CCSPlayerController_ActionTrackingServices": (
         "m_matchStats",
@@ -151,6 +154,9 @@ OPTIONAL_FIELDS = {
         # 1.35.0: loss bonus for the enemy economy pill.
         "m_iNumConsecutiveCTLoses",
         "m_iNumConsecutiveTerroristLoses",
+        # 1.37.0: overtime for the round HUD and bomb dropped for the event log.
+        "m_nOvertimePlaying",
+        "m_bBombDropped",
     ),
     "C_CSPlayerResource": ("m_bombsiteCenterA", "m_bombsiteCenterB"),
     "C_Team": ("m_iScore",),
