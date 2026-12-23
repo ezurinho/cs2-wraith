@@ -322,6 +322,8 @@ int main(int argc, char** argv) {
     bool clutch = false;
     bool stats = false;
     bool table = false;
+    bool nade_predict = false;
+    bool last_seen_screen = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -427,6 +429,12 @@ int main(int argc, char** argv) {
         else if (a == "--clutch") clutch = true;
         else if (a == "--stats") stats = true;
         else if (a == "--table") table = true;
+        else if (a == "--nade-predict") nade_predict = true;
+        else if (a == "--radar-nade-predict") {
+            radar = true;
+            nade_predict = true;
+        }
+        else if (a == "--last-seen-screen") last_seen_screen = true;
         else out_path = a;
     }
 
@@ -455,7 +463,7 @@ int main(int argc, char** argv) {
         sound_arrows || legit_mode || heard_list || arrow_info || round_hud || round_freeze ||
         radar_sites || callout || air || plant_timer || radar_fov || event_log || reserve_ammo ||
         equipment || dropped_ammo || death_weapon || radar_enemy_fov || jump || clutch || stats ||
-        table) {
+        table || nade_predict || last_seen_screen) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -511,6 +519,14 @@ int main(int argc, char** argv) {
     if (table) {
         cfg.player_table = true;
         cfg.show_team = true;
+    }
+    if (nade_predict) {
+        cfg.nade_predict = true;
+        cfg.grenades = true;
+    }
+    if (last_seen_screen) {
+        cfg.last_seen = true;
+        cfg.spotted_only = true;
     }
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
@@ -855,6 +871,25 @@ int main(int argc, char** argv) {
         flash.detonate_time = snap.curtime + 0.8f;
         snap.world[snap.world_count++] = flash;
     }
+    if (nade_predict) {
+        // 1.33.0: two grenades in the air with velocity for the landing arc.
+        WorldEsp he{};
+        he.kind = WorldKind::HE;
+        he.id = 2001;
+        he.origin = world_at(620.0f, 760.0f, 30.0f);
+        he.detonate_time = snap.curtime + 1.8f;
+        he.velocity = Vec3{327.0f, -226.0f, 0.0f};
+        he.has_velocity = true;
+        snap.world[snap.world_count++] = he;
+        WorldEsp smoke{};
+        smoke.kind = WorldKind::Smoke;
+        smoke.id = 2002;
+        smoke.origin = world_at(1380.0f, 180.0f, 30.0f);
+        smoke.detonate_time = snap.curtime + 1.8f;
+        smoke.velocity = Vec3{291.0f, -194.0f, 0.0f};
+        smoke.has_velocity = true;
+        snap.world[snap.world_count++] = smoke;
+    }
     if (radar_sites) {
         snap.sites.have_a = true;
         snap.sites.a = world_at(300.0f, 300.0f, 30.0f);
@@ -862,7 +897,7 @@ int main(int argc, char** argv) {
         snap.sites.b = world_at(1300.0f, 1050.0f, 30.0f);
     }
     if (radar || radar_fixed || radar_height || radar_sites || look || sound || death || areas ||
-        smoke_chip || world || bullet_tracers || velocity) {
+        smoke_chip || world || bullet_tracers || velocity || nade_predict) {
         scale_scene(snap, 1500.0f);
         snap.local_yaw = 35.0f;
     }
@@ -1101,6 +1136,19 @@ int main(int argc, char** argv) {
             const float px = 1440.0f + 210.0f * s;
             const float py = 460.0f - 160.0f * s - 80.0f * std::sin(3.14159265f * s);
             ft.pts[t] = world_at(px, py, 20.0f);
+        }
+    }
+    if (last_seen_screen) {
+        // 1.33.0: two hidden enemies keep a fading last seen box.
+        const int hidden[2] = {0, 3};
+        const float ages[2] = {1.2f, 2.8f};
+        for (int k = 0; k < 2; ++k) {
+            const PlayerEsp& p = snap.players[hidden[k]];
+            LastSeen& ls = anim.last_seen[p.index];
+            ls.pos = p.origin;
+            ls.head = p.head;
+            ls.time = snap.curtime - ages[k];
+            ls.valid = true;
         }
     }
     if (last_seen) {

@@ -74,6 +74,8 @@ inline Config effective_config(const Config& cfg) {
     out.clutch_esp = false;        // 1.31.0
     out.player_stats = false;      // 1.31.0
     out.player_table = false;      // 1.32.0
+    out.nade_predict = false;      // 1.33.0
+    out.last_seen = false;         // 1.33.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -920,6 +922,13 @@ inline std::wstring bomb_time_text(const BombEsp& b, float curtime) {
     return buf;
 }
 
+// 1.33.0: distance from you to the planted C4, e.g. "18m".
+inline std::wstring bomb_distance_text(float units) {
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"%.0fm", std::max(0.0f, units_to_meters(units)));
+    return buf;
+}
+
 // 1.23.0: edge arrow text for the planted C4.
 inline std::wstring bomb_arrow_label(const BombEsp& b, float curtime) {
     if (b.defused) return L"C4";
@@ -1195,6 +1204,93 @@ inline bool nade_danger(const WorldEsp& w, const Vec3& local, float curtime) {
     return left > 0.0f && left <= kNadeWarnSeconds;
 }
 
+// 1.33.0: grenade landing prediction. A simple arc with gravity and no wall
+// bounce: it starts at the grenade and stops at the local floor or at the
+// fuse time, whichever comes first.
+inline constexpr int kNadePathPoints = 81;
+inline constexpr float kNadeGravity = 800.0f;
+inline constexpr float kNadeMinSpeed = 40.0f;
+inline constexpr float kNadeMaxPredictSeconds = 4.0f;
+inline constexpr float kNadeLandingRadius = 26.0f;
+
+struct NadeLanding {
+    bool valid = false;
+    Vec3 point{};
+    float time = 0.0f;
+    int count = 0;
+    Vec3 path[kNadePathPoints]{};
+};
+
+inline bool nade_predict_kind(WorldKind kind) {
+    return kind == WorldKind::Smoke || kind == WorldKind::Flash || kind == WorldKind::HE ||
+           kind == WorldKind::Molotov || kind == WorldKind::Decoy;
+}
+
+// 1.33.0: area the grenade covers where it lands. Smoke and molotov draw
+// their real radius; HE uses its 350 unit blast range; flash and decoy get
+// only the landing ring.
+inline float nade_effect_radius(WorldKind kind) {
+    switch (kind) {
+        case WorldKind::Smoke: return kSmokeRadius;
+        case WorldKind::Molotov: return fire_radius(0);
+        case WorldKind::HE: return 350.0f;
+        default: return 0.0f;
+    }
+}
+
+inline float nade_ground_z(const Snapshot& snap, const WorldEsp& w) {
+    return snap.has_local ? snap.local_origin.z : w.origin.z - 64.0f;
+}
+
+inline NadeLanding predict_nade_landing(const Vec3& origin, const Vec3& velocity, float ground_z,
+                                        float max_time, float gravity = kNadeGravity) {
+    NadeLanding out{};
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y +
+                                  velocity.z * velocity.z);
+    if (!(speed >= kNadeMinSpeed)) return out;
+    if (!(max_time > 0.0f)) return out;
+    if (origin.z <= ground_z + 4.0f && velocity.z <= 0.0f) return out;
+    max_time = std::min(max_time, kNadeMaxPredictSeconds);
+    const float dt = 0.05f;
+    Vec3 p = origin;
+    Vec3 v = velocity;
+    out.path[out.count++] = p;
+    float t = 0.0f;
+    while (t < max_time - 1e-4f && out.count < kNadePathPoints) {
+        const float step = std::min(dt, max_time - t);
+        Vec3 np = p;
+        np.x += v.x * step;
+        np.y += v.y * step;
+        np.z += v.z * step - 0.5f * gravity * step * step;
+        Vec3 nv = v;
+        nv.z -= gravity * step;
+        if (np.z <= ground_z && nv.z < 0.0f) {
+            const float fall = p.z - np.z;
+            const float f = fall > 1e-4f ? std::clamp((p.z - ground_z) / fall, 0.0f, 1.0f) : 1.0f;
+            const Vec3 hit{p.x + (np.x - p.x) * f, p.y + (np.y - p.y) * f, ground_z};
+            out.path[out.count++] = hit;
+            out.point = hit;
+            out.time = t + step * f;
+            out.valid = true;
+            return out;
+        }
+        p = np;
+        v = nv;
+        t += step;
+        out.path[out.count++] = p;
+    }
+    out.point = p;
+    out.time = t;
+    out.valid = true;
+    return out;
+}
+
+inline std::wstring nade_landing_text(float seconds) {
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"LANDS %.1fs", std::max(0.0f, seconds));
+    return buf;
+}
+
 // 1.17.0: short seconds text under a radar icon ("13s", "4.2s").
 inline std::wstring radar_timer_text(float seconds) {
     wchar_t buf[16]{};
@@ -1262,6 +1358,20 @@ inline float spectators_card_top(bool economy_pill) { return economy_pill ? 88.0
 
 // 1.18.0: how long the radar keeps the last seen spot of a hidden enemy.
 inline constexpr float kLastSeenSeconds = 5.0f;
+
+// 1.33.0: label and fade for the on-screen last seen marker.
+inline std::wstring last_seen_label(const char* name, float age) {
+    std::wstring out = widen_ascii(name ? name : "");
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L" \u00B7 %.1fs", std::max(0.0f, age));
+    out += buf;
+    return out;
+}
+
+inline float last_seen_alpha(float age, bool animate) {
+    if (!animate) return 1.0f;
+    return clamp01((kLastSeenSeconds - age) / 1.5f);
+}
 
 // 1.9.0: radar layout and world -> radar mapping. The radar turns with the
 // local player: the player faces up and north (+Y) is marked on the rim.
@@ -1715,8 +1825,10 @@ struct PlayerAnim {
 };
 
 // 1.18.0: last spotted spot of an enemy, kept for the radar.
+// 1.33.0: the eye point is kept too for the on-screen last seen box.
 struct LastSeen {
     Vec3 pos{};
+    Vec3 head{};
     float time = -1000.0f;
     bool valid = false;
 };
@@ -1977,6 +2089,7 @@ struct EspAnimator {
             // 1.18.0: remember the last spotted spot of each enemy for the radar.
             if (p.spotted && !p.teammate) {
                 last_seen[p.index].pos = p.origin;
+                last_seen[p.index].head = p.head;
                 last_seen[p.index].time = snap.curtime;
                 last_seen[p.index].valid = true;
             }

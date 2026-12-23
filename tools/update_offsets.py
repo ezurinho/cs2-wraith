@@ -131,7 +131,8 @@ OPTIONAL_FIELDS = {
     ),
     "C_CSPlayerResource": ("m_bombsiteCenterA", "m_bombsiteCenterB"),
     "C_Team": ("m_iScore",),
-    "C_BaseEntity": ("m_iTeamNum",),
+    # 1.33.0: grenade velocity for landing prediction.
+    "C_BaseEntity": ("m_iTeamNum", "m_vecAbsVelocity"),
 }
 
 # Values that are pointers inside a sub-object, not schema fields. The bone

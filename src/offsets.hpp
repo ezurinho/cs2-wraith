@@ -153,6 +153,9 @@ struct Offsets {
     uint32_t matchDeaths = 0;
     bool haveMatchAssists = false;
     uint32_t matchAssists = 0;
+    // 1.33.0: optional field — grenade velocity for landing prediction.
+    bool haveEntityVelocity = false;
+    uint32_t entityVelocity = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

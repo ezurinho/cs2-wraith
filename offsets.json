@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-23T18:20:05Z",
+  "generated_utc": "2026-12-23T19:25:36Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -95,7 +95,8 @@
     "C_CSPlayerResource.m_bombsiteCenterA": 1608,
     "C_CSPlayerResource.m_bombsiteCenterB": 1620,
     "C_Team.m_iScore": 1584,
-    "C_BaseEntity.m_iTeamNum": 999
+    "C_BaseEntity.m_iTeamNum": 999,
+    "C_BaseEntity.m_vecAbsVelocity": 1016
   },
   "relative": {
     "model_state_bones": 128,

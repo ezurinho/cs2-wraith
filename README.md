@@ -24,6 +24,8 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Equipment icons: with `equipment` on (default false, Advanced) a small row of icon badges under the box shows what the player carries: HE, flash, smoke, molotov or incendiary, decoy, defuse kit and C4. It reads the player's weapon inventory (`m_hMyWeapons`); a stale dump hides the row. The C4 chip and the radar orange ring now also show when the C4 is in the inventory, not only when it is the active weapon.
 - Player stats: with `player_stats` on (default false, Advanced) the info pill shows the player's match K/D/A, e.g. `K 12 D 8 A 3`. It reads the controller's action tracking and match stats; a stale dump or a bad pointer hides the segment.
 - Player table: with `player_table` on (default false, Advanced) a compact glass card at the top left lists every player in the match, grouped by team (`T` then `CT`) with alive counts. Each row shows the name, K/D/A, money, health / armor and weapon; the local player row is highlighted. Rows sort by kills, then deaths, then name. The enemy economy pill and the spectator card move down when the table is on.
+- Grenade landing prediction: with `nade_predict` on (default false, Advanced) every grenade in the air shows a dotted arc from the grenade to the predicted landing point, a pulsing landing ring, the seconds until it lands (`LANDS 1.2s`) and the area it will cover (smoke 144 units, molotov 150, HE 350). It uses the grenade velocity (`C_BaseEntity::m_vecAbsVelocity`), gravity 800 and the local floor; there is no wall bounce. The radar shows a small hollow dot at the landing point.
+- Last seen marker: with `last_seen` on (default false, Advanced) an enemy hidden by `spotted_only` or `legit_mode` keeps a fading dashed box at the last spot the game marked as spotted, with the name and seconds ago (`s1mple · 2.1s`). It stays for 5 seconds and fades out in the last 1.5 seconds.
 - Optional spotted color (yellow when the game's own spotted flag is set), blended smoothly
 - Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / SILENT / C4 / PLANTING / KIT / AIMING / PIN / WALK / LOW / SMOKE / REFIRE / AIR (config: `status_flags`). FLASH shows the blind time left (`FLASH 2.4s`) when the game gives it. RELOAD shows while the enemy's active weapon is reloading; SILENT replaces it during a silent reload. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed (shows the seconds left, e.g. `PLANTING 1.2s`, with a progress ring around its icon), DEFUSING shows a progress ring around its clock icon while the bomb is being defused, KIT when the player carries a defuse kit, AIMING when an enemy's view points at you (config: `aim_warning`), PIN when a held grenade has the pin pulled, WALK when the enemy is shift-walking, LOW when the player has 25 health or less (red chip with a heart icon; dead players get no chip), SMOKE when an active smoke is on the enemy or between you and the enemy (cloud icon), REFIRE when an enemy just fired an AWP, SSG 08, Deagle, R8 or shotgun (bullet icon, shows the seconds until the gun can shoot again, e.g. `REFIRE 1.5s`), AIR when the player is off the ground (cyan chip with an up arrow), and NO ARMOR when the player is alive with 0 armor (light blue chip with a shield and a slash icon).
 - Callout chip: a light blue map pin chip shows the player's map place in uppercase, e.g. `BOMBSITE A`, `MID` or `CT SPAWN`. Long names are cut to 13 letters plus an ellipsis (config: `callout`, default false, Advanced)
@@ -42,7 +44,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Spotted-only filter: draw only enemies the game marks as spotted (box, chips, radar dot, sound ring and edge arrow) (config: `spotted_only`)
 - Look direction lines: a short line with an arrowhead from each player's eyes shows where they look. It turns hot red when the enemy is aiming at you (config: `look_lines`)
 - Firing glow at the box corner while the player's shots counter keeps rising (config: `firing_dot`)
-- Planted C4 card: site, countdown and progress bar from the game's own fuse and defuse lengths. While defusing it shows `DEFUSE OK` when the defuse will finish before the bomb blows, `TOO LATE` when the bomb blows first (with the bomb fuse), the defuser name (`by <name>` or `by you`), and a `KIT` / `NO KIT` tag. A bomb that cannot be defused shows `NO DEFUSE`. The card pulses under 5 seconds and shows `DEFUSED` for a moment.
+- Planted C4 card: site, countdown and progress bar from the game's own fuse and defuse lengths. While defusing it shows `DEFUSE OK` when the defuse will finish before the bomb blows, `TOO LATE` when the bomb blows first (with the bomb fuse), the defuser name (`by <name>` or `by you`), and a `KIT` / `NO KIT` tag. A bomb that cannot be defused shows `NO DEFUSE`. The card pulses under 5 seconds and shows `DEFUSED` for a moment. It also shows the distance from you to the bomb, e.g. `20m`.
 - Bomb marker in the world: icon, site and timer on the planted C4, an edge arrow when it is off screen with `C4` and the timer (e.g. `C4 12.4s`), and a marker on the dropped C4 with its distance (config: `bomb_marker`)
 - Grenade ESP: grenades in the air with a countdown, smoke timer and fire timer, each with a small icon and a label. A grenade or effect off screen gets an edge arrow with its color and timer, e.g. `HE 1.8s`, `SMOKE 4.0s` or `FIRE 5.0s` (config: `grenades`)
 - Grenade warning: when a damaging grenade is close to you and about to pop, its marker turns red with a pulsing ring on screen and on the radar. Ranges: HE 350 units, flash 600 units, molotov and fire 300 units. A burning fire warns while it burns and you stand near it. Smoke and decoy never warn (config: `nade_warning`, default true, Advanced)
@@ -63,7 +65,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Enemy economy pill: a small pill under the header shows the enemy team's total money and how many enemies are alive, e.g. `ENEMY $10500 · 5 alive`. Dead enemies and teammates are skipped. The alive count is the whole enemy team, not only the players on screen. The pill also shows the likely next buy from the money per alive enemy: `FULL` (green, 4000 or more each), `FORCE` (amber, 2000 or more), `ECO` (orange, 1000 or more) or `SAVE` (light blue, less). With no enemies alive no buy call shows. The spectator card moves down when both are on (config: `enemy_economy`, default false, Advanced)
 - Dropped defuse kit marker: a `KIT` marker with distance on a dropped defuse kit (config: `kits`)
 - Dropped weapon markers: a small weapon group icon, the weapon name and the distance on dropped guns and utility (AK-47, M4A4, M4A1-S, AWP, pistols, grenades and more) (config: `weapons`). With `dropped_ammo` on (default false, Advanced) dropped guns also show clip / reserve ammo, e.g. `AK-47 30/90` or `USP-S EMPTY`.
-- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, nade warning, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers, ghost trails, focus target, distance fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers, hitmarker, movement hud, player speed, radar height, head dot, velocity vectors, sound arrows, heard list, arrow info, round hud, radar sites, callout, radar fov, event log, reserve ammo, equipment, dropped ammo, radar enemy fov, clutch esp, player stats, player table). Advanced shows everything as configured. Legit mode and spotted-only are filters and work in both modes. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
+- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, nade warning, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers, ghost trails, focus target, distance fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers, hitmarker, movement hud, player speed, radar height, head dot, velocity vectors, sound arrows, heard list, arrow info, round hud, radar sites, callout, radar fov, event log, reserve ammo, equipment, dropped ammo, radar enemy fov, clutch esp, player stats, player table, nade predict, last seen). Advanced shows everything as configured. Legit mode and spotted-only are filters and work in both modes. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
 - Paused pill: when `F8` turns the overlay off in a match, a small pill at the top center says `paused` with the toggle key and `to resume`. It fades in and out.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
@@ -140,7 +142,10 @@ markers with clip / reserve ammo), `--death-weapon` (death markers and
 event log rows with the weapon), `--radar-enemy-fov` (enemy view cones
 on the radar), `--jump` (movement HUD with take-off speed and air gain),
 `--clutch` (clutch ESP with legit mode and spotted-only on), `--stats`
-(match K/D/A in the info pills), `--table` (player table card with both teams)
+(match K/D/A in the info pills), `--table` (player table card with both teams),
+`--nade-predict` (dotted landing arc, landing ring and effect radius for an HE
+and a smoke grenade), `--radar-nade-predict` (radar with the landing dots) and
+`--last-seen-screen` (dashed last seen boxes for two hidden enemies)
 and `--no-bg` (transparent PNG). `--world` shows off-screen
 grenade arrows and an aiming arrow; `--radar` shows the rim arrowhead on a
 far enemy. `--spectators` shows the camera mode next to each name.
@@ -167,7 +172,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.32.0 ready` and the
+- When an update is ready the header shows `update 1.33.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -222,9 +227,9 @@ The 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`), the
 `m_totalRoundsPlayed`, `m_szLastPlaceName`, `m_bOnGroundLastTick`,
 `m_fArmedTime`, `m_bombsiteCenterA`, `m_bombsiteCenterB`, `m_iScore` and
 `m_iTeamNum`), the 1.29.0 field (`m_pReserveAmmo`), the 1.30.0 fields
-(`m_hMyWeapons` and `m_szRagdollDamageWeaponName`) and the 1.31.0 fields
+(`m_hMyWeapons` and `m_szRagdollDamageWeaponName`), the 1.31.0 fields
 (`m_pActionTrackingServices`, `m_matchStats`, `m_iKills`, `m_iDeaths` and
-`m_iAssists`) are optional on load: a stale dump without them turns those
+`m_iAssists`) and the 1.33.0 field (`m_vecAbsVelocity`) are optional on load: a stale dump without them turns those
 features off instead of refusing to start. The generator follows the same
 rule and prints a warning for each skipped optional field.
 
@@ -306,6 +311,8 @@ Ranges are checked on load.
   "clutch_esp": false,
   "player_stats": false,
   "player_table": false,
+  "nade_predict": false,
+  "last_seen": false,
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
@@ -427,7 +434,14 @@ with `legit_mode` or `spotted_only` on, on screen and on the radar.
 pill, e.g. `K 12 D 8 A 3`. `player_table` (default `false`, Advanced) shows
 the compact player table card at the top left with team, name, K/D/A,
 money, health / armor and weapon; the local row is highlighted and the
-left cards move down to make room. The
+left cards move down to make room. `nade_predict` (default `false`,
+Advanced) draws a dotted arc from each grenade in the air to its predicted
+landing point, a pulsing landing ring, the seconds until it lands
+(`LANDS 1.2s`) and the area it will cover (smoke 144 units, molotov 150,
+HE 350); the radar shows a hollow dot at the landing point. `last_seen`
+(default `false`, Advanced) keeps a fading dashed box at the last spotted
+spot of an enemy hidden by `spotted_only` or `legit_mode`, with the name and
+seconds ago (`s1mple · 2.1s`). The
 `AIR` chip and the `PLANTING` timer and ring are part of
 `status_flags` and work in both modes.
 `trails` (default `false`)
@@ -492,6 +506,9 @@ view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
   lifetime, fire tick, fire type, up to 16 burning cell positions from
   `C_Inferno::m_firePositions` and the burning flags from
   `C_Inferno::m_bFireIsBurning`.
+- Grenade velocity: `C_BaseEntity::m_vecAbsVelocity` (a plain Vector) on each
+  grenade in the air feeds the landing prediction; values above 4096 u/s are
+  ignored.
 - Eye angles for the radar and the look lines from
   `C_CSPlayerPawn::m_angEyeAngles` (pitch and yaw). Helmet flag from
   `CCSPlayerController::m_bPawnHasHelmet`.
@@ -575,7 +592,7 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **1401 checks, 0 failures** at 1.32.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **1433 checks, 0 failures** at 1.33.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -590,7 +607,9 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   and reset rules, the clutch detection and bypass, the player stats text
   and info segment, the match K/D/A offsets, the player table rows, sorting,
   team counts, K/D/A, health and weapon text, layout shift and fade,
-  the flash timer label, the re-fire timer label and delays, the smoke between
+  the grenade landing prediction (landing point, time, fuse pop, time cap,
+  effect radius, ground fallback), the last seen label, fade and eye point,
+  the bomb distance text, the flash timer label, the re-fire timer label and delays, the smoke between
   rule, the distance fade rule, the crosshair fade rule, the far dot height,
   the radar timer label boxes, the damage number label, fade, rise and
   color by hit size, the projectile trail rule and points, the defusing

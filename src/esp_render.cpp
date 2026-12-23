@@ -677,6 +677,28 @@ void draw_death_marker(Graphics& g, const RenderFonts& fonts, float x, float y, 
               StringAlignmentCenter);
 }
 
+// 1.33.0: fading last seen box for an enemy hidden by the filters.
+void draw_last_seen_marker(Graphics& g, const RenderFonts& fonts, const BoxGeometry& box,
+                           const char* name, float age, float alpha, const Rgba& accent) {
+    if (alpha <= 0.01f) return;
+    Pen pen(rgba(accent, alpha * 0.55f), 1.4f);
+    pen.SetDashStyle(DashStyleDash);
+    pen.SetLineJoin(LineJoinRound);
+    stroke_round(g, pen, EspRect{box.left, box.top, box.width, box.height}, 6.0f);
+    const std::wstring label = last_seen_label(name, age);
+    const SizeF ts = measure_text(g, label, fonts.chip);
+    const float pw = ts.Width + 14.0f;
+    const float ph = 17.0f;
+    const EspRect pill{box.left + box.width * 0.5f - pw * 0.5f, box.top - ph - 6.0f, pw, ph};
+    SolidBrush pfill(Color(alpha_byte((200.0f / 255.0f) * alpha), 10, 12, 17));
+    fill_round(g, pfill, pill, ph * 0.5f);
+    Pen ppen(rgba(accent, alpha * 0.70f), 1.0f);
+    stroke_round(g, ppen, EspRect{pill.x + 0.5f, pill.y + 0.5f, pill.w - 1.0f, pill.h - 1.0f},
+                 ph * 0.5f);
+    draw_text(g, label, fonts.chip, rgba(accent, alpha), pill, StringAlignmentCenter,
+              StringAlignmentCenter);
+}
+
 // 1.8.0: marker for a world entity: dot at the point, icon badge above,
 // label pill below.
 void draw_world_marker(Graphics& g, const RenderFonts& fonts, float x, float y, WorldKind kind,
@@ -744,6 +766,58 @@ void draw_ground_circle(Graphics& g, const ViewMatrix& view, float W, float H, c
     Pen pen(rgba(color, alpha), 1.6f);
     pen.SetLineJoin(LineJoinRound);
     g.DrawPolygon(&pen, pts, kSeg);
+}
+
+// 1.33.0: dotted arc, landing ring and effect radius for a grenade in the air.
+void draw_nade_prediction(Graphics& g, const ViewMatrix& view, float W, float H,
+                          const WorldEsp& w, const NadeLanding& land, const Rgba& color,
+                          float alpha, const RenderFonts& fonts, float time, bool animate) {
+    if (!land.valid || land.count < 2 || alpha <= 0.01f) return;
+    PointF pts[kNadePathPoints];
+    bool ok[kNadePathPoints]{};
+    const int n = std::min(land.count, kNadePathPoints);
+    for (int i = 0; i < n; ++i) {
+        Vec2 sp{};
+        ok[i] = view.world_to_screen(land.path[i], W, H, sp);
+        pts[i] = PointF(sp.x, sp.y);
+    }
+    for (int i = 0; i + 1 < n; ++i) {
+        if (!ok[i] || !ok[i + 1]) continue;
+        const float fade = 1.0f - 0.55f * static_cast<float>(i) / static_cast<float>(n - 1);
+        Pen seg(rgba(color, alpha * 0.55f * fade), 1.6f);
+        seg.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+        g.DrawLine(&seg, pts[i].X, pts[i].Y, pts[i + 1].X, pts[i + 1].Y);
+    }
+    for (int i = 0; i < n; ++i) {
+        if (!ok[i]) continue;
+        const float fade = 1.0f - 0.55f * static_cast<float>(i) / static_cast<float>(n - 1);
+        const float r = 1.4f + 1.2f * fade;
+        SolidBrush dot(rgba(color, alpha * 0.75f * fade));
+        g.FillEllipse(&dot, pts[i].X - r, pts[i].Y - r, r * 2.0f, r * 2.0f);
+    }
+    const Vec3 ground{land.point.x, land.point.y, land.point.z + 2.0f};
+    const float er = nade_effect_radius(w.kind);
+    if (er > 0.0f) {
+        draw_ground_circle(g, view, W, H, ground, er, color, alpha * 0.30f);
+    }
+    const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 5.0f) : 0.5f;
+    draw_ground_circle(g, view, W, H, ground, kNadeLandingRadius, color,
+                       alpha * (0.65f + 0.25f * pulse));
+    Vec2 lp{};
+    if (view.world_to_screen(Vec3{land.point.x, land.point.y, land.point.z + 8.0f}, W, H, lp)) {
+        const std::wstring text = nade_landing_text(land.time);
+        const SizeF ts = measure_text(g, text, fonts.chip);
+        const float pw = ts.Width + 14.0f;
+        const float ph = 16.0f;
+        const EspRect pill{lp.x - pw * 0.5f, lp.y - ph - 4.0f, pw, ph};
+        SolidBrush pfill(Color(alpha_byte((200.0f / 255.0f) * alpha), 10, 12, 17));
+        fill_round(g, pfill, pill, ph * 0.5f);
+        Pen ppen(rgba(color, alpha * 0.75f), 1.0f);
+        stroke_round(g, ppen, EspRect{pill.x + 0.5f, pill.y + 0.5f, pill.w - 1.0f, pill.h - 1.0f},
+                     ph * 0.5f);
+        draw_text(g, text, fonts.chip, rgba(color, alpha), pill, StringAlignmentCenter,
+                  StringAlignmentCenter);
+    }
 }
 
 void draw_corners(Graphics& g, const Pen& pen, float left, float top, float width, float height) {
@@ -1309,7 +1383,7 @@ void draw_round_hud(Graphics& g, const Snapshot& snap, const RenderFonts& fonts,
 
 void draw_bomb_card(Graphics& g, const BombEsp& bomb, float curtime, float alpha, float time,
                     bool animate, const RenderFonts& fonts, float W, const char* defuser_name,
-                    float top = 54.0f) {
+                    float top = 54.0f, float bomb_distance = -1.0f) {
     if (alpha <= 0.01f) return;
     const bool defused = bomb.defused;
     const bool defusing = bomb.being_defused && !defused;
@@ -1376,6 +1450,20 @@ void draw_bomb_card(Graphics& g, const BombEsp& bomb, float curtime, float alpha
             draw_text(g, who, fonts.small_font, rgba(Rgba{170, 180, 196, 255}, alpha * 0.95f),
                       EspRect{row_x + 9.0f, row_y, avail - 9.0f, row_h}, StringAlignmentNear,
                       StringAlignmentCenter, true, true);
+        }
+    }
+    // 1.33.0: distance from you to the planted C4.
+    if (!defusing && !bomb.defused && bomb_distance >= 0.0f) {
+        const std::wstring dt = bomb_distance_text(bomb_distance);
+        const SizeF ds = measure_text(g, dt, fonts.small_font);
+        const float dw = ds.Width + 9.0f;
+        const float dx = x + card_w - 14.0f - dw;
+        if (dx > row_x + 4.0f) {
+            SolidBrush dd(rgba(Rgba{170, 180, 196, 255}, alpha * 0.9f));
+            g.FillEllipse(&dd, dx, row_y + (row_h - 4.0f) * 0.5f, 4.0f, 4.0f);
+            draw_text(g, dt, fonts.small_font, rgba(Rgba{170, 180, 196, 255}, alpha * 0.95f),
+                      EspRect{dx + 9.0f, row_y, dw - 9.0f, row_h}, StringAlignmentNear,
+                      StringAlignmentCenter);
         }
     }
 
@@ -1795,6 +1883,26 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
                     taken.push_back(tr);
                 }
             }
+        }
+    }
+
+    // 1.33.0: predicted landing dot for grenades in the air.
+    if (cfg.nade_predict && cfg.grenades) {
+        for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
+            const WorldEsp& w = snap.world[i];
+            if (!nade_predict_kind(w.kind) || !w.has_velocity) continue;
+            const float left = world_time_left(w, snap.curtime);
+            if (left <= 0.0f) continue;
+            const NadeLanding land =
+                predict_nade_landing(w.origin, w.velocity, nade_ground_z(snap, w), left);
+            if (!land.valid) continue;
+            const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, land.point, range, square);
+            if (!rp.show) continue;
+            const Rgba c = world_color(w.kind);
+            Pen land_ring(rgba(c, alpha * 0.85f), 1.4f);
+            g.DrawEllipse(&land_ring, rp.x - 3.5f, rp.y - 3.5f, 7.0f, 7.0f);
+            SolidBrush land_dot(rgba(c, alpha * 0.45f));
+            g.FillEllipse(&land_dot, rp.x - 1.5f, rp.y - 1.5f, 3.0f, 3.0f);
         }
     }
 
@@ -2725,6 +2833,25 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         }
     }
 
+    // 1.33.0: predicted landing arc and ring for grenades in the air.
+    if (cfg.nade_predict && cfg.grenades) {
+        for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
+            const WorldEsp& w = snap.world[i];
+            if (!nade_predict_kind(w.kind) || !w.has_velocity) continue;
+            const float dist = distance_3d(w.origin, snap.local_origin);
+            if (dist > cfg.max_distance) continue;
+            const float left = world_time_left(w, snap.curtime);
+            if (left <= 0.0f) continue;
+            const NadeLanding land =
+                predict_nade_landing(w.origin, w.velocity, nade_ground_z(snap, w), left);
+            if (!land.valid) continue;
+            const bool danger = cfg.nade_warning && nade_danger(w, snap.local_origin, snap.curtime);
+            const Rgba wc = danger ? Rgba{255, 70, 60, 255} : world_color(w.kind);
+            draw_nade_prediction(g, snap.view, W, H, w, land, wc, 1.0f, fonts, anim.time,
+                                 cfg.animations);
+        }
+    }
+
     // 1.8.0: world markers for grenades, fire and the dropped C4.
     // 1.9.0: dropped defuse kit marker. 1.11.0: dropped weapons.
     if (cfg.grenades || cfg.kits || cfg.weapons || (cfg.bomb && cfg.bomb_marker)) {
@@ -2877,6 +3004,32 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         draw_player_visual(g, snap, cfg, a, fonts, W, H, anim.time, cfg.animations);
     }
 
+    // 1.33.0: last seen marker for enemies hidden by the filters.
+    if (cfg.last_seen && cfg.show_enemies) {
+        for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
+            const PlayerEsp& p = snap.players[i];
+            if (p.teammate || p.health <= 0) continue;
+            if (p.index < 0 || p.index >= kMaxPlayers) continue;
+            if (anim.players[p.index].active && anim.players[p.index].alpha > 0.01f) continue;
+            const LastSeen& ls = anim.last_seen[p.index];
+            if (!ls.valid) continue;
+            const float age = snap.curtime - ls.time;
+            if (age < 0.0f || age > kLastSeenSeconds) continue;
+            const float dist = distance_3d(ls.pos, snap.local_origin);
+            if (dist > cfg.max_distance) continue;
+            Vec2 feet{};
+            Vec2 eye{};
+            if (!snap.view.world_to_screen(ls.pos, W, H, feet) ||
+                !snap.view.world_to_screen(ls.head, W, H, eye)) {
+                continue;
+            }
+            const BoxGeometry box = compute_box(feet, eye, W, H);
+            if (!box.visible) continue;
+            const float fade = last_seen_alpha(age, cfg.animations);
+            draw_last_seen_marker(g, fonts, box, p.name, age, fade, cfg.enemy_color);
+        }
+    }
+
     // 1.19.0: pulsing halo on the enemy nearest the crosshair.
     if (cfg.focus_target) {
         const int fi = focus_target_index(anim, W, H);
@@ -3008,8 +3161,10 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
 
     if (anim.bomb_alpha > 0.01f) {
         const float bomb_top = 54.0f + 50.0f * (cfg.round_hud ? anim.match_alpha : 0.0f);
+        const float bomb_dist =
+            snap.has_local ? distance_3d(anim.last_bomb.origin, snap.local_origin) : -1.0f;
         draw_bomb_card(g, anim.last_bomb, anim.last_curtime, anim.bomb_alpha, anim.time, cfg.animations,
-                       fonts, W, anim.defuser_name, bomb_top);
+                       fonts, W, anim.defuser_name, bomb_top, bomb_dist);
     }
 
     // 1.25.0: movement HUD at the bottom center.

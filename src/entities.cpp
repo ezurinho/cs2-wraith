@@ -313,6 +313,16 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
             case WorldKind::Molotov:
             case WorldKind::Decoy: {
                 proc.read(e.addr + off.grenadeDetonateTime, w.detonate_time);
+                if (off.haveEntityVelocity) {
+                    Vec3 vel{};
+                    if (proc.read(e.addr + off.entityVelocity, vel) && sane_vec(vel)) {
+                        const float sp2 = vel.x * vel.x + vel.y * vel.y + vel.z * vel.z;
+                        if (sp2 <= 4096.0f * 4096.0f) {
+                            w.velocity = vel;
+                            w.has_velocity = true;
+                        }
+                    }
+                }
                 if (e.kind == WorldKind::Smoke) {
                     if (off.haveSmokeEffectTick) {
                         proc.read(e.addr + off.smokeEffectTickBegin, w.effect_tick);

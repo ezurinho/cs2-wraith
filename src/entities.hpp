@@ -126,6 +126,8 @@ struct WorldEsp {
     WeaponClass cls = WeaponClass::None;  // 1.12.0: dropped weapon group
     int clip = -1;               // 1.30.0: dropped weapon clip ammo
     int reserve = 0;             // 1.30.0: dropped weapon reserve ammo
+    Vec3 velocity{};             // 1.33.0: grenade velocity for landing prediction
+    bool has_velocity = false;   // 1.33.0: velocity read ok
 };
 
 // 1.15.0: a dead player marker at the spot where they died.

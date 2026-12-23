@@ -259,6 +259,8 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveMatchKills = pullFieldOptional(fields, "CSPerRoundStats_t.m_iKills", matchKills);
     haveMatchDeaths = pullFieldOptional(fields, "CSPerRoundStats_t.m_iDeaths", matchDeaths);
     haveMatchAssists = pullFieldOptional(fields, "CSPerRoundStats_t.m_iAssists", matchAssists);
+    // 1.33.0: optional field — grenade velocity for landing prediction.
+    haveEntityVelocity = pullFieldOptional(fields, "C_BaseEntity.m_vecAbsVelocity", entityVelocity);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||
