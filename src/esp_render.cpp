@@ -2066,6 +2066,121 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
 
 // 1.10.0: small card under the header with the players watching you.
 // 1.23.0: enemy team money and alive count pill under the header.
+// 1.32.0: compact player table card at the top left.
+void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
+                       const RenderFonts& fonts, float alpha) {
+    if (alpha <= 0.01f) return;
+    const std::vector<PlayerTableRow> rows = player_table_rows(snap);
+    if (rows.empty()) return;
+    const int teams = player_table_team_count(rows);
+    const float card_w = 384.0f;
+    const float card_h = player_table_height(static_cast<int>(rows.size()), teams);
+    const EspRect card{14.0f, 52.0f, card_w, card_h};
+    const Rgba accent{111, 211, 255, 255};
+    const Rgba muted = muted_text(cfg);
+
+    draw_shadow(g, card, 10.0f, alpha * 0.85f);
+    draw_glass(g, card, 10.0f, alpha, 190.0f);
+    Pen border(Color(alpha_byte((56.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+    stroke_round(g, border, EspRect{card.x + 0.5f, card.y + 0.5f, card.w - 1.0f, card.h - 1.0f},
+                 10.0f);
+
+    const float pad_x = 12.0f;
+    const float title_h = 14.0f;
+    const float header_h = 14.0f;
+    const float row_h = 16.0f;
+    const float name_x = card.x + pad_x;
+    const float kda_x = card.x + 114.0f;
+    const float money_x = card.x + 172.0f;
+    const float hp_x = card.x + 234.0f;
+    const float weapon_x = card.x + 300.0f;
+    const float name_w = 96.0f;
+    const float kda_w = 52.0f;
+    const float money_w = 56.0f;
+    const float hp_w = 60.0f;
+    const float weapon_w = 72.0f;
+
+    const std::wstring title = L"PLAYERS";
+    const std::wstring count = std::to_wstring(rows.size());
+    const SizeF title_sz = measure_text(g, title, fonts.chip);
+    const SizeF count_sz = measure_text(g, count, fonts.chip);
+    draw_text(g, title, fonts.chip, rgba(muted, alpha),
+              EspRect{name_x, card.y + 8.0f, title_sz.Width + 2.0f, title_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    draw_text(g, count, fonts.chip, rgba(accent, alpha),
+              EspRect{name_x + title_sz.Width + 6.0f, card.y + 8.0f, count_sz.Width + 2.0f, title_h},
+              StringAlignmentNear, StringAlignmentCenter, false);
+
+    const float header_y = card.y + 8.0f + title_h;
+    draw_text(g, L"NAME", fonts.chip, rgba(muted, alpha * 0.75f),
+              EspRect{name_x, header_y, name_w, header_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    draw_text(g, L"K/D/A", fonts.chip, rgba(muted, alpha * 0.75f),
+              EspRect{kda_x, header_y, kda_w, header_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    draw_text(g, L"MONEY", fonts.chip, rgba(muted, alpha * 0.75f),
+              EspRect{money_x, header_y, money_w, header_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    draw_text(g, L"HP/AR", fonts.chip, rgba(muted, alpha * 0.75f),
+              EspRect{hp_x, header_y, hp_w, header_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    draw_text(g, L"WEAPON", fonts.chip, rgba(muted, alpha * 0.75f),
+              EspRect{weapon_x, header_y, weapon_w, header_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+
+    float y = header_y + header_h;
+    int last_team = -1;
+    for (const PlayerTableRow& row : rows) {
+        if (row.team != last_team) {
+            last_team = row.team;
+            const Rgba tc = player_table_team_color(row.team);
+            const std::wstring label = player_table_team_label(row.team);
+            const std::wstring alive =
+                std::to_wstring(player_table_alive(rows, row.team)) + L" alive";
+            SolidBrush dot(rgba(tc, alpha));
+            g.FillEllipse(&dot, name_x, y + row_h * 0.5f - 3.0f, 6.0f, 6.0f);
+            draw_text(g, label, fonts.chip, rgba(tc, alpha),
+                      EspRect{name_x + 10.0f, y, 24.0f, row_h}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+            draw_text(g, alive, fonts.small_font, rgba(muted, alpha * 0.9f),
+                      EspRect{name_x + 36.0f, y, 80.0f, row_h}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+            y += row_h;
+        }
+        if (row.local) {
+            SolidBrush hl(rgba(accent, alpha * 0.10f));
+            fill_round(g, hl, EspRect{card.x + 6.0f, y, card_w - 12.0f, row_h}, 5.0f);
+        }
+        const Rgba name_color = row.local ? accent
+                                          : (row.team == snap.local_team ? cfg.team_color
+                                                                         : cfg.enemy_color);
+        const std::wstring name = widen_ascii(row.name);
+        const std::wstring kda = player_table_kda_text(row.kills, row.deaths, row.assists);
+        const std::wstring money = money_text(row.money);
+        const std::wstring hp = player_table_health_text(row.health, row.armor);
+        const std::wstring weapon = player_table_weapon_text(row.weapon);
+        const Rgba hp_color = row.health <= 0 ? Rgba{255, 90, 90, 255}
+                                              : (row.health <= 25 ? Rgba{255, 205, 74, 255}
+                                                                  : cfg.text_color);
+        draw_text(g, name, fonts.small_font, rgba(name_color, alpha),
+                  EspRect{name_x, y, name_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                  true, true);
+        draw_text(g, kda, fonts.small_font, rgba(cfg.text_color, alpha),
+                  EspRect{kda_x, y, kda_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                  true, true);
+        draw_text(g, money, fonts.small_font, rgba(muted, alpha),
+                  EspRect{money_x, y, money_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                  true, true);
+        draw_text(g, hp, fonts.small_font, rgba(hp_color, alpha),
+                  EspRect{hp_x, y, hp_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                  true, true);
+        draw_text(g, weapon, fonts.small_font, rgba(muted, alpha),
+                  EspRect{weapon_x, y, weapon_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                  true, true);
+        y += row_h;
+    }
+}
+
 void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, const RenderFonts& fonts,
                        float alpha) {
     if (alpha <= 0.01f) return;
@@ -2088,7 +2203,7 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
     const float w = pad_x + dot + gap + title_sz.Width + gap + money_sz.Width + gap + sep_sz.Width +
                     gap + alive_sz.Width + (buy.show ? gap + sep_sz.Width + gap + buy_sz.Width : 0.0f) +
                     pad_x;
-    const EspRect pill{14.0f, 52.0f, w, h};
+    const EspRect pill{14.0f, player_table_bottom(snap, cfg.player_table), w, h};
     const Rgba amber{255, 205, 74, 255};
     const Rgba muted = muted_text(cfg);
 
@@ -2164,7 +2279,8 @@ void draw_spectators(Graphics& g, const Snapshot& snap, const Config& cfg, const
     const float w = inner_w + pad_x * 2.0f;
     const int rows = shown + (extra > 0 ? 1 : 0);
     const float h = pad_y * 2.0f + title_h + static_cast<float>(rows) * row_h;
-    const EspRect card{14.0f, spectators_card_top(cfg.enemy_economy), w, h};
+    const float table_offset = player_table_bottom(snap, cfg.player_table) - 52.0f;
+    const EspRect card{14.0f, spectators_card_top(cfg.enemy_economy) + table_offset, w, h};
 
     draw_shadow(g, card, 10.0f, alpha * 0.85f);
     draw_glass(g, card, 10.0f, alpha, 190.0f);
@@ -2864,6 +2980,10 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     // 1.25.0: crosshair hitmarker for the last hit on an enemy.
     if (cfg.hitmarker && anim.hitmarker_show) {
         draw_hitmarker(g, W, H, anim.hitmarker_kill, anim.hitmarker_age);
+    }
+
+    if (anim.table_alpha > 0.01f) {
+        draw_player_table(g, snap, cfg, fonts, anim.table_alpha);
     }
 
     if (anim.spectator_alpha > 0.01f) {

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <cwchar>
 #include <string>
 #include <vector>
@@ -72,6 +73,7 @@ inline Config effective_config(const Config& cfg) {
     out.radar_enemy_fov = false;   // 1.30.0
     out.clutch_esp = false;        // 1.31.0
     out.player_stats = false;      // 1.31.0
+    out.player_table = false;      // 1.32.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -672,6 +674,130 @@ inline std::wstring player_stats_text(int kills, int deaths, int assists) {
     if (kills < 0 || deaths < 0 || assists < 0) return L"";
     return L"K " + std::to_wstring(kills) + L" D " + std::to_wstring(deaths) + L" A " +
            std::to_wstring(assists);
+}
+
+// 1.32.0: compact player table card. One row per player in the match, sorted
+// by team (T then CT), kills, deaths and name. The local player row is marked.
+struct PlayerTableRow {
+    bool local = false;
+    bool teammate = false;
+    int team = 0;
+    char name[48]{};
+    int kills = -1;
+    int deaths = -1;
+    int assists = -1;
+    int money = 0;
+    int health = 0;
+    int armor = 0;
+    char weapon[28]{};
+};
+
+inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
+    std::vector<PlayerTableRow> rows;
+    if (snap.has_local && snap.local_has_info) {
+        PlayerTableRow r{};
+        r.local = true;
+        r.team = snap.local_team;
+        r.teammate = true;
+        std::snprintf(r.name, sizeof(r.name), "%s",
+                      snap.local_name[0] != '\0' ? snap.local_name : "YOU");
+        r.kills = snap.local_kills;
+        r.deaths = snap.local_deaths;
+        r.assists = snap.local_assists;
+        r.money = snap.local_money;
+        r.health = snap.local_health;
+        r.armor = snap.local_armor;
+        std::snprintf(r.weapon, sizeof(r.weapon), "%s", snap.local_weapon);
+        rows.push_back(r);
+    }
+    for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
+        const PlayerEsp& p = snap.players[i];
+        PlayerTableRow r{};
+        r.team = p.team;
+        r.teammate = p.teammate;
+        std::snprintf(r.name, sizeof(r.name), "%s", p.name);
+        r.kills = p.kills;
+        r.deaths = p.deaths;
+        r.assists = p.assists;
+        r.money = p.money;
+        r.health = p.health;
+        r.armor = p.armor;
+        std::snprintf(r.weapon, sizeof(r.weapon), "%s", p.weapon);
+        rows.push_back(r);
+    }
+    auto team_rank = [](int team) { return team == 2 ? 0 : (team == 3 ? 1 : 2); };
+    std::sort(rows.begin(), rows.end(), [&](const PlayerTableRow& a, const PlayerTableRow& b) {
+        const int ta = team_rank(a.team);
+        const int tb = team_rank(b.team);
+        if (ta != tb) return ta < tb;
+        if (a.kills != b.kills) return a.kills > b.kills;
+        if (a.deaths != b.deaths) return a.deaths < b.deaths;
+        const int cmp = std::strcmp(a.name, b.name);
+        if (cmp != 0) return cmp < 0;
+        return a.local && !b.local;
+    });
+    return rows;
+}
+
+inline int player_table_team_count(const std::vector<PlayerTableRow>& rows) {
+    int teams = 0;
+    int last = -1;
+    for (const PlayerTableRow& r : rows) {
+        if (r.team != last) {
+            ++teams;
+            last = r.team;
+        }
+    }
+    return teams;
+}
+
+inline float player_table_height(int row_count, int team_count) {
+    if (row_count <= 0) return 0.0f;
+    return 8.0f + 14.0f + 14.0f + static_cast<float>(row_count + team_count) * 16.0f + 8.0f;
+}
+
+inline float player_table_bottom(const Snapshot& snap, bool enabled) {
+    if (!enabled) return 52.0f;
+    const std::vector<PlayerTableRow> rows = player_table_rows(snap);
+    if (rows.empty()) return 52.0f;
+    return 52.0f + player_table_height(static_cast<int>(rows.size()), player_table_team_count(rows)) +
+           8.0f;
+}
+
+inline int player_table_alive(const std::vector<PlayerTableRow>& rows, int team) {
+    int n = 0;
+    for (const PlayerTableRow& r : rows) {
+        if (r.team == team && r.health > 0) ++n;
+    }
+    return n;
+}
+
+inline std::wstring player_table_kda_text(int kills, int deaths, int assists) {
+    if (kills < 0 || deaths < 0 || assists < 0) return L"-";
+    return std::to_wstring(kills) + L"/" + std::to_wstring(deaths) + L"/" +
+           std::to_wstring(assists);
+}
+
+inline std::wstring player_table_health_text(int health, int armor) {
+    if (health <= 0) return L"DEAD";
+    return std::to_wstring(health) + L"/" + std::to_wstring(std::max(0, armor));
+}
+
+inline std::wstring player_table_team_label(int team) {
+    if (team == 2) return L"T";
+    if (team == 3) return L"CT";
+    return L"?";
+}
+
+inline Rgba player_table_team_color(int team) {
+    if (team == 2) return Rgba{255, 180, 90, 255};
+    if (team == 3) return Rgba{111, 211, 255, 255};
+    return Rgba{170, 180, 196, 255};
+}
+
+inline std::wstring player_table_weapon_text(const char* weapon) {
+    if (weapon == nullptr || weapon[0] == '\0') return L"-";
+    return widen_ascii(weapon);
 }
 
 inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& cfg, float dist) {
@@ -1611,6 +1737,7 @@ struct EspAnimator {
     float radar_alpha = 0.0f;  // 1.9.0: radar fade in and out
     float spectator_alpha = 0.0f;  // 1.10.0: spectator card fade in and out
     float economy_alpha = 0.0f;  // 1.23.0: enemy economy pill fade in and out
+    float table_alpha = 0.0f;    // 1.32.0: player table card fade in and out
     float match_alpha = 0.0f;    // 1.28.0: round HUD card fade in and out
     // 1.29.0: event log card and transition state.
     std::array<LogEvent, kEventLogMax> events{};
@@ -1690,6 +1817,9 @@ struct EspAnimator {
         const bool economy_on = draw_enabled && cfg.enemy_economy;
         economy_alpha = animate ? exp_approach(economy_alpha, economy_on ? 1.0f : 0.0f, dt, 0.10f)
                                 : (economy_on ? 1.0f : 0.0f);
+        const bool table_on = draw_enabled && cfg.player_table && !player_table_rows(snap).empty();
+        table_alpha = animate ? exp_approach(table_alpha, table_on ? 1.0f : 0.0f, dt, 0.10f)
+                              : (table_on ? 1.0f : 0.0f);
         const bool match_on = draw_enabled && cfg.round_hud && snap.match.valid;
         match_alpha = animate ? exp_approach(match_alpha, match_on ? 1.0f : 0.0f, dt, 0.10f)
                               : (match_on ? 1.0f : 0.0f);

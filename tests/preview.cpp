@@ -109,7 +109,7 @@ PlayerEsp make_player(int index, const char* name, const char* weapon, int clip,
     return p;
 }
 
-Snapshot make_scene(bool alt) {
+Snapshot make_scene(bool alt, bool with_team = false) {
     Snapshot snap;
     snap.in_game = true;
     snap.view.m[0] = snap.view.m[5] = snap.view.m[10] = snap.view.m[15] = 1.0f;
@@ -118,6 +118,16 @@ Snapshot make_scene(bool alt) {
     snap.has_local = true;
     snap.local_alive = true;
     snap.local_origin = Vec3{0.0f, 0.0f, 0.0f};
+    snap.local_has_info = true;
+    std::snprintf(snap.local_name, sizeof(snap.local_name), "YOU");
+    snap.local_health = 100;
+    snap.local_armor = 100;
+    snap.local_money = 4750;
+    snap.local_ping = 12;
+    snap.local_kills = 10;
+    snap.local_deaths = 6;
+    snap.local_assists = 4;
+    std::snprintf(snap.local_weapon, sizeof(snap.local_weapon), "AK-47");
 
     auto add = [&](PlayerEsp p) {
         p.shots_fired = 0;
@@ -173,7 +183,7 @@ Snapshot make_scene(bool alt) {
     p5.assists = 0;
     add(p5);
 
-    if (alt) {
+    if (alt || with_team) {
         PlayerEsp tm = make_player(5, "rofl", "M4A4", 25, 100, 100, 2, true, 520.0f, 420.0f, 760.0f, 9.0f);
         tm.weapon_id = 16;
         tm.reserve_ammo = 100;
@@ -311,6 +321,7 @@ int main(int argc, char** argv) {
     bool jump = false;
     bool clutch = false;
     bool stats = false;
+    bool table = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -415,6 +426,7 @@ int main(int argc, char** argv) {
         else if (a == "--jump") jump = true;
         else if (a == "--clutch") clutch = true;
         else if (a == "--stats") stats = true;
+        else if (a == "--table") table = true;
         else out_path = a;
     }
 
@@ -442,7 +454,8 @@ int main(int argc, char** argv) {
         bomb_arrow || bullet_tracers || speed || hitmarker || radar_height || head_dot || velocity ||
         sound_arrows || legit_mode || heard_list || arrow_info || round_hud || round_freeze ||
         radar_sites || callout || air || plant_timer || radar_fov || event_log || reserve_ammo ||
-        equipment || dropped_ammo || death_weapon || radar_enemy_fov || jump || clutch || stats) {
+        equipment || dropped_ammo || death_weapon || radar_enemy_fov || jump || clutch || stats ||
+        table) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -495,6 +508,10 @@ int main(int argc, char** argv) {
         cfg.spotted_only = true;
     }
     if (stats) cfg.player_stats = true;
+    if (table) {
+        cfg.player_table = true;
+        cfg.show_team = true;
+    }
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
     if (nade_warning) cfg.nade_warning = true;
@@ -555,7 +572,7 @@ int main(int argc, char** argv) {
     }
     if (spotted) cfg.spotted_only = true;
 
-    Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar || radar_fixed || radar_sites);
+    Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar || radar_fixed || radar_sites, table);
     if (defused) {
         snap.bomb.being_defused = false;
         snap.bomb.defused = true;
@@ -683,6 +700,10 @@ int main(int argc, char** argv) {
         usp.clip = 0;
         usp.reserve = 0;
         snap.world[snap.world_count++] = usp;
+    }
+    if (table) {
+        const int money[6] = {4750, 5200, 3900, 2100, 800, 4300};
+        for (int i = 0; i < 6 && i < snap.player_count; ++i) snap.players[i].money = money[i];
     }
     if (ammo) {
         snap.players[0].clip = 6;   // AK-47: 6 of 30, low

@@ -40,6 +40,63 @@ uintptr_t resolve_handle(const Process& proc, uintptr_t entity_list, const Offse
     return read_entity(proc, entity_list, off, idx);
 }
 
+// 1.32.0: shared reads for the local player row in the player table.
+bool read_match_stats(const Process& proc, uintptr_t controller, const Offsets& off, int& kills,
+                      int& deaths, int& assists) {
+    if (!off.haveActionTracking || !off.haveMatchStats || !off.haveMatchKills ||
+        !off.haveMatchDeaths || !off.haveMatchAssists) {
+        return false;
+    }
+    uintptr_t tracking = 0;
+    if (!proc.read(controller + off.actionTracking, tracking) || tracking == 0) return false;
+    const uintptr_t stats = tracking + off.matchStats;
+    int k = -1;
+    int d = -1;
+    int a = -1;
+    if (!proc.read(stats + off.matchKills, k) || !proc.read(stats + off.matchDeaths, d) ||
+        !proc.read(stats + off.matchAssists, a)) {
+        return false;
+    }
+    if (k < 0 || k > 9999 || d < 0 || d > 9999 || a < 0 || a > 9999) return false;
+    kills = k;
+    deaths = d;
+    assists = a;
+    return true;
+}
+
+void read_player_name(const Process& proc, uintptr_t controller, const Offsets& off, char* out,
+                      size_t size) {
+    char raw_name[33]{};
+    proc.read_raw(controller + off.controllerSanitizedName, raw_name, 32);
+    if (raw_name[0] == '\0') proc.read_raw(controller + off.controllerName, raw_name, 32);
+    copy_text(raw_name, out, size);
+}
+
+bool read_money(const Process& proc, uintptr_t controller, const Offsets& off, int& money) {
+    uintptr_t money_services = 0;
+    if (!proc.read(controller + off.controllerMoneyServices, money_services) ||
+        money_services == 0) {
+        return false;
+    }
+    return proc.read(money_services + off.moneyAccount, money);
+}
+
+bool read_active_weapon_name(const Process& proc, uintptr_t entity_list, const Offsets& off,
+                             uintptr_t pawn, char* out, size_t size) {
+    uintptr_t weapons = 0;
+    if (!proc.read(pawn + off.pawnWeaponServices, weapons) || weapons == 0) return false;
+    uint32_t active_handle = 0;
+    if (!proc.read(weapons + off.weaponActive, active_handle)) return false;
+    const uintptr_t weapon = resolve_handle(proc, entity_list, off, active_handle);
+    if (weapon == 0) return false;
+    uint16_t id = 0;
+    if (!proc.read(weapon + off.econAttributeManager + off.attributeItem, id)) return false;
+    const char* wn = weapon_name(id);
+    if (wn == nullptr || wn[0] == '\0') return false;
+    copy_text(wn, out, size);
+    return true;
+}
+
 bool read_designer_name(const Process& proc, uintptr_t entity, const Offsets& off, char* out,
                         size_t size) {
     uintptr_t identity = 0;
@@ -372,6 +429,30 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             out.local_on_ground = local_ground != 0;
         }
     }
+    out.local_has_info = true;
+    read_player_name(proc, local_controller, off, out.local_name, sizeof(out.local_name));
+    int local_health = 0;
+    if (proc.read(local_pawn + off.pawnHealth, local_health) && local_health >= 0 &&
+        local_health <= 1000) {
+        out.local_health = local_health;
+    }
+    int local_armor = 0;
+    if (proc.read(local_pawn + off.pawnArmor, local_armor) && local_armor >= 0 &&
+        local_armor <= 1000) {
+        out.local_armor = local_armor;
+    }
+    proc.read(local_controller + off.controllerPing, out.local_ping);
+    read_money(proc, local_controller, off, out.local_money);
+    int local_kills = -1;
+    int local_deaths = -1;
+    int local_assists = -1;
+    if (read_match_stats(proc, local_controller, off, local_kills, local_deaths, local_assists)) {
+        out.local_kills = local_kills;
+        out.local_deaths = local_deaths;
+        out.local_assists = local_assists;
+    }
+    read_active_weapon_name(proc, entity_list, off, local_pawn, out.local_weapon,
+                            sizeof(out.local_weapon));
     uintptr_t local_scene = 0;
     if (proc.read(local_pawn + off.pawnSceneNode, local_scene) && local_scene != 0) {
         proc.read(local_scene + off.sceneOrigin, out.local_origin);

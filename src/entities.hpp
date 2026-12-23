@@ -170,6 +170,17 @@ struct Snapshot {
     bool local_alive = false;     // 1.28.0: local pawn life state is alive
     bool local_defusing = false;  // 1.6.0: local pawn m_bIsDefusing
     bool local_on_ground = true;  // 1.31.0: local pawn m_bOnGroundLastTick
+    // 1.32.0: local player info for the player table card.
+    bool local_has_info = false;
+    char local_name[48]{};
+    int local_health = 0;
+    int local_armor = 0;
+    int local_money = 0;
+    int local_ping = 0;
+    int local_kills = -1;
+    int local_deaths = -1;
+    int local_assists = -1;
+    char local_weapon[28]{};
     int local_team = 0;
     MatchInfo match{};            // 1.28.0: round HUD state
     MapSites sites{};             // 1.28.0: bombsite centers for the radar

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cs2-wraith VERSION 1.31.0 LANGUAGES CXX)
+project(cs2-wraith VERSION 1.32.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
