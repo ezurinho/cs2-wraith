@@ -197,6 +197,25 @@ struct Offsets {
     uint32_t moneySpent = 0;
     bool haveBombDropped = false;
     uint32_t bombDropped = 0;
+    // 1.38.0: optional fields — game phase, pause, timeouts, hurt and tagged.
+    bool haveGamePhase = false;
+    uint32_t gamePhase = 0;
+    bool haveMatchPause = false;
+    uint32_t matchPause = 0;
+    bool haveTechPause = false;
+    uint32_t techPause = 0;
+    bool haveTimeoutT = false;
+    uint32_t timeoutT = 0;
+    bool haveTimeoutCT = false;
+    uint32_t timeoutCT = 0;
+    bool haveTimeoutTRemaining = false;
+    uint32_t timeoutTRemaining = 0;
+    bool haveTimeoutCTRemaining = false;
+    uint32_t timeoutCTRemaining = 0;
+    bool haveLastInjury = false;
+    uint32_t lastInjury = 0;
+    bool haveVelocityModifier = false;
+    uint32_t velocityModifier = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

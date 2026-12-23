@@ -29,6 +29,7 @@ struct RenderOptions {
     std::wstring update_note;
     Rgba note_color{111, 211, 255, 235};
     bool update_ready = false;
+    float fps = 0.0f;  // 1.38.0: overlay FPS for the header
 };
 
 // 1.5.0: GDI+ fonts kept alive across frames. Building a Font object is slow,

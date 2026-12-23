@@ -122,6 +122,22 @@ void resolve_killer(const Process& proc, uintptr_t entity_list, const Offsets& o
     if (controllers[slot] != 0) {
         read_player_name(proc, controllers[slot], off, d.killer, sizeof(d.killer));
     }
+    // 1.38.0: killer distance and health for the local death info.
+    if (pawns[slot] != 0) {
+        int hp = 0;
+        if (proc.read(pawns[slot] + off.pawnHealth, hp) && hp > 0 && hp <= 100) {
+            d.killer_health = hp;
+        }
+        uintptr_t scene = 0;
+        Vec3 korigin{};
+        if (proc.read(pawns[slot] + off.pawnSceneNode, scene) && scene != 0 &&
+            proc.read(scene + off.sceneOrigin, korigin) && sane_vec(korigin)) {
+            const float dist = distance_3d(korigin, d.origin);
+            if (std::isfinite(dist) && dist >= 0.0f && dist <= 20000.0f) {
+                d.killer_distance = units_to_meters(dist);
+            }
+        }
+    }
     const int team = teams[slot];
     d.killer_teammate = (team == out.local_team && team > 1);
 }
@@ -283,7 +299,6 @@ bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& of
     m.freeze_time = static_cast<float>(freeze_time);
     m.round_time = round_time;
     m.round_start = round_start;
-    m.round_number = m.warmup ? 0 : total_rounds + 1;
     // 1.34.0: round end banner and round history. Every field is optional.
     if (off.haveRoundWinStatus) {
         int ws = 0;
@@ -313,6 +328,11 @@ bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& of
             m.have_round_results = any;
         }
     }
+    // 1.38.0: m_totalRoundsPlayed counts completed rounds, so during the
+    // round end period it already includes the round that just ended.
+    const bool round_over = m.win_status != 0 || m.win_reason > 0 || m.end_reason > 0 ||
+                            m.winner_team == 2 || m.winner_team == 3;
+    m.round_number = match_round_number(total_rounds, m.warmup, round_over);
     if (off.haveLossBonus) {
         int ctl = -1;
         int tl = -1;
@@ -329,6 +349,43 @@ bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& of
         if (proc.read(rules + off.bombDropped, dropped)) {
             m.bomb_dropped = dropped != 0;
             m.have_bomb_dropped = true;
+        }
+    }
+    // 1.38.0: game phase, pause and timeouts for the match status pill.
+    if (off.haveGamePhase) {
+        int gp = 0;
+        if (proc.read(rules + off.gamePhase, gp) && gp >= 0 && gp <= 10) {
+            m.game_phase = gp;
+            m.have_game_phase = true;
+        }
+    }
+    if (off.haveMatchPause) {
+        uint8_t paused = 0;
+        if (proc.read(rules + off.matchPause, paused)) m.paused = paused != 0;
+    }
+    if (off.haveTechPause) {
+        uint8_t tech = 0;
+        if (proc.read(rules + off.techPause, tech)) m.tech_pause = tech != 0;
+    }
+    if (off.haveTimeoutT || off.haveTimeoutCT) {
+        uint8_t tt = 0;
+        uint8_t tc = 0;
+        if (off.haveTimeoutT) proc.read(rules + off.timeoutT, tt);
+        if (off.haveTimeoutCT) proc.read(rules + off.timeoutCT, tc);
+        if (tt != 0) {
+            m.timeout_team = 2;
+            float rem = 0.0f;
+            if (off.haveTimeoutTRemaining && proc.read(rules + off.timeoutTRemaining, rem) &&
+                std::isfinite(rem) && rem >= 0.0f && rem <= 300.0f) {
+                m.timeout_remaining = rem;
+            }
+        } else if (tc != 0) {
+            m.timeout_team = 3;
+            float rem = 0.0f;
+            if (off.haveTimeoutCTRemaining && proc.read(rules + off.timeoutCTRemaining, rem) &&
+                std::isfinite(rem) && rem >= 0.0f && rem <= 300.0f) {
+                m.timeout_remaining = rem;
+            }
         }
     }
     m.have_round_end = off.haveRoundWinStatus || off.haveRoundEndWinner;
@@ -781,6 +838,21 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         if (off.havePawnWalking) {
             uint8_t walking = 0;
             if (proc.read(pawn + off.pawnWalking, walking)) p.walking = walking != 0;
+        }
+        // 1.38.0: hurt and tagged chips.
+        if (off.haveLastInjury && out.curtime > 0.0f) {
+            float injury = 0.0f;
+            if (proc.read(pawn + off.lastInjury, injury) && std::isfinite(injury) && injury > 0.0f) {
+                const float age = out.curtime - injury;
+                if (age >= -1.0f && age <= kHurtSeconds) p.hurt = true;
+            }
+        }
+        if (off.haveVelocityModifier) {
+            float vm = 1.0f;
+            if (proc.read(pawn + off.velocityModifier, vm) && std::isfinite(vm) && vm > 0.0f &&
+                vm < kTaggedVelocity) {
+                p.tagged = true;
+            }
         }
         if (off.havePawnScoped) {
             uint8_t scoped = 0;

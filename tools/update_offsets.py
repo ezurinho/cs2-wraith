@@ -92,6 +92,9 @@ OPTIONAL_FIELDS = {
         # 1.36.0: killer index for the kill feed and equipment value for the gear pill.
         "m_nLastKillerIndex",
         "m_unCurrentEquipmentValue",
+        # 1.38.0: hurt and tagged chips.
+        "m_flTimeOfLastInjury",
+        "m_flVelocityModifier",
     ),
     "C_CSWeaponBase": ("m_bInReload", "m_bIsInStealthReload"),
     # 1.29.0: reserve ammo for the info pill.
@@ -157,6 +160,14 @@ OPTIONAL_FIELDS = {
         # 1.37.0: overtime for the round HUD and bomb dropped for the event log.
         "m_nOvertimePlaying",
         "m_bBombDropped",
+        # 1.38.0: match over, pause and timeouts for the match status pill.
+        "m_gamePhase",
+        "m_bMatchWaitingForResume",
+        "m_bTechnicalTimeOut",
+        "m_bTerroristTimeOutActive",
+        "m_bCTTimeOutActive",
+        "m_flTerroristTimeOutRemaining",
+        "m_flCTTimeOutRemaining",
     ),
     "C_CSPlayerResource": ("m_bombsiteCenterA", "m_bombsiteCenterB"),
     "C_Team": ("m_iScore",),

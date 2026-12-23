@@ -83,6 +83,7 @@ private:
     // 1.5.0: GDI+ fonts built once in create() and reused on every frame.
     std::unique_ptr<RenderFonts> fonts_;
     std::chrono::steady_clock::time_point last_render_{};
+    float fps_ = 0.0f;  // 1.38.0: smoothed overlay FPS for the header
     std::wstring status_;
     Rgba status_color_{255, 255, 255, 200};
     std::wstring update_note_;

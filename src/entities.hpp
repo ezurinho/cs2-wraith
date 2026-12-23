@@ -26,6 +26,8 @@ constexpr uint8_t kUtilDecoy = 1u << 4;
 constexpr uint8_t kUtilKit = 1u << 5;
 constexpr uint8_t kUtilC4 = 1u << 6;
 constexpr float kDeathMarkerSeconds = 10.0f;  // 1.15.0: how long a death marker stays
+constexpr float kHurtSeconds = 2.0f;          // 1.38.0: HURT chip window after an injury
+constexpr float kTaggedVelocity = 0.9f;       // 1.38.0: TAGGED chip below this speed modifier
 constexpr int kMaxFireCells = 16;             // 1.16.0: fire cells read from m_firePositions
 constexpr float kSmokeRadius = 144.0f;        // 1.16.0: smoke sphere radius in game units
 
@@ -78,6 +80,8 @@ struct PlayerEsp {
     int mvps = -1;                  // 1.36.0: match MVPs from the controller
     int spent = -1;                 // 1.37.0: m_iCashSpentThisRound, -1 unknown
     int mvp_reason = -1;            // 1.37.0: m_eMvpReason, -1 unknown
+    bool hurt = false;              // 1.38.0: m_flTimeOfLastInjury within the last 2 seconds
+    bool tagged = false;            // 1.38.0: m_flVelocityModifier below 0.9 (slowed)
 
     bool has_bones = false;
     int health = 0;
@@ -152,6 +156,8 @@ struct DeadEsp {
     char killer[48]{};       // 1.36.0: killer name, empty when unknown
     char weapon[20]{};  // 1.30.0: m_szRagdollDamageWeaponName mapped to a short name
     WeaponClass weapon_cls = WeaponClass::None;  // 1.36.0: weapon group for the kill feed icon
+    float killer_distance = -1.0f;  // 1.38.0: meters from the death spot to the killer, -1 unknown
+    int killer_health = -1;         // 1.38.0: killer health after the kill, -1 unknown
 };
 
 // 1.28.0: match state from the game rules, team managers and player manager.
@@ -181,7 +187,23 @@ struct MatchInfo {
     int overtime = 0;
     bool bomb_dropped = false;
     bool have_bomb_dropped = false;
+    // 1.38.0: game phase, pause and timeouts for the match status pill.
+    int game_phase = 0;        // m_gamePhase: 5 = game over
+    bool have_game_phase = false;
+    bool paused = false;       // m_bMatchWaitingForResume
+    bool tech_pause = false;   // m_bTechnicalTimeOut
+    int timeout_team = 0;      // 2 T, 3 CT, 0 none
+    float timeout_remaining = 0.0f;
 };
+
+// 1.38.0: the round number. m_totalRoundsPlayed counts completed rounds, so
+// during the round end period it already includes the round that just ended;
+// add one only while a round is running.
+inline int match_round_number(int total_rounds, bool warmup, bool round_over) {
+    if (warmup) return 0;
+    if (round_over && total_rounds > 0) return total_rounds;
+    return total_rounds + 1;
+}
 
 struct MapSites {
     bool have_a = false;

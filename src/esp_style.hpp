@@ -82,6 +82,7 @@ inline Config effective_config(const Config& cfg) {
     out.team_utility = false;      // 1.35.0
     out.round_damage = false;      // 1.35.0
     out.kill_feed = false;         // 1.36.0
+    out.show_fps = false;          // 1.38.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -595,14 +596,14 @@ inline std::wstring edge_arrow_label(const char* name, float dist, bool aiming =
 struct ChipDef {
     std::wstring label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor, 13 callout, 14 air
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash, 14 map pin, 15 up arrow
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor, 13 callout, 14 air, 15 hurt, 16 tagged
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash, 14 map pin, 15 up arrow, 16 drop, 17 weight
 };
 
 // 1.19.0: a player at or under this health gets the LOW chip.
 inline constexpr int kLowHealth = 25;
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[15], bool aim_enabled = true,
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[17], bool aim_enabled = true,
                         bool callout_enabled = false) {
     if (!enabled) return 0;
     int n = 0;
@@ -623,9 +624,11 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[15], bool 
     if (p.aiming_at_you && aim_enabled) out[n++] = ChipDef{L"AIMING", Rgba{255, 90, 90, 255}, 6, 7};
     if (p.pin_pulled) out[n++] = ChipDef{L"PIN", Rgba{255, 170, 90, 255}, 7, 8};
     if (p.walking) out[n++] = ChipDef{L"WALK", Rgba{170, 220, 120, 255}, 8, 9};
+    if (p.tagged) out[n++] = ChipDef{L"TAGGED", Rgba{255, 196, 110, 255}, 16, 17};
     if (p.health > 0 && p.health <= kLowHealth) {
         out[n++] = ChipDef{L"LOW", Rgba{255, 90, 90, 255}, 9, 10};
     }
+    if (p.hurt) out[n++] = ChipDef{L"HURT", Rgba{255, 107, 94, 255}, 15, 16};
     if (p.behind_smoke) out[n++] = ChipDef{L"SMOKE", Rgba{196, 210, 228, 255}, 10, 11};
     if (p.refire_remaining > 0.05f) {
         out[n++] = ChipDef{refire_chip_label(p.refire_remaining), Rgba{255, 196, 110, 255}, 11, 12};
@@ -1886,17 +1889,110 @@ inline std::wstring match_overtime_text(int overtime) {
     return L"OT " + std::to_wstring(std::min(overtime, 20));
 }
 
+// 1.38.0: match over. 0 not over, 1 draw, 2 T win, 3 CT win.
+inline int match_over_team(const MatchInfo& m) {
+    if (!m.valid || m.warmup) return 0;
+    const bool phase_over = m.have_game_phase && m.game_phase == 5;
+    if (m.have_scores) {
+        const int target = match_target_wins(m.overtime);
+        if (m.score_t >= target) return 2;
+        if (m.score_ct >= target) return 3;
+        if (m.overtime > 0 && m.score_t == target - 1 && m.score_ct == target - 1) return 1;
+    }
+    if (phase_over) {
+        if (m.have_scores) {
+            if (m.score_t > m.score_ct) return 2;
+            if (m.score_ct > m.score_t) return 3;
+            return 1;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+inline bool match_over_visible(const MatchInfo& m) {
+    if (!m.valid || m.warmup) return false;
+    if (match_over_team(m) != 0) return true;
+    return m.have_game_phase && m.game_phase == 5;
+}
+
+inline std::wstring match_clock_text(float seconds) {
+    if (!std::isfinite(seconds) || seconds < 0.0f) seconds = 0.0f;
+    const int secs = std::max(0, static_cast<int>(std::ceil(seconds - 0.001f)));
+    wchar_t buf[16]{};
+    std::swprintf(buf, 16, L"%d:%02d", secs / 60, secs % 60);
+    return buf;
+}
+
+struct MatchStatusPart {
+    std::wstring text;
+    Rgba color;
+    bool pulse = false;
+};
+
+// 1.38.0: match status pill parts. Priority: timeout, pause, match over,
+// overtime and match point.
+inline int match_status_parts(const MatchInfo& m, MatchStatusPart out[4]) {
+    if (!m.valid || m.warmup) return 0;
+    const Rgba cyan{111, 211, 255, 255};
+    const Rgba amber{255, 205, 74, 255};
+    const Rgba white{245, 247, 250, 255};
+    const Rgba muted{170, 180, 196, 255};
+    int n = 0;
+    if (m.timeout_team == 2 || m.timeout_team == 3) {
+        const bool t = m.timeout_team == 2;
+        std::wstring text = t ? L"T TIMEOUT" : L"CT TIMEOUT";
+        if (m.timeout_remaining > 0.05f) text += L" " + match_clock_text(m.timeout_remaining);
+        out[n++] = MatchStatusPart{text, t ? amber : cyan, false};
+        return n;
+    }
+    if (m.paused || m.tech_pause) {
+        out[n++] = MatchStatusPart{L"PAUSED", amber, false};
+        return n;
+    }
+    if (match_over_visible(m)) {
+        out[n++] = MatchStatusPart{L"MATCH OVER", white, false};
+        const int w = match_over_team(m);
+        if (w == 2) out[n++] = MatchStatusPart{L"T WIN", amber, false};
+        else if (w == 3) out[n++] = MatchStatusPart{L"CT WIN", cyan, false};
+        else if (w == 1) out[n++] = MatchStatusPart{L"DRAW", muted, false};
+        return n;
+    }
+    const std::wstring ot = match_overtime_text(m.overtime);
+    if (!ot.empty()) out[n++] = MatchStatusPart{ot, cyan, false};
+    if (match_point_team(m) != 0) out[n++] = MatchStatusPart{L"MATCH POINT", amber, true};
+    return n;
+}
+
 inline bool match_status_visible(const MatchInfo& m) {
-    return m.valid && !m.warmup && (m.overtime > 0 || match_point_team(m) != 0);
+    MatchStatusPart parts[4];
+    return match_status_parts(m, parts) > 0;
 }
 
 inline std::wstring match_status_text(const MatchInfo& m) {
-    const std::wstring ot = match_overtime_text(m.overtime);
-    const bool mp = match_point_team(m) != 0;
-    if (!ot.empty() && mp) return ot + L" \u00B7 MATCH POINT";
-    if (!ot.empty()) return ot;
-    if (mp) return L"MATCH POINT";
-    return L"";
+    MatchStatusPart parts[4];
+    const int n = match_status_parts(m, parts);
+    std::wstring out;
+    for (int i = 0; i < n; ++i) {
+        if (i > 0) out += L" \u00B7 ";
+        out += parts[i].text;
+    }
+    return out;
+}
+
+// 1.38.0: overlay FPS for the header.
+inline std::wstring fps_header_text(float fps) {
+    if (!std::isfinite(fps) || fps <= 0.5f) return L"";
+    const int v = std::clamp(static_cast<int>(std::lround(fps)), 1, 999);
+    return std::to_wstring(v) + L" fps";
+}
+
+inline std::wstring header_status_with_fps(const std::wstring& status, float fps, bool show) {
+    if (!show) return status;
+    const std::wstring text = fps_header_text(fps);
+    if (text.empty()) return status;
+    if (status.empty()) return text;
+    return status + L" \u00B7 " + text;
 }
 
 // 1.37.0: round MVP reason from m_eMvpReason (1 most kills, 2 bomb
@@ -2044,7 +2140,8 @@ inline std::wstring bomb_planted_text(int site) {
     return site == 1 ? L"C4 PLANTED B" : L"C4 PLANTED A";
 }
 
-inline std::wstring death_event_text(const char* name, bool headshot, const char* weapon = nullptr) {
+inline std::wstring death_event_text(const char* name, bool headshot, const char* weapon = nullptr,
+                                     float killer_dist = -1.0f, int killer_health = -1) {
     std::wstring out;
     if (name != nullptr && name[0] != '\0') {
         out = widen_ascii(name);
@@ -2057,6 +2154,16 @@ inline std::wstring death_event_text(const char* name, bool headshot, const char
     if (weapon != nullptr && weapon[0] != '\0') {
         out += L" ";
         out += widen_ascii(weapon);
+    }
+    // 1.38.0: killer distance and health for the local death info.
+    if (std::isfinite(killer_dist) && killer_dist >= 0.0f) {
+        wchar_t buf[24]{};
+        std::swprintf(buf, 24, L"%.0fm", killer_dist);
+        out += L" \u00B7 ";
+        out += buf;
+    }
+    if (killer_health > 0) {
+        out += L" \u00B7 " + std::to_wstring(killer_health) + L"hp";
     }
     return out;
 }
@@ -2210,8 +2317,8 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[15] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float chip_slide[15] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_alpha[17] = {};
+    float chip_slide[17] = {};
     float refire_until = -1000.0f;  // 1.20.0: game time when the gun can shoot again
     float sound_pulse = 0.0f;  // 1.14.0: sound ring, 1 -> 0
     int sound_kind = 0;        // 1.26.0: sound source for the ring color
@@ -2570,7 +2677,9 @@ struct EspAnimator {
             if (has_last_local_alive && last_local_alive && !snap.local_alive) {
                 if (snap.has_local_dead) {
                     add_event(death_event_text("YOU", snap.local_dead.headshot,
-                                               snap.local_dead.weapon),
+                                               snap.local_dead.weapon,
+                                               snap.local_dead.killer_distance,
+                                               snap.local_dead.killer_health),
                               Rgba{255, 90, 90, 255});
                 } else {
                     add_event(L"YOU DIED", Rgba{255, 90, 90, 255});
@@ -2807,14 +2916,15 @@ struct EspAnimator {
                 a.trail_timer = 0.0f;
             }
 
-            const bool flags[15] = {p.flashed, p.scoped, p.defusing,
+            const bool flags[17] = {p.flashed, p.scoped, p.defusing,
                                     p.reloading || p.stealth_reload, p.has_c4 || p.planting,
                                     p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking,
                                     p.health > 0 && p.health <= kLowHealth,
                                     a.player.behind_smoke, a.player.refire_remaining > 0.05f,
                                     p.armor <= 0 && p.health > 0,
-                                    cfg.callout && p.place[0] != '\0', p.airborne};
-            for (int c = 0; c < 15; ++c) {
+                                    cfg.callout && p.place[0] != '\0', p.airborne,
+                                    p.hurt, p.tagged};
+            for (int c = 0; c < 17; ++c) {
                 const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
                                        : (cfg.status_flags && flags[c]);
                 const float target = on ? 1.0f : 0.0f;
@@ -2861,7 +2971,7 @@ struct EspAnimator {
             a.speed_tracker.reset();
             a.speed = 0.0f;
             a.player.speed = 0.0f;
-            for (int c = 0; c < 15; ++c) {
+            for (int c = 0; c < 17; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }

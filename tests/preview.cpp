@@ -341,6 +341,12 @@ int main(int argc, char** argv) {
     bool round_end_mvp = false;
     bool bomb_events = false;
     bool radar_aim = false;
+    bool match_over = false;
+    bool match_paused = false;
+    bool timeout = false;
+    bool hurt = false;
+    bool tagged = false;
+    bool fps = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -475,6 +481,12 @@ int main(int argc, char** argv) {
             radar = true;
             radar_aim = true;
         }
+        else if (a == "--match-over") match_over = true;
+        else if (a == "--match-paused") match_paused = true;
+        else if (a == "--timeout") timeout = true;
+        else if (a == "--hurt") hurt = true;
+        else if (a == "--tagged") tagged = true;
+        else if (a == "--fps") fps = true;
         else out_path = a;
     }
 
@@ -506,7 +518,8 @@ int main(int argc, char** argv) {
         table || nade_predict || last_seen_screen || round_end || round_history || table_stats ||
         team_utility || team_utility_none || round_damage || round_damage_speed ||
         round_end_damage || utility_stack || kill_feed || kill_feed_radar || you_died ||
-        match_point || overtime || round_end_mvp || bomb_events) {
+        match_point || overtime || round_end_mvp || bomb_events || match_over || match_paused ||
+        timeout || hurt || tagged || fps) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -594,6 +607,9 @@ int main(int argc, char** argv) {
         cfg.round_hud = true;
     }
     if (match_point || overtime) cfg.round_hud = true;
+    if (match_over || match_paused || timeout) cfg.round_hud = true;
+    if (hurt || tagged) cfg.status_flags = true;
+    if (fps) cfg.show_fps = true;
     if (round_end_mvp) {
         cfg.round_end = true;
         cfg.round_hud = true;
@@ -1164,6 +1180,43 @@ int main(int argc, char** argv) {
         snap.match.round_start = snap.curtime - 33.0f;
         snap.match.overtime = overtime ? 1 : 0;
     }
+    if (match_over) {
+        // 1.38.0: match over pill under the round HUD.
+        snap.match.valid = true;
+        snap.match.round_number = 24;
+        snap.match.score_t = 13;
+        snap.match.score_ct = 11;
+        snap.match.have_scores = true;
+        snap.match.round_time = 99;
+        snap.match.round_start = 1.0f;
+        snap.match.have_game_phase = true;
+        snap.match.game_phase = 5;
+    }
+    if (match_paused) {
+        // 1.38.0: match paused pill.
+        snap.match.valid = true;
+        snap.match.round_number = 12;
+        snap.match.score_t = 7;
+        snap.match.score_ct = 5;
+        snap.match.have_scores = true;
+        snap.match.round_time = 115;
+        snap.match.round_start = snap.curtime - 33.0f;
+        snap.match.paused = true;
+    }
+    if (timeout) {
+        // 1.38.0: T timeout pill with the remaining time.
+        snap.match.valid = true;
+        snap.match.round_number = 8;
+        snap.match.score_t = 4;
+        snap.match.score_ct = 3;
+        snap.match.have_scores = true;
+        snap.match.round_time = 115;
+        snap.match.round_start = snap.curtime - 33.0f;
+        snap.match.timeout_team = 2;
+        snap.match.timeout_remaining = 45.0f;
+    }
+    if (hurt) snap.players[1].hurt = true;
+    if (tagged) snap.players[3].tagged = true;
     if (round_end_mvp) {
         // 1.37.0: round end banner with score, damage and the MVP line.
         snap.match.valid = true;
@@ -1358,6 +1411,8 @@ int main(int argc, char** argv) {
         d.killer_slot = 0;
         set_text(d.weapon, sizeof(d.weapon), "AWP");
         d.weapon_cls = WeaponClass::Sniper;
+        d.killer_distance = 24.0f;
+        d.killer_health = 41;
         snap.local_dead = d;
         for (int i = 0; i < 10; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
     }
@@ -1480,6 +1535,7 @@ int main(int argc, char** argv) {
             opt.update_note = L"update " + widen_ascii(kWraithVersion) + L" ready";
             opt.update_ready = true;
         }
+        if (fps) opt.fps = 60.0f;
         render_scene(g, snap, effective_config(cfg), anim, opt, fonts);
 
         CLSID png{};

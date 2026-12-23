@@ -346,6 +346,10 @@ void Overlay::render() {
     }
     last_render_ = now;
     dt = std::clamp(dt, 0.0f, 0.1f);
+    if (dt > 0.0f) {
+        const float inst = 1.0f / dt;
+        fps_ = fps_ <= 0.0f ? inst : fps_ + (inst - fps_) * 0.12f;
+    }
 
     {
         // PixelFormat32bppPARGB makes GDI+ write premultiplied pixels, which
@@ -375,6 +379,7 @@ void Overlay::render() {
             opt.note_color = Rgba{111, 211, 255, 235};
         }
         opt.update_ready = update_ready;
+        opt.fps = fps_;
         render_scene(g, snap, effective_config(cfg), anim_, opt, *fonts_);
     }
 

@@ -285,6 +285,16 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveMvpReason = pullFieldOptional(fields, "CCSPlayerController.m_eMvpReason", mvpReason);
     haveMoneySpent = pullFieldOptional(fields, "CCSPlayerController_InGameMoneyServices.m_iCashSpentThisRound", moneySpent);
     haveBombDropped = pullFieldOptional(fields, "C_CSGameRules.m_bBombDropped", bombDropped);
+    // 1.38.0: optional fields — game phase, pause, timeouts, hurt and tagged.
+    haveGamePhase = pullFieldOptional(fields, "C_CSGameRules.m_gamePhase", gamePhase);
+    haveMatchPause = pullFieldOptional(fields, "C_CSGameRules.m_bMatchWaitingForResume", matchPause);
+    haveTechPause = pullFieldOptional(fields, "C_CSGameRules.m_bTechnicalTimeOut", techPause);
+    haveTimeoutT = pullFieldOptional(fields, "C_CSGameRules.m_bTerroristTimeOutActive", timeoutT);
+    haveTimeoutCT = pullFieldOptional(fields, "C_CSGameRules.m_bCTTimeOutActive", timeoutCT);
+    haveTimeoutTRemaining = pullFieldOptional(fields, "C_CSGameRules.m_flTerroristTimeOutRemaining", timeoutTRemaining);
+    haveTimeoutCTRemaining = pullFieldOptional(fields, "C_CSGameRules.m_flCTTimeOutRemaining", timeoutCTRemaining);
+    haveLastInjury = pullFieldOptional(fields, "C_CSPlayerPawn.m_flTimeOfLastInjury", lastInjury);
+    haveVelocityModifier = pullFieldOptional(fields, "C_CSPlayerPawn.m_flVelocityModifier", velocityModifier);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||
