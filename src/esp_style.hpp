@@ -56,6 +56,9 @@ inline Config effective_config(const Config& cfg) {
     out.spectators = false;
     out.weapons = false;
     out.sound_esp = false;
+    out.head_dot = false;          // 1.26.0
+    out.velocity_vectors = false;  // 1.26.0
+    out.sound_arrows = false;      // 1.26.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -173,6 +176,39 @@ inline Rgba hitmarker_color(bool kill) {
     return kill ? Rgba{255, 90, 90, 255} : Rgba{255, 255, 255, 255};
 }
 
+// 1.26.0: sound events. Footsteps are blue, scopes amber and reloads green.
+// One pulse lasts 0.7 s.
+inline constexpr int kSoundStep = 0;
+inline constexpr int kSoundScope = 1;
+inline constexpr int kSoundReload = 2;
+inline constexpr float kSoundPulseSeconds = 0.7f;
+
+inline Rgba sound_color(int kind) {
+    if (kind == kSoundScope) return Rgba{255, 205, 74, 255};
+    if (kind == kSoundReload) return Rgba{120, 235, 160, 255};
+    return Rgba{150, 220, 255, 255};
+}
+
+inline float sound_arrow_alpha(float pulse) {
+    if (!(pulse > 0.0f) || !std::isfinite(pulse)) return 0.0f;
+    return clamp01(pulse * 2.0f);
+}
+
+// 1.26.0: head dot position. Use the center of the two head bones when they
+// are there, else the eye point from the game.
+inline Vec3 head_point(const PlayerEsp& p) {
+    if (p.has_bones) {
+        const Vec3 a = p.bones[6];
+        const Vec3 b = p.bones[7];
+        if (std::isfinite(a.x) && std::isfinite(a.y) && std::isfinite(a.z) &&
+            std::isfinite(b.x) && std::isfinite(b.y) && std::isfinite(b.z) &&
+            distance_3d(a, b) > 0.01f) {
+            return Vec3{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f};
+        }
+    }
+    return p.head;
+}
+
 // 1.25.0: movement speed from position changes. The tracker uses a short
 // 0.10 s window so the 64 Hz game updates do not spike the numbers.
 inline constexpr int kSpeedHistory = 16;
@@ -194,6 +230,8 @@ struct SpeedTracker {
     float time[kSpeedHistory]{};
     int count = 0;
     float raw = 0.0f;
+    float dir_x = 0.0f;  // 1.26.0: unit direction of the last move
+    float dir_y = 0.0f;
 
     void reset() { *this = SpeedTracker{}; }
 
@@ -240,10 +278,25 @@ struct SpeedTracker {
             count = 1;
             return raw;
         }
+        if (dist > 0.01f) {
+            dir_x = dx / dist;
+            dir_y = dy / dist;
+        }
         raw = horizontal_speed(pos[ref], pos[count - 1], dt);
         return raw;
     }
 };
+
+// 1.26.0: velocity vector length in game units. Short below 30 u/s, longer
+// as the player runs faster, capped so it never covers the screen.
+inline constexpr float kVelocityMinSpeed = 30.0f;
+inline constexpr float kVelocityLength = 100.0f;
+inline constexpr float kVelocitySpeedRef = 250.0f;
+
+inline float velocity_len(float speed) {
+    if (!(speed >= kVelocityMinSpeed) || !std::isfinite(speed)) return 0.0f;
+    return kVelocityLength * std::clamp(speed / kVelocitySpeedRef, 0.45f, 1.45f);
+}
 
 // 1.25.0: movement HUD speed graph: 3 seconds at 20 samples per second.
 inline constexpr int kSpeedSamples = 60;
@@ -1165,9 +1218,8 @@ struct PlayerAnim {
     float chip_alpha[13] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float chip_slide[13] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float refire_until = -1000.0f;  // 1.20.0: game time when the gun can shoot again
-    float sound_pulse = 0.0f;  // 1.14.0: footstep ring, 1 -> 0
-    float last_emit_sound = 0.0f;
-    bool has_emit_sound = false;
+    float sound_pulse = 0.0f;  // 1.14.0: sound ring, 1 -> 0
+    int sound_kind = 0;        // 1.26.0: sound source for the ring color
     bool has_health = false;
     bool has_armor = false;
     Vec3 trail[kMaxTrailPoints]{};  // 1.17.0: recent feet spots, newest first
@@ -1222,6 +1274,16 @@ struct EspAnimator {
     bool hitmarker_show = false;
     float hitmarker_age = 0.0f;
     bool hitmarker_kill = false;
+    // 1.26.0: sound events for every enemy, also off-screen. These drive the
+    // sound rings, the radar pings and the sound arrows.
+    float sound_last_emit[kMaxPlayers]{};
+    bool sound_has_emit[kMaxPlayers]{};
+    bool sound_last_scoped[kMaxPlayers]{};
+    bool sound_has_scoped[kMaxPlayers]{};
+    bool sound_last_reloading[kMaxPlayers]{};
+    bool sound_has_reloading[kMaxPlayers]{};
+    float sound_pulse[kMaxPlayers]{};
+    int sound_kind[kMaxPlayers]{};
     std::array<WorldTrail, kMaxWorldTrails> world_trails{};  // 1.22.0: grenade trails
     float time = 0.0f;
 
@@ -1252,12 +1314,62 @@ struct EspAnimator {
             hitmarker_show = false;
             hitmarker_age = 0.0f;
             hitmarker_kill = false;
+            for (int i = 0; i < kMaxPlayers; ++i) {
+                sound_pulse[i] = 0.0f;
+                sound_kind[i] = kSoundStep;
+                sound_has_emit[i] = false;
+                sound_has_scoped[i] = false;
+                sound_has_reloading[i] = false;
+            }
+        } else {
+            for (int i = 0; i < kMaxPlayers; ++i) {
+                if (sound_pulse[i] > 0.0f) {
+                    sound_pulse[i] = std::max(0.0f, sound_pulse[i] - dt / kSoundPulseSeconds);
+                }
+            }
         }
 
         std::array<bool, kMaxPlayers> arrow_seen{};
+        std::array<bool, kMaxPlayers> sound_in_snap{};
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
             const PlayerEsp& p = snap.players[i];
             if (p.index < 0 || p.index >= kMaxPlayers) continue;
+            const int idx = p.index;
+            sound_in_snap[idx] = true;
+            // 1.26.0: sound events for every enemy, also off-screen.
+            if (draw_enabled && !p.teammate) {
+                auto sound_event = [&](int kind) {
+                    sound_pulse[idx] = 1.0f;
+                    sound_kind[idx] = kind;
+                };
+                if (p.emit_sound_time > 0.0f) {
+                    if (sound_has_emit[idx] && p.emit_sound_time != sound_last_emit[idx]) {
+                        sound_event(kSoundStep);
+                    }
+                    sound_last_emit[idx] = p.emit_sound_time;
+                    sound_has_emit[idx] = true;
+                } else if (!sound_has_emit[idx]) {
+                    sound_last_emit[idx] = 0.0f;
+                    sound_has_emit[idx] = true;
+                }
+                if (p.scoped) {
+                    if (sound_has_scoped[idx] && !sound_last_scoped[idx]) sound_event(kSoundScope);
+                    sound_last_scoped[idx] = true;
+                    sound_has_scoped[idx] = true;
+                } else {
+                    sound_last_scoped[idx] = false;
+                    sound_has_scoped[idx] = true;
+                }
+                const bool reload_sound = p.reloading && !p.stealth_reload;
+                if (reload_sound) {
+                    if (sound_has_reloading[idx] && !sound_last_reloading[idx]) sound_event(kSoundReload);
+                    sound_last_reloading[idx] = true;
+                    sound_has_reloading[idx] = true;
+                } else {
+                    sound_last_reloading[idx] = false;
+                    sound_has_reloading[idx] = true;
+                }
+            }
             // 1.18.0: remember the last spotted spot of each enemy for the radar.
             if (p.spotted && !p.teammate) {
                 last_seen[p.index].pos = p.origin;
@@ -1271,8 +1383,9 @@ struct EspAnimator {
             const bool projected = snap.view.world_to_screen(p.origin, W, H, feet) &&
                                    snap.view.world_to_screen(p.head, W, H, eye);
             const BoxGeometry box = projected ? compute_box(feet, eye, W, H) : BoxGeometry{};
+            const bool heard = cfg.sound_arrows && sound_pulse[idx] > 0.01f;
             const bool arrow_wanted = draw_enabled && in_range && !p.teammate && cfg.show_enemies &&
-                                      (!cfg.spotted_only || p.spotted) && !box.visible;
+                                      (!cfg.spotted_only || p.spotted || heard) && !box.visible;
             arrow_seen[p.index] = true;
             if (!animate) {
                 arrow_alpha[p.index] = arrow_wanted ? 1.0f : 0.0f;
@@ -1293,6 +1406,8 @@ struct EspAnimator {
             a.active = true;
             a.player = p;
             a.box = box;
+            a.sound_pulse = sound_pulse[p.index];
+            a.sound_kind = sound_kind[p.index];
 
             // 1.22.0: floating damage number when an enemy loses health.
             // 1.25.0: teammates never show damage numbers or hitmarkers.
@@ -1342,17 +1457,6 @@ struct EspAnimator {
                 if (delay > 0.0f) a.refire_until = snap.curtime + delay;
             }
             a.player.refire_remaining = std::max(0.0f, a.refire_until - snap.curtime);
-
-            // 1.14.0: m_flEmitSoundTime changes on each footstep. A change
-            // starts a sound ring that fades out over 0.7 seconds.
-            if (p.emit_sound_time > 0.0f) {
-                if (a.has_emit_sound && p.emit_sound_time != a.last_emit_sound) {
-                    a.sound_pulse = 1.0f;
-                }
-                a.last_emit_sound = p.emit_sound_time;
-                a.has_emit_sound = true;
-            }
-            a.sound_pulse = std::max(0.0f, a.sound_pulse - dt / 0.7f);
 
             const float target_health = clamp01(static_cast<float>(p.health) / 100.0f);
             const float target_armor = clamp01(static_cast<float>(p.armor) / 100.0f);
@@ -1431,6 +1535,11 @@ struct EspAnimator {
         }
 
         for (int idx = 0; idx < kMaxPlayers; ++idx) {
+            if (!sound_in_snap[idx]) {
+                sound_has_emit[idx] = false;
+                sound_has_scoped[idx] = false;
+                sound_has_reloading[idx] = false;
+            }
             if (!arrow_seen[idx]) {
                 if (!animate) {
                     arrow_alpha[idx] = 0.0f;
@@ -1446,7 +1555,7 @@ struct EspAnimator {
             }
             a.alpha = exp_approach(a.alpha, 0.0f, dt, 0.085f);
             a.fire_glow *= std::exp(-dt / 0.16f);
-            a.sound_pulse = std::max(0.0f, a.sound_pulse - dt / 0.7f);
+            a.sound_pulse = std::max(0.0f, a.sound_pulse - dt / kSoundPulseSeconds);
             a.has_last_health = false;
             a.damage_show = false;
             a.has_last_shots = false;

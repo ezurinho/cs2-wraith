@@ -2337,6 +2337,225 @@ __declspec(noinline) void test_motion_round() {
           "teammate damage shows no hitmarker or damage number");
 }
 
+// 1.26.0: head dot, velocity vectors, sound colors and sound arrows.
+__declspec(noinline) void test_awareness_round() {
+    using namespace wraith;
+    Config defaults;
+    check(!defaults.head_dot && !defaults.velocity_vectors && !defaults.sound_arrows,
+          "1.26.0 flags are off by default");
+    Config simple;
+    simple.head_dot = true;
+    simple.velocity_vectors = true;
+    simple.sound_arrows = true;
+    check(!effective_config(simple).head_dot && !effective_config(simple).velocity_vectors &&
+              !effective_config(simple).sound_arrows,
+          "simple mode hides the 1.26.0 extras");
+    simple.advanced_ui = true;
+    const Config adv = effective_config(simple);
+    check(adv.head_dot && adv.velocity_vectors && adv.sound_arrows,
+          "advanced mode keeps the 1.26.0 extras");
+
+    PlayerEsp hp{};
+    hp.head = Vec3{1.0f, 2.0f, 3.0f};
+    const Vec3 fallback = head_point(hp);
+    check(fallback.x == 1.0f && fallback.y == 2.0f && fallback.z == 3.0f,
+          "head dot uses the eye point without bones");
+    hp.has_bones = true;
+    hp.bones[6] = Vec3{0.0f, 0.0f, 10.0f};
+    hp.bones[7] = Vec3{0.0f, 0.0f, 20.0f};
+    const Vec3 mid = head_point(hp);
+    check(std::fabs(mid.x) < 0.001f && std::fabs(mid.y) < 0.001f && std::fabs(mid.z - 15.0f) < 0.001f,
+          "head dot sits between the two head bones");
+    hp.bones[7] = Vec3{NAN, 0.0f, 20.0f};
+    const Vec3 bad = head_point(hp);
+    check(bad.z == 3.0f, "bad head bones fall back to the eye point");
+    hp.bones[7] = Vec3{0.0f, 0.0f, 10.0f};
+    const Vec3 same = head_point(hp);
+    check(same.z == 3.0f, "zero-length head bones fall back to the eye point");
+
+    check(velocity_len(0.0f) == 0.0f && velocity_len(29.9f) == 0.0f,
+          "velocity vector hides when standing still");
+    check(std::fabs(velocity_len(30.0f) - 45.0f) < 0.01f, "velocity vector starts short");
+    check(std::fabs(velocity_len(125.0f) - 50.0f) < 0.01f, "velocity vector grows with speed");
+    check(std::fabs(velocity_len(250.0f) - 100.0f) < 0.01f, "velocity vector at run speed");
+    check(std::fabs(velocity_len(1000.0f) - 145.0f) < 0.01f, "velocity vector has a max length");
+    check(velocity_len(NAN) == 0.0f, "bad speed has no velocity vector");
+
+    const Rgba step_c = sound_color(kSoundStep);
+    const Rgba scope_c = sound_color(kSoundScope);
+    const Rgba reload_c = sound_color(kSoundReload);
+    check(step_c.r == 150 && step_c.g == 220 && step_c.b == 255, "footstep sound is blue");
+    check(scope_c.r == 255 && scope_c.g == 205 && scope_c.b == 74, "scope sound is amber");
+    check(reload_c.r == 120 && reload_c.g == 235 && reload_c.b == 160, "reload sound is green");
+    check(sound_color(99).b == 255, "unknown sound kind uses the footstep color");
+    check(sound_arrow_alpha(0.0f) == 0.0f && sound_arrow_alpha(-1.0f) == 0.0f &&
+              sound_arrow_alpha(NAN) == 0.0f,
+          "sound arrow alpha hides without a pulse");
+    check(std::fabs(sound_arrow_alpha(0.25f) - 0.5f) < 0.001f &&
+              sound_arrow_alpha(0.5f) == 1.0f && sound_arrow_alpha(1.0f) == 1.0f,
+          "sound arrow alpha follows the pulse");
+
+    SpeedTracker dir_tracker;
+    dir_tracker.push(Vec3{0.0f, 0.0f, 0.0f}, 100.0f);
+    dir_tracker.push(Vec3{6.0f, 8.0f, 0.0f}, 100.1f);
+    check(std::fabs(dir_tracker.dir_x - 0.6f) < 0.001f &&
+              std::fabs(dir_tracker.dir_y - 0.8f) < 0.001f,
+          "speed tracker keeps the movement direction");
+    dir_tracker.push(Vec3{9000.0f, 0.0f, 0.0f}, 100.2f);
+    check(dir_tracker.dir_x == 0.0f && dir_tracker.dir_y == 0.0f,
+          "speed tracker clears the direction on a teleport");
+    dir_tracker.push(Vec3{0.0f, 0.0f, 0.0f}, 90.0f);
+    check(dir_tracker.dir_x == 0.0f && dir_tracker.dir_y == 0.0f,
+          "speed tracker clears the direction when time goes back");
+
+    Snapshot ss;
+    ss.in_game = true;
+    ss.has_local = true;
+    ss.curtime = 100.0f;
+    ss.local_origin = Vec3{0.0f, 0.0f, 0.0f};
+    ss.view.m[0] = ss.view.m[5] = 1.0f / 1500.0f;
+    ss.view.m[10] = ss.view.m[15] = 1.0f;
+    PlayerEsp sp{};
+    sp.index = 2;
+    sp.health = 100;
+    sp.origin = Vec3{0.0f, -750.0f, 0.0f};
+    sp.head = Vec3{0.0f, 300.0f, 0.0f};
+    ss.players[ss.player_count++] = sp;
+    Config scfg;
+    scfg.animations = false;
+    scfg.advanced_ui = true;
+    EspAnimator sanim;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_pulse[2] == 0.0f && sanim.players[2].sound_pulse == 0.0f,
+          "first sight makes no sound pulse");
+    ss.players[0].emit_sound_time = 1.0f;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_pulse[2] == 1.0f && sanim.sound_kind[2] == kSoundStep,
+          "a footstep starts a blue sound pulse");
+    check(sanim.players[2].sound_pulse == 1.0f && sanim.players[2].sound_kind == kSoundStep,
+          "sound pulse reaches the drawn player");
+    for (int i = 0; i < 7; ++i) sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.05f);
+    check(sanim.sound_pulse[2] > 0.45f && sanim.sound_pulse[2] < 0.55f,
+          "sound pulse fades over 0.7 s");
+    for (int i = 0; i < 8; ++i) sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.05f);
+    check(sanim.sound_pulse[2] == 0.0f, "sound pulse fades out");
+
+    ss.players[0].scoped = true;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_pulse[2] == 1.0f && sanim.sound_kind[2] == kSoundScope,
+          "scoping starts an amber sound pulse");
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.1f);
+    check(sanim.sound_pulse[2] < 0.95f && sanim.sound_kind[2] == kSoundScope,
+          "holding the scope does not pulse again");
+    ss.players[0].scoped = false;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    ss.players[0].scoped = true;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_pulse[2] == 1.0f && sanim.sound_kind[2] == kSoundScope,
+          "scoping again starts a new pulse");
+
+    ss.players[0].reloading = true;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_pulse[2] == 1.0f && sanim.sound_kind[2] == kSoundReload,
+          "reloading starts a green sound pulse");
+    ss.players[0].reloading = false;
+    ss.players[0].stealth_reload = true;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.05f);
+    ss.players[0].reloading = true;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.05f);
+    check(sanim.sound_pulse[2] < 0.95f, "silent reload makes no sound pulse");
+    ss.players[0].stealth_reload = false;
+    ss.players[0].reloading = false;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.05f);
+    ss.players[0].reloading = true;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.05f);
+    check(sanim.sound_pulse[2] == 1.0f && sanim.sound_kind[2] == kSoundReload,
+          "normal reload after a silent one pulses again");
+
+    ss.players[0].emit_sound_time = 2.0f;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    ss.in_game = false;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_pulse[2] == 0.0f && sanim.players[2].sound_pulse == 0.0f,
+          "leaving the match clears sound pulses");
+
+    Snapshot ts;
+    ts.in_game = true;
+    ts.has_local = true;
+    ts.curtime = 100.0f;
+    ts.view.m[0] = ts.view.m[5] = 1.0f / 1500.0f;
+    ts.view.m[10] = ts.view.m[15] = 1.0f;
+    PlayerEsp mate{};
+    mate.index = 1;
+    mate.health = 100;
+    mate.teammate = true;
+    mate.origin = Vec3{0.0f, -750.0f, 0.0f};
+    mate.head = Vec3{0.0f, 300.0f, 0.0f};
+    ts.players[ts.player_count++] = mate;
+    Config tcfg;
+    tcfg.animations = false;
+    tcfg.show_team = true;
+    tcfg.advanced_ui = true;
+    EspAnimator tanim;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    ts.players[0].emit_sound_time = 1.0f;
+    ts.players[0].scoped = true;
+    ts.players[0].reloading = true;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(tanim.sound_pulse[1] == 0.0f, "teammates make no sound pulses");
+
+    Snapshot os;
+    os.in_game = true;
+    os.has_local = true;
+    os.curtime = 100.0f;
+    os.local_origin = Vec3{0.0f, 0.0f, 0.0f};
+    os.view.m[0] = os.view.m[5] = 1.0f / 1500.0f;
+    os.view.m[10] = os.view.m[15] = 1.0f;
+    PlayerEsp off{};
+    off.index = 3;
+    off.health = 100;
+    off.origin = Vec3{2250.0f, -750.0f, 0.0f};
+    off.head = Vec3{2250.0f, 300.0f, 0.0f};
+    os.players[os.player_count++] = off;
+    Config ocfg;
+    ocfg.animations = false;
+    ocfg.advanced_ui = true;
+    ocfg.sound_arrows = true;
+    ocfg.offscreen_arrows = false;
+    ocfg.spotted_only = true;
+    EspAnimator oanim;
+    oanim.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    check(oanim.arrow_alpha[3] == 0.0f, "unheard hidden enemy has no sound arrow");
+    os.players[0].scoped = true;
+    oanim.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    check(oanim.sound_pulse[3] == 1.0f && oanim.sound_kind[3] == kSoundScope,
+          "off-screen enemy sound is tracked");
+    check(oanim.arrow_alpha[3] == 1.0f, "sound arrow shows a heard hidden enemy");
+    ocfg.sound_arrows = false;
+    EspAnimator oanim2;
+    os.players[0].scoped = false;
+    oanim2.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    os.players[0].scoped = true;
+    oanim2.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    check(oanim2.sound_pulse[3] == 1.0f && oanim2.arrow_alpha[3] == 0.0f,
+          "sound arrows off keeps the spotted-only filter");
+
+    EspAnimator ranim;
+    os.players[0] = off;
+    os.players[0].emit_sound_time = 5.0f;
+    ranim.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    os.player_count = 0;
+    ranim.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    os.players[os.player_count++] = off;
+    os.players[0].emit_sound_time = 5.0f;
+    ranim.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    check(ranim.sound_pulse[3] == 0.0f, "returning player does not pulse from an old sound");
+    os.players[0].emit_sound_time = 6.0f;
+    ranim.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    check(ranim.sound_pulse[3] == 1.0f && ranim.sound_kind[3] == kSoundStep,
+          "returning player pulses on the next sound");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -3150,6 +3369,7 @@ int main(int argc, char** argv) {
     test_economy_round();
     test_trace_round();
     test_motion_round();
+    test_awareness_round();
 
     // ---- world to screen ----
     {
@@ -3238,6 +3458,9 @@ int main(int argc, char** argv) {
         cfg.player_speed = true;
         cfg.radar_height = true;
         cfg.hitmarker = true;
+        cfg.head_dot = true;
+        cfg.velocity_vectors = true;
+        cfg.sound_arrows = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -3284,6 +3507,8 @@ int main(int argc, char** argv) {
         check(loaded.bullet_tracers, "1.24.0 flags round-trip");
         check(loaded.movement_hud && loaded.player_speed && loaded.radar_height && loaded.hitmarker,
               "1.25.0 flags round-trip");
+        check(loaded.head_dot && loaded.velocity_vectors && loaded.sound_arrows,
+              "1.26.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -3310,6 +3535,8 @@ int main(int argc, char** argv) {
         check(!defaults2.movement_hud && !defaults2.player_speed && !defaults2.radar_height &&
                   !defaults2.hitmarker,
               "1.25.0 flags default off");
+        check(!defaults2.head_dot && !defaults2.velocity_vectors && !defaults2.sound_arrows,
+              "1.26.0 flags default off");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -3346,6 +3573,8 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-ammo-bar.json", cerr), "non-bool ammo_bar rejected");
         std::ofstream(tmp_dir / "bad-sound-esp.json") << "{\"sound_esp\": 1}";
         check(!refused.load(tmp_dir / "bad-sound-esp.json", cerr), "non-bool sound_esp rejected");
+        std::ofstream(tmp_dir / "bad-head-dot.json") << "{\"head_dot\": 1}";
+        check(!refused.load(tmp_dir / "bad-head-dot.json", cerr), "non-bool head_dot rejected");
         std::ofstream(tmp_dir / "bad-death-markers.json") << "{\"death_markers\": \"yes\"}";
         check(!refused.load(tmp_dir / "bad-death-markers.json", cerr), "non-bool death_markers rejected");
         std::ofstream(tmp_dir / "bad-spotted-only.json") << "{\"spotted_only\": 1}";
@@ -3555,7 +3784,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.25.0"},
+            {"tag_name", "v1.26.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -3567,7 +3796,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.25.0" && info.tag == "v1.25.0", "release version from tag");
+        check(info.version == "1.26.0" && info.tag == "v1.26.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -3645,16 +3874,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.25.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.26.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.25.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.26.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -3687,13 +3916,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.25.0",
-                  ("check_and_stage stages 1.25.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.26.0",
+                  ("check_and_stage stages 1.26.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.25.0", "staged_update_version reads 1.25.0");
+            check(staged_update_version(stage_dir) == "1.26.0", "staged_update_version reads 1.26.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.25.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.26.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -3847,7 +4076,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.25.0";
+            uopt.current_version = "1.26.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -3859,7 +4088,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.26.0";
+            uopt.current_version = "1.27.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -3876,13 +4105,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.25.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.26.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -3891,39 +4120,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

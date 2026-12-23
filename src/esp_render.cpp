@@ -838,6 +838,44 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         }
     }
 
+    // 1.26.0: short arrow along the direction a moving player runs.
+    if (cfg.velocity_vectors) {
+        const float vlen = velocity_len(a.speed);
+        const float vdx = a.speed_tracker.dir_x;
+        const float vdy = a.speed_tracker.dir_y;
+        if (vlen > 0.0f && (vdx != 0.0f || vdy != 0.0f)) {
+            const Vec3 start{p.origin.x, p.origin.y, p.origin.z + 36.0f};
+            const Vec3 end{start.x + vdx * vlen, start.y + vdy * vlen, start.z};
+            Vec2 s{};
+            Vec2 e{};
+            if (snap.view.world_to_screen(start, W, H, s) &&
+                snap.view.world_to_screen(end, W, H, e)) {
+                const float lx = e.x - s.x;
+                const float ly = e.y - s.y;
+                const float len = std::sqrt(lx * lx + ly * ly);
+                if (len > 3.0f) {
+                    const Rgba vc{111, 211, 255, 255};
+                    const float va = alpha * 0.92f;
+                    Pen outline(Color(alpha_byte(0.55f * va), 0, 0, 0), 3.4f);
+                    outline.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                    g.DrawLine(&outline, s.x, s.y, e.x, e.y);
+                    Pen line(rgba(vc, va), 1.8f);
+                    line.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                    g.DrawLine(&line, s.x, s.y, e.x, e.y);
+                    const float ux = lx / len;
+                    const float uy = ly / len;
+                    const float ah = 7.0f;
+                    const float aw = 3.6f;
+                    PointF tri[3] = {PointF(e.x + ux * ah, e.y + uy * ah),
+                                     PointF(e.x - uy * aw, e.y + ux * aw),
+                                     PointF(e.x + uy * aw, e.y - ux * aw)};
+                    SolidBrush head(rgba(vc, va));
+                    g.FillPolygon(&head, tri, 3);
+                }
+            }
+        }
+    }
+
     if (cfg.snapline) {
         const float dx = b.feet_x - W * 0.5f;
         const float dy = b.feet_y - H;
@@ -857,7 +895,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         const float base_r = std::clamp(height * 0.24f, 10.0f, 46.0f);
         const float rx = base_r * (0.55f + 1.25f * grow);
         const float ry = rx * 0.38f;
-        const Rgba sc{150, 220, 255, 255};
+        const Rgba sc = sound_color(a.sound_kind);
         Pen outer(rgba(sc, alpha * sp * 0.85f), 2.0f);
         g.DrawEllipse(&outer, b.feet_x - rx, b.feet_y - ry, rx * 2.0f, ry * 2.0f);
         const float rx2 = rx * 0.62f;
@@ -916,6 +954,21 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
             Pen hp(rgba(accent, alpha * 0.95f), 1.7f);
             g.DrawEllipse(&hk, pts[7].x - r, pts[7].y - r, r * 2.0f, r * 2.0f);
             g.DrawEllipse(&hp, pts[7].x - r, pts[7].y - r, r * 2.0f, r * 2.0f);
+        }
+    }
+
+    // 1.26.0: bright dot on the center of the head.
+    if (cfg.head_dot) {
+        Vec2 hs{};
+        if (snap.view.world_to_screen(head_point(p), W, H, hs)) {
+            const float hr = 3.6f;
+            SolidBrush hk(Color(alpha_byte(0.75f * alpha), 0, 0, 0));
+            g.FillEllipse(&hk, hs.x - hr - 1.2f, hs.y - hr - 1.2f, (hr + 1.2f) * 2.0f,
+                          (hr + 1.2f) * 2.0f);
+            SolidBrush hf(rgba(lighten(accent, 0.35f), alpha));
+            g.FillEllipse(&hf, hs.x - hr, hs.y - hr, hr * 2.0f, hr * 2.0f);
+            Pen hp(rgba(accent, alpha * 0.95f), 1.3f);
+            g.DrawEllipse(&hp, hs.x - hr, hs.y - hr, hr * 2.0f, hr * 2.0f);
         }
     }
 
@@ -1769,13 +1822,14 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
                 g.FillPolygon(&hfill, htri, 3);
             }
         }
-        // 1.14.0: sound ping on the radar when the player makes a footstep.
+        // 1.14.0: sound ping on the radar when the player makes a sound.
+        // 1.26.0: works for off-screen enemies too, with a color per sound.
         if (cfg.sound_esp && p.index >= 0 && p.index < kMaxPlayers) {
-            const float sp = anim.players[p.index].sound_pulse;
+            const float sp = anim.sound_pulse[p.index];
             if (sp > 0.01f) {
                 const float grow = 1.0f - clamp01(sp);
                 const float pr = dr + 3.0f + 12.0f * grow;
-                Pen spen(rgba(Rgba{150, 220, 255, 255}, alpha * sp * 0.85f), 1.4f);
+                Pen spen(rgba(sound_color(anim.sound_kind[p.index]), alpha * sp * 0.85f), 1.4f);
                 g.DrawEllipse(&spen, rp.x - pr, rp.y - pr, pr * 2.0f, pr * 2.0f);
             }
         }
@@ -2375,13 +2429,22 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     }
 
     // 1.8.0: edge arrows for enemies outside the view.
-    if (cfg.offscreen_arrows) {
+    // 1.26.0: sound arrows show only enemies you heard, and also work when
+    // the normal off-screen arrows are off.
+    if (cfg.offscreen_arrows || cfg.sound_arrows) {
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
             const PlayerEsp& p = snap.players[i];
             if (p.index < 0 || p.index >= kMaxPlayers) continue;
             if (p.teammate) continue;
             const float alpha = anim.arrow_alpha[p.index];
             if (alpha <= 0.01f) continue;
+            const float pulse = anim.sound_pulse[p.index];
+            const bool heard = pulse > 0.01f;
+            if (cfg.sound_arrows) {
+                if (!heard) continue;
+            } else if (!cfg.offscreen_arrows) {
+                continue;
+            }
             const Vec3 mid{(p.origin.x + p.head.x) * 0.5f, (p.origin.y + p.head.y) * 0.5f,
                            (p.origin.z + p.head.z) * 0.5f};
             const ArrowPos ap = offscreen_arrow(snap.view, W, H, mid, 46.0f);
@@ -2393,8 +2456,14 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             Rgba accent = (cfg.spotted_color && p.spotted)
                               ? blend_color(cfg.enemy_color, cfg.visible_color, 0.65f)
                               : cfg.enemy_color;
-            if (aiming) accent = Rgba{255, 90, 90, 255};
-            const float arrow_a = alpha * (aiming ? arrow_pulse_alpha(anim.time, cfg.animations) : 1.0f);
+            float arrow_a = alpha;
+            if (aiming) {
+                accent = Rgba{255, 90, 90, 255};
+                arrow_a *= arrow_pulse_alpha(anim.time, cfg.animations);
+            } else if (cfg.sound_arrows) {
+                accent = sound_color(anim.sound_kind[p.index]);
+                arrow_a *= sound_arrow_alpha(pulse);
+            }
             draw_edge_arrow(g, fonts, ap, accent, arrow_a,
                             edge_arrow_label(p.name, units_to_meters(dist), aiming), W, H);
         }

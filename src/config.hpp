@@ -69,6 +69,9 @@ struct Config {
     bool player_speed = false;   // 1.25.0: movement speed next to each player (Advanced)
     bool radar_height = false;   // 1.25.0: above/below mark next to radar dots (Advanced)
     bool hitmarker = false;      // 1.25.0: crosshair hit mark when an enemy loses health (Advanced)
+    bool head_dot = false;       // 1.26.0: dot on the center of each player's head (Advanced)
+    bool velocity_vectors = false;  // 1.26.0: arrow that shows where a moving player runs (Advanced)
+    bool sound_arrows = false;   // 1.26.0: edge arrows only for enemies you heard (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

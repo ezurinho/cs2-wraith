@@ -25,7 +25,8 @@ struct RenderOptions {
     Rgba status_color{255, 205, 74, 220};
     // 1.3.0: auto-update note and the install hotkey cap in the header.
     // 1.4.0: the same slot shows a config reload error in red.
-    std::wstring_view update_note;
+    // 1.26.0: own the text so a temporary string never dangles.
+    std::wstring update_note;
     Rgba note_color{111, 211, 255, 235};
     bool update_ready = false;
 };
