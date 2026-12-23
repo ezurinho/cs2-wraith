@@ -252,6 +252,7 @@ int main(int argc, char** argv) {
     bool projectile_trails = false;
     bool economy = false;
     bool bomb_arrow = false;
+    bool bullet_tracers = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -312,6 +313,7 @@ int main(int argc, char** argv) {
         else if (a == "--projectile-trails") projectile_trails = true;
         else if (a == "--economy") economy = true;
         else if (a == "--bomb-arrow") bomb_arrow = true;
+        else if (a == "--bullet-tracers") bullet_tracers = true;
         else out_path = a;
     }
 
@@ -336,7 +338,7 @@ int main(int argc, char** argv) {
         ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health ||
         trails || nade_warning || last_seen || radar_square || focus_target || smoke_chip || refire ||
         distance_fade || crosshair_fade || far_dot || damage_numbers || projectile_trails || economy ||
-        bomb_arrow) {
+        bomb_arrow || bullet_tracers) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -376,6 +378,10 @@ int main(int argc, char** argv) {
     if (projectile_trails) cfg.projectile_trails = true;
     if (economy) cfg.enemy_economy = true;
     if (bomb_arrow) cfg.offscreen_arrows = true;
+    if (bullet_tracers) {
+        cfg.bullet_tracers = true;
+        cfg.look_lines = false;
+    }
     if (kit) {
         cfg.grenades = false;
     }
@@ -467,6 +473,7 @@ int main(int argc, char** argv) {
         snap.world[snap.world_count++] = off_smoke;
         PlayerEsp off = make_player(6, "off-screen", "AK-47", 30, 80, 100, 3, false, 2100.0f, 380.0f,
                                     620.0f, 28.0f);
+        off.aiming_at_you = true;  // 1.24.0: pulsing red arrow with AIMING
         snap.players[snap.player_count++] = off;
     }
     if (areas) {
@@ -620,7 +627,8 @@ int main(int argc, char** argv) {
         radar_ak.origin = world_at(2500.0f, 1500.0f, 20.0f);
         std::snprintf(radar_ak.label, sizeof(radar_ak.label), "AK-47");
         snap.world[snap.world_count++] = radar_ak;
-        PlayerEsp far_player = make_player(7, "far-away", "AK-47", 30, 100, 100, 3, false, 2100.0f,
+        // 1.24.0: beyond the radar range, so it draws as a rim arrowhead.
+        PlayerEsp far_player = make_player(7, "far-away", "AK-47", 30, 100, 100, 3, false, 2600.0f,
                                            380.0f, 620.0f, 28.0f);
         snap.players[snap.player_count++] = far_player;
     }
@@ -639,7 +647,8 @@ int main(int argc, char** argv) {
         flash.detonate_time = snap.curtime + 0.8f;
         snap.world[snap.world_count++] = flash;
     }
-    if (radar || radar_fixed || look || sound || death || areas || smoke_chip || world) {
+    if (radar || radar_fixed || look || sound || death || areas || smoke_chip || world ||
+        bullet_tracers) {
         scale_scene(snap, 1500.0f);
         snap.local_yaw = 35.0f;
     }
@@ -689,11 +698,28 @@ int main(int argc, char** argv) {
                                             1420.0f, 470.0f, 490.0f, 70.0f);
         snap.players[snap.player_count++] = tiny_player;
     }
+    if (bullet_tracers) {
+        // 1.24.0: three shooters with eye angles; the shots counter rises
+        // in the anim loop below.
+        const int shooters[3] = {0, 3, 4};
+        const float shooter_yaws[3] = {25.0f, 160.0f, -18.0f};
+        for (int k = 0; k < 3; ++k) {
+            PlayerEsp& p = snap.players[shooters[k]];
+            p.has_angles = true;
+            p.pitch = 0.0f;
+            p.yaw = shooter_yaws[k];
+            p.shots_fired = 5;
+        }
+    }
     EspAnimator anim;
     if (idle) {
         for (int i = 0; i < 20; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
     } else {
         for (int i = 0; i < 40; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+        if (bullet_tracers) {
+            const int shooters[3] = {0, 3, 4};
+            for (int k = 0; k < 3; ++k) snap.players[shooters[k]].shots_fired = 6;
+        }
         if (sound) {
             snap.players[0].emit_sound_time = 100.0f;
             for (int i = 0; i < 8; ++i) anim.update(snap, cfg, kW, kH, 0.05f);

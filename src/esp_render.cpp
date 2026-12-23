@@ -596,7 +596,7 @@ void draw_world_icon(Graphics& g, WorldKind kind, float cx, float cy, float r, c
 
 // 1.8.0: edge arrow with a small label pill.
 void draw_edge_arrow(Graphics& g, const RenderFonts& fonts, const ArrowPos& ap, const Rgba& color,
-                     float alpha, const std::wstring& label) {
+                     float alpha, const std::wstring& label, float view_w, float view_h) {
     if (!ap.show || alpha <= 0.01f) return;
     const float s = 11.0f;
     const float ca = std::cos(ap.angle);
@@ -615,9 +615,11 @@ void draw_edge_arrow(Graphics& g, const RenderFonts& fonts, const ArrowPos& ap, 
     const SizeF ts = measure_text(g, label, fonts.chip);
     const float pw = ts.Width + 12.0f;
     const float ph = 16.0f;
-    const float lx = ap.x - ca * 30.0f;
-    const float ly = ap.y - sa * 30.0f;
-    const EspRect pill{lx - pw * 0.5f, ly - ph * 0.5f, pw, ph};
+    // 1.24.0: the label sits behind the arrow base and stays inside the game
+    // view, so a long label never covers the arrow head or the screen edge.
+    const Vec2 lc = edge_arrow_label_center(ap, pw, ph);
+    const EspRect pill =
+        clamp_rect_to_view(EspRect{lc.x - pw * 0.5f, lc.y - ph * 0.5f, pw, ph}, view_w, view_h);
     SolidBrush pfill(Color(alpha_byte((196.0f / 255.0f) * alpha), 10, 12, 17));
     fill_round(g, pfill, pill, ph * 0.5f);
     Pen ppen(rgba(color, alpha * 0.75f), 1.0f);
@@ -1718,10 +1720,22 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
                 g.DrawLine(&lpen, rp.x, rp.y, tip.x, tip.y);
             }
         }
-        SolidBrush dot(rgba(c, alpha));
-        g.FillEllipse(&dot, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
-        Pen pen(Color(alpha_byte(0.75f * alpha), 0, 0, 0), 1.2f);
-        g.DrawEllipse(&pen, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
+        const RadarArrow ra = radar_edge_arrow(rp, cx, cy);
+        if (ra.show) {
+            // 1.24.0: clamped dots point outward like an edge arrow.
+            PointF tri[3] = {PointF(ra.tip.x, ra.tip.y), PointF(ra.left.x, ra.left.y),
+                             PointF(ra.right.x, ra.right.y)};
+            Pen aout(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 2.4f);
+            aout.SetLineJoin(LineJoinRound);
+            g.DrawPolygon(&aout, tri, 3);
+            SolidBrush afill(rgba(c, alpha));
+            g.FillPolygon(&afill, tri, 3);
+        } else {
+            SolidBrush dot(rgba(c, alpha));
+            g.FillEllipse(&dot, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
+            Pen pen(Color(alpha_byte(0.75f * alpha), 0, 0, 0), 1.2f);
+            g.DrawEllipse(&pen, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
+        }
         const int p_ring = radar_player_ring(p);
         if (p_ring != 0) {
             const Rgba rc = p_ring == 2 ? Rgba{255, 90, 90, 255} : Rgba{255, 150, 70, 255};
@@ -1799,6 +1813,7 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
                        float alpha) {
     if (alpha <= 0.01f) return;
     const EnemyEconomy eco = enemy_economy(snap);
+    const EnemyBuy buy = enemy_buy(eco.money, eco.alive);
     const std::wstring title = L"ENEMY";
     const std::wstring money = money_text(eco.money);
     const std::wstring sep = L"\u00B7";
@@ -1807,13 +1822,15 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
     const SizeF money_sz = measure_text(g, money, fonts.chip);
     const SizeF sep_sz = measure_text(g, sep, fonts.chip);
     const SizeF alive_sz = measure_text(g, alive, fonts.small_font);
+    const SizeF buy_sz = buy.show ? measure_text(g, buy.label, fonts.chip) : SizeF(0.0f, 0.0f);
     const float pad_x = 11.0f;
     const float h = 28.0f;
     const float r = h * 0.5f;
     const float dot = 6.0f;
     const float gap = 7.0f;
     const float w = pad_x + dot + gap + title_sz.Width + gap + money_sz.Width + gap + sep_sz.Width +
-                    gap + alive_sz.Width + pad_x;
+                    gap + alive_sz.Width + (buy.show ? gap + sep_sz.Width + gap + buy_sz.Width : 0.0f) +
+                    pad_x;
     const EspRect pill{14.0f, 52.0f, w, h};
     const Rgba amber{255, 205, 74, 255};
     const Rgba muted = muted_text(cfg);
@@ -1843,6 +1860,17 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
     draw_text(g, alive, fonts.small_font, rgba(cfg.text_color, alpha),
               EspRect{cx, pill.y, alive_sz.Width + 2.0f, h}, StringAlignmentNear,
               StringAlignmentCenter);
+    if (buy.show) {
+        cx += alive_sz.Width + gap;
+        draw_text(g, sep, fonts.chip, rgba(muted, alpha),
+                  EspRect{cx, pill.y, sep_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        cx += sep_sz.Width + gap;
+        // 1.24.0: likely next buy of the enemy team.
+        draw_text(g, buy.label, fonts.chip, rgba(buy.color, alpha),
+                  EspRect{cx, pill.y, buy_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+    }
 }
 
 void draw_spectators(Graphics& g, const Snapshot& snap, const Config& cfg, const RenderFonts& fonts,
@@ -2047,11 +2075,8 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             if (cfg.offscreen_arrows) {
                 const ArrowPos ap = offscreen_arrow(snap.view, W, H, marker_pos, 46.0f);
                 if (ap.show) {
-                    float aa = 1.0f;
-                    if (danger && cfg.animations) {
-                        aa = 0.72f + 0.28f * (0.5f + 0.5f * std::sin(anim.time * 8.0f));
-                    }
-                    draw_edge_arrow(g, fonts, ap, wc, aa, world_arrow_label(w, snap.curtime));
+                    const float aa = danger ? arrow_pulse_alpha(anim.time, cfg.animations) : 1.0f;
+                    draw_edge_arrow(g, fonts, ap, wc, aa, world_arrow_label(w, snap.curtime), W, H);
                     continue;
                 }
             }
@@ -2119,6 +2144,36 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         }
     }
 
+    // 1.24.0: fading tracer streak for a shot that just left a player.
+    if (cfg.bullet_tracers) {
+        for (int i = 0; i < kMaxPlayers; ++i) {
+            const PlayerAnim& a = anim.players[i];
+            if (!a.active || a.alpha <= 0.01f || !a.tracer_show) continue;
+            const float ta = tracer_alpha(a.tracer_age);
+            if (ta <= 0.01f) continue;
+            Vec2 s{};
+            if (!snap.view.world_to_screen(a.tracer_origin, W, H, s)) continue;
+            const Vec3 end{a.tracer_origin.x + a.tracer_dir.x * kTracerLength,
+                           a.tracer_origin.y + a.tracer_dir.y * kTracerLength,
+                           a.tracer_origin.z + a.tracer_dir.z * kTracerLength};
+            Vec2 e{};
+            if (!snap.view.world_to_screen(end, W, H, e)) {
+                const ArrowPos ap = offscreen_arrow(snap.view, W, H, end, 0.0f);
+                if (!ap.show) continue;
+                e = Vec2{ap.x, ap.y};
+            }
+            const Rgba base = a.player.teammate ? cfg.team_color : cfg.enemy_color;
+            const Rgba accent = blend_color(base, cfg.visible_color, a.spotted_mix);
+            const float al = a.alpha * ta;
+            Pen glow(rgba(accent, al * 0.30f), 5.0f);
+            glow.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawLine(&glow, s.x, s.y, e.x, e.y);
+            Pen core(rgba(lighten(accent, 0.30f), al), 1.6f);
+            core.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawLine(&core, s.x, s.y, e.x, e.y);
+        }
+    }
+
     std::array<int, kMaxPlayers> order{};
     int count = 0;
     for (int i = 0; i < kMaxPlayers; ++i) {
@@ -2173,7 +2228,7 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         if (ap.show) {
             // 1.23.0: the arrow also shows when the bomb is off screen.
             draw_edge_arrow(g, fonts, ap, accent, anim.bomb_alpha,
-                            bomb_arrow_label(b, anim.last_curtime));
+                            bomb_arrow_label(b, anim.last_curtime), W, H);
         } else {
             Vec2 pos{};
             if (snap.view.world_to_screen(marker_pos, W, H, pos)) {
@@ -2198,10 +2253,16 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             const ArrowPos ap = offscreen_arrow(snap.view, W, H, mid, 46.0f);
             if (!ap.show) continue;
             const float dist = distance_3d(p.origin, snap.local_origin);
-            const Rgba accent = (cfg.spotted_color && p.spotted)
-                                    ? blend_color(cfg.enemy_color, cfg.visible_color, 0.65f)
-                                    : cfg.enemy_color;
-            draw_edge_arrow(g, fonts, ap, accent, alpha, edge_arrow_label(p.name, units_to_meters(dist)));
+            // 1.24.0: an enemy whose crosshair is on you gets a pulsing red
+            // arrow with the AIMING tag.
+            const bool aiming = p.aiming_at_you;
+            Rgba accent = (cfg.spotted_color && p.spotted)
+                              ? blend_color(cfg.enemy_color, cfg.visible_color, 0.65f)
+                              : cfg.enemy_color;
+            if (aiming) accent = Rgba{255, 90, 90, 255};
+            const float arrow_a = alpha * (aiming ? arrow_pulse_alpha(anim.time, cfg.animations) : 1.0f);
+            draw_edge_arrow(g, fonts, ap, accent, arrow_a,
+                            edge_arrow_label(p.name, units_to_meters(dist), aiming), W, H);
         }
     }
 

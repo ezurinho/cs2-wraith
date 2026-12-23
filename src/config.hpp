@@ -64,6 +64,7 @@ struct Config {
     bool damage_numbers = false; // 1.22.0: floating damage number when an enemy loses health (Advanced)
     bool projectile_trails = false; // 1.22.0: fading trail behind grenades in the air (Advanced)
     bool enemy_economy = false;  // 1.23.0: enemy team money and alive count pill (Advanced)
+    bool bullet_tracers = false; // 1.24.0: fading tracer streak when a player shoots (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

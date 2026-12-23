@@ -68,6 +68,7 @@ inline Config effective_config(const Config& cfg) {
     out.damage_numbers = false;
     out.projectile_trails = false;
     out.enemy_economy = false;
+    out.bullet_tracers = false;
     return out;
 }
 
@@ -135,6 +136,16 @@ inline Rgba damage_popup_color(int amount) {
     if (amount >= 50) return Rgba{255, 120, 80, 255};
     if (amount >= 25) return Rgba{255, 166, 96, 255};
     return Rgba{255, 214, 150, 255};
+}
+
+// 1.24.0: bullet tracer: a fading streak from the shooter along the aim
+// direction when the shots counter rises.
+inline constexpr float kTracerSeconds = 0.18f;
+inline constexpr float kTracerLength = 900.0f;
+
+inline float tracer_alpha(float age) {
+    if (!(age >= 0.0f) || age >= kTracerSeconds) return 0.0f;
+    return 1.0f - age / kTracerSeconds;
 }
 
 // 1.22.0: projectile trails. A grenade in the air leaves a short fading line.
@@ -269,7 +280,8 @@ inline std::wstring refire_chip_label(float remaining) {
 }
 
 // 1.15.0: edge arrow label: player name and distance. Long names are cut.
-inline std::wstring edge_arrow_label(const char* name, float dist) {
+// 1.24.0: an enemy whose crosshair is on you gets the AIMING tag.
+inline std::wstring edge_arrow_label(const char* name, float dist, bool aiming = false) {
     wchar_t buf[24]{};
     std::swprintf(buf, 24, L"%.0fm", dist);
     std::wstring out;
@@ -279,6 +291,7 @@ inline std::wstring edge_arrow_label(const char* name, float dist) {
         out = wname + L" ";
     }
     out += buf;
+    if (aiming) out += L" AIMING";
     return out;
 }
 
@@ -481,6 +494,24 @@ inline const char* find_defuser_name(const Snapshot& snap) {
 // How long the DEFUSED card stays before it fades out.
 inline constexpr float kBombDefusedHold = 2.5f;
 
+// 1.24.0: pulsing alpha for an alert edge arrow: a dangerous grenade about
+// to pop or an off-screen enemy whose crosshair is on you.
+inline constexpr float kArrowPulseSpeed = 8.0f;
+
+inline float arrow_pulse_alpha(float time, bool animate) {
+    if (!animate) return 1.0f;
+    return 0.72f + 0.28f * (0.5f + 0.5f * std::sin(time * kArrowPulseSpeed));
+}
+
+// 1.24.0: keep an arrow label pill inside the game view.
+inline EspRect clamp_rect_to_view(const EspRect& box, float W, float H, float margin = 4.0f) {
+    EspRect out = box;
+    const float m = std::max(0.0f, margin);
+    if (W > out.w + m * 2.0f) out.x = std::clamp(out.x, m, W - m - out.w);
+    if (H > out.h + m * 2.0f) out.y = std::clamp(out.y, m, H - m - out.h);
+    return out;
+}
+
 // 1.8.0: edge arrow for a point outside the view. show is false when the
 // point is on screen. angle is in radians: 0 = right, +pi/2 = down.
 struct ArrowPos {
@@ -532,6 +563,17 @@ inline ArrowPos offscreen_arrow(const ViewMatrix& view, float W, float H, const 
     out.y = H * 0.5f + dy * t;
     out.angle = std::atan2(dy, dx);
     return out;
+}
+
+// 1.24.0: center of the edge arrow label, behind the arrow base with a small
+// gap so a long label never covers the arrow head.
+inline Vec2 edge_arrow_label_center(const ArrowPos& ap, float pill_w, float pill_h) {
+    const float s = 11.0f;
+    const float ca = std::cos(ap.angle);
+    const float sa = std::sin(ap.angle);
+    const float back =
+        s * 0.62f + 6.0f + std::fabs(ca) * pill_w * 0.5f + std::fabs(sa) * pill_h * 0.5f;
+    return Vec2{ap.x - ca * back, ap.y - sa * back};
 }
 
 // 1.8.0: world entity labels, colors and timers.
@@ -712,6 +754,23 @@ inline std::wstring money_text(int money) {
     return L"$" + std::to_wstring(std::max(0, money));
 }
 
+// 1.24.0: likely next buy of the enemy team from the money per alive player.
+// 4000+ full buy, 2000+ force or half buy, 1000+ eco, less is a save.
+struct EnemyBuy {
+    bool show = false;
+    std::wstring label;
+    Rgba color{255, 255, 255, 255};
+};
+
+inline EnemyBuy enemy_buy(int money, int alive) {
+    if (alive <= 0) return {};
+    const float avg = static_cast<float>(std::max(0, money)) / static_cast<float>(alive);
+    if (avg >= 4000.0f) return EnemyBuy{true, L"FULL", Rgba{120, 235, 160, 255}};
+    if (avg >= 2000.0f) return EnemyBuy{true, L"FORCE", Rgba{255, 205, 74, 255}};
+    if (avg >= 1000.0f) return EnemyBuy{true, L"ECO", Rgba{255, 166, 96, 255}};
+    return EnemyBuy{true, L"SAVE", Rgba{169, 199, 232, 255}};
+}
+
 // 1.23.0: the spectator card moves down when the economy pill is shown.
 inline float spectators_card_top(bool economy_pill) { return economy_pill ? 88.0f : 52.0f; }
 
@@ -779,6 +838,32 @@ inline RadarPoint radar_point(const EspRect& r, const Vec3& local, float yaw_deg
     out.show = true;
     out.x = r.x + r.w * 0.5f + px;
     out.y = r.y + r.h * 0.5f + py;
+    return out;
+}
+
+// 1.24.0: outward arrowhead for a radar dot clamped to the rim, so a far
+// enemy reads as "beyond range this way".
+struct RadarArrow {
+    bool show = false;
+    Vec2 tip{};
+    Vec2 left{};
+    Vec2 right{};
+};
+
+inline RadarArrow radar_edge_arrow(const RadarPoint& rp, float cx, float cy, float size = 4.6f) {
+    RadarArrow out{};
+    if (!rp.show || !rp.clamped) return out;
+    const float dx = rp.x - cx;
+    const float dy = rp.y - cy;
+    const float len = std::sqrt(dx * dx + dy * dy);
+    if (!(len > 0.01f)) return out;
+    const float ux = dx / len;
+    const float uy = dy / len;
+    const float half_w = size * 0.72f;
+    out.show = true;
+    out.tip = Vec2{rp.x + ux * size, rp.y + uy * size};
+    out.left = Vec2{rp.x - ux * size * 0.8f - uy * half_w, rp.y - uy * size * 0.8f + ux * half_w};
+    out.right = Vec2{rp.x - ux * size * 0.8f + uy * half_w, rp.y - uy * size * 0.8f - ux * half_w};
     return out;
 }
 
@@ -920,6 +1005,12 @@ struct PlayerAnim {
     bool damage_show = false;
     int last_health = 0;
     bool has_last_health = false;
+    int last_shots_fired = -1;  // 1.24.0: last raw shots counter for the bullet tracer
+    bool has_last_shots = false;
+    bool tracer_show = false;
+    float tracer_age = 0.0f;
+    Vec3 tracer_origin{};
+    Vec3 tracer_dir{};
 };
 
 // 1.18.0: last spotted spot of an enemy, kept for the radar.
@@ -1020,6 +1111,22 @@ struct EspAnimator {
             if (a.damage_show) {
                 a.damage_age += dt;
                 if (a.damage_age >= kDamagePopupSeconds) a.damage_show = false;
+            }
+
+            // 1.24.0: bullet tracer when the shots counter rises.
+            if (p.shots_fired >= 0) {
+                if (a.has_last_shots && p.shots_fired > a.last_shots_fired && p.has_angles) {
+                    a.tracer_origin = p.head;
+                    a.tracer_dir = look_dir(p.pitch, p.yaw);
+                    a.tracer_age = 0.0f;
+                    a.tracer_show = true;
+                }
+                a.last_shots_fired = p.shots_fired;
+                a.has_last_shots = true;
+            }
+            if (a.tracer_show) {
+                a.tracer_age += dt;
+                if (a.tracer_age >= kTracerSeconds) a.tracer_show = false;
             }
 
             // 1.20.0: smoke between you and the enemy, and the re-fire timer.
@@ -1136,6 +1243,8 @@ struct EspAnimator {
             a.sound_pulse = std::max(0.0f, a.sound_pulse - dt / 0.7f);
             a.has_last_health = false;
             a.damage_show = false;
+            a.has_last_shots = false;
+            a.tracer_show = false;
             for (int c = 0; c < 13; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);

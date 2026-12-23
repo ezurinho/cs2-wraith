@@ -1930,6 +1930,170 @@ __declspec(noinline) void test_economy_round() {
     check(behind.show, "point behind the camera gets an edge arrow");
 }
 
+// 1.24.0: bullet tracers, enemy buy call, aiming arrow alert, radar rim
+// arrowhead and the arrow label clamp.
+__declspec(noinline) void test_trace_round() {
+    using namespace wraith;
+    Config defaults;
+    check(!defaults.bullet_tracers, "bullet tracers are off by default");
+    Config simple;
+    simple.bullet_tracers = true;
+    check(!effective_config(simple).bullet_tracers, "simple mode hides bullet tracers");
+    simple.advanced_ui = true;
+    check(effective_config(simple).bullet_tracers, "advanced mode keeps bullet tracers");
+
+    check(tracer_alpha(0.0f) == 1.0f, "tracer starts fully visible");
+    check(std::fabs(tracer_alpha(0.09f) - 0.5f) < 0.001f, "tracer fades at half time");
+    check(tracer_alpha(kTracerSeconds) == 0.0f, "tracer ends after its time");
+    check(tracer_alpha(1.0f) == 0.0f, "tracer stays hidden after it ends");
+    check(tracer_alpha(-0.1f) == 0.0f, "negative tracer age hides the tracer");
+
+    const EnemyBuy full = enemy_buy(20000, 5);
+    check(full.show && full.label == L"FULL" && full.color.g == 235, "4000 each is a full buy");
+    check(enemy_buy(19995, 5).label == L"FORCE", "just under 4000 each is a force buy");
+    check(enemy_buy(10000, 5).label == L"FORCE" && enemy_buy(10000, 5).color.g == 205,
+          "2000 each is a force buy");
+    check(enemy_buy(9995, 5).label == L"ECO", "just under 2000 each is an eco");
+    check(enemy_buy(5000, 5).label == L"ECO" && enemy_buy(5000, 5).color.b == 96,
+          "1000 each is an eco");
+    check(enemy_buy(4995, 5).label == L"SAVE" && enemy_buy(4995, 5).color.b == 232,
+          "under 1000 each is a save");
+    check(enemy_buy(0, 5).label == L"SAVE", "zero money is a save");
+    check(!enemy_buy(10000, 0).show, "no buy call without alive enemies");
+    check(enemy_buy(-100, 2).label == L"SAVE", "negative money is a save");
+
+    check(edge_arrow_label("s1mple", 41.4f) == L"s1mple 41m", "arrow label name and distance");
+    check(edge_arrow_label("s1mple", 41.4f, true) == L"s1mple 41m AIMING",
+          "arrow label gets the AIMING tag");
+    check(edge_arrow_label("", 12.0f, true) == L"12m AIMING", "arrow label without a name");
+
+    check(arrow_pulse_alpha(0.0f, false) == 1.0f, "arrow pulse off with animations off");
+    check(arrow_pulse_alpha(0.0f, true) == 0.86f, "arrow pulse starts mid range");
+    const float pa = arrow_pulse_alpha(0.2f, true);
+    check(pa >= 0.72f && pa <= 1.0f && std::fabs(pa - arrow_pulse_alpha(0.2f, true)) < 1e-6f,
+          "arrow pulse stays in range");
+
+    const EspRect corner = clamp_rect_to_view(EspRect{-30.0f, 100.0f, 120.0f, 16.0f}, 1920.0f, 1080.0f);
+    check(corner.x == 4.0f && corner.y == 100.0f, "arrow label pulls back inside the left edge");
+    const EspRect right = clamp_rect_to_view(EspRect{1900.0f, -10.0f, 120.0f, 16.0f}, 1920.0f, 1080.0f);
+    check(right.x == 1796.0f && right.y == 4.0f, "arrow label pulls back inside the right and top");
+    const EspRect low = clamp_rect_to_view(EspRect{500.0f, 1075.0f, 100.0f, 16.0f}, 1920.0f, 1080.0f);
+    check(low.y == 1060.0f, "arrow label pulls back inside the bottom");
+    const EspRect inside = clamp_rect_to_view(EspRect{100.0f, 200.0f, 80.0f, 16.0f}, 1920.0f, 1080.0f);
+    check(inside.x == 100.0f && inside.y == 200.0f, "arrow label inside the view stays put");
+
+    ArrowPos right_ap{};
+    right_ap.show = true;
+    right_ap.x = 1874.0f;
+    right_ap.y = 498.0f;
+    right_ap.angle = 0.0f;
+    const Vec2 rc = edge_arrow_label_center(right_ap, 112.0f, 16.0f);
+    const float arrow_base_x = right_ap.x - 0.62f * 11.0f;
+    check(rc.x + 112.0f * 0.5f <= arrow_base_x - 5.9f && std::fabs(rc.y - right_ap.y) < 0.01f,
+          "arrow label sits behind a right-pointing arrow");
+    ArrowPos up_ap{};
+    up_ap.show = true;
+    up_ap.x = 960.0f;
+    up_ap.y = 46.0f;
+    up_ap.angle = -1.5707963f;
+    const Vec2 uc = edge_arrow_label_center(up_ap, 80.0f, 16.0f);
+    check(uc.y - 8.0f >= up_ap.y + 0.62f * 11.0f + 5.9f && std::fabs(uc.x - up_ap.x) < 0.01f,
+          "arrow label sits behind an up-pointing arrow");
+    ArrowPos left_ap{};
+    left_ap.show = true;
+    left_ap.x = 46.0f;
+    left_ap.y = 540.0f;
+    left_ap.angle = 3.14159265f;
+    const Vec2 lc2 = edge_arrow_label_center(left_ap, 90.0f, 16.0f);
+    check(lc2.x - 45.0f >= left_ap.x + 0.62f * 11.0f + 5.9f, "arrow label sits behind a left arrow");
+
+    const EspRect rr = radar_rect(1920.0f, 184.0f);
+    const float rcx = rr.x + rr.w * 0.5f;
+    const float rcy = rr.y + rr.h * 0.5f;
+    const RadarPoint near_dot = radar_point(rr, Vec3{0, 0, 0}, 0.0f, Vec3{0, 500, 0}, 1800.0f);
+    check(near_dot.show && !near_dot.clamped, "near radar dot is not clamped");
+    check(!radar_edge_arrow(near_dot, rcx, rcy).show, "no rim arrowhead for a near radar dot");
+    const RadarPoint rim_dot = radar_point(rr, Vec3{0, 0, 0}, 0.0f, Vec3{0, 4000, 0}, 1800.0f);
+    check(rim_dot.show && rim_dot.clamped, "far radar dot is clamped to the rim");
+    const RadarArrow fa = radar_edge_arrow(rim_dot, rcx, rcy);
+    check(fa.show, "clamped radar dot gets a rim arrowhead");
+    check(fa.tip.x < rim_dot.x && std::fabs(fa.tip.y - rim_dot.y) < 0.01f,
+          "rim arrowhead points outward");
+    check(std::fabs(std::hypot(fa.tip.x - rim_dot.x, fa.tip.y - rim_dot.y) - 4.6f) < 0.01f,
+          "rim arrowhead tip sits past the dot");
+    check(std::fabs(fa.left.x - fa.right.x) < 0.01f && std::fabs(fa.left.y - fa.right.y) > 4.0f,
+          "rim arrowhead has a wide base");
+    RadarPoint centred{};
+    centred.show = true;
+    centred.clamped = true;
+    centred.x = rcx;
+    centred.y = rcy;
+    check(!radar_edge_arrow(centred, rcx, rcy).show, "rim arrowhead needs a direction");
+
+    Snapshot ts;
+    ts.in_game = true;
+    ts.curtime = 100.0f;
+    ts.view.m[0] = ts.view.m[5] = 1.0f / 1500.0f;
+    ts.view.m[10] = ts.view.m[15] = 1.0f;
+    PlayerEsp tp{};
+    tp.index = 0;
+    tp.health = 100;
+    tp.armor = 100;
+    tp.weapon_id = 7;
+    tp.origin = Vec3{0.0f, -750.0f, 0.0f};
+    tp.head = Vec3{0.0f, 300.0f, 0.0f};
+    tp.shots_fired = 10;
+    tp.has_angles = true;
+    tp.pitch = 0.0f;
+    tp.yaw = 0.0f;
+    ts.players[ts.player_count++] = tp;
+    Config tcfg;
+    tcfg.animations = false;
+    tcfg.bullet_tracers = true;
+    EspAnimator tanim;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(tanim.players[0].active && !tanim.players[0].tracer_show, "no tracer on first sight");
+    ts.players[0].shots_fired = 11;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(tanim.players[0].tracer_show && tanim.players[0].tracer_age < 0.05f,
+          "tracer starts when the shots counter rises");
+    check(std::fabs(tanim.players[0].tracer_dir.x - 1.0f) < 0.001f &&
+              std::fabs(tanim.players[0].tracer_origin.y - 300.0f) < 0.001f,
+          "tracer follows the shooter aim");
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(tanim.players[0].tracer_show && tanim.players[0].tracer_age > 0.02f,
+          "tracer stays for a moment after the shot");
+    for (int i = 0; i < 12; ++i) tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.02f);
+    check(!tanim.players[0].tracer_show, "tracer fades out after its time");
+    ts.players[0].shots_fired = 12;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(tanim.players[0].tracer_show, "a second shot starts a new tracer");
+    for (int i = 0; i < 12; ++i) tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.02f);
+    check(!tanim.players[0].tracer_show, "second tracer fades out too");
+    ts.players[0].has_angles = false;
+    ts.players[0].shots_fired = 13;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(!tanim.players[0].tracer_show, "no tracer without eye angles");
+    ts.players[0].has_angles = true;
+    ts.players[0].shots_fired = -1;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(!tanim.players[0].tracer_show, "no tracer without a shots counter");
+    ts.players[0].shots_fired = 20;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(tanim.players[0].tracer_show, "tracer starts again after the counter returns");
+    ts.players[0].origin = Vec3{4000.0f, -750.0f, 0.0f};
+    ts.players[0].head = Vec3{4000.0f, 300.0f, 0.0f};
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(!tanim.players[0].tracer_show && !tanim.players[0].has_last_shots,
+          "tracer clears when the player is off screen");
+    ts.players[0].origin = Vec3{0.0f, -750.0f, 0.0f};
+    ts.players[0].head = Vec3{0.0f, 300.0f, 0.0f};
+    ts.players[0].shots_fired = 21;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(tanim.players[0].active && !tanim.players[0].tracer_show,
+          "no stale tracer when a player comes back");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2741,6 +2905,7 @@ int main(int argc, char** argv) {
     test_fade_round();
     test_feedback_round();
     test_economy_round();
+    test_trace_round();
 
     // ---- world to screen ----
     {
@@ -2824,6 +2989,7 @@ int main(int argc, char** argv) {
         cfg.damage_numbers = true;
         cfg.projectile_trails = true;
         cfg.enemy_economy = true;
+        cfg.bullet_tracers = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -2867,6 +3033,7 @@ int main(int argc, char** argv) {
         check(loaded.crosshair_fade && loaded.far_dot, "1.21.0 flags round-trip");
         check(loaded.damage_numbers && loaded.projectile_trails, "1.22.0 flags round-trip");
         check(loaded.enemy_economy, "1.23.0 flags round-trip");
+        check(loaded.bullet_tracers, "1.24.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -2889,6 +3056,7 @@ int main(int argc, char** argv) {
         check(!defaults2.crosshair_fade && !defaults2.far_dot, "1.21.0 flags default off");
         check(!defaults2.damage_numbers && !defaults2.projectile_trails, "1.22.0 flags default off");
         check(!defaults2.enemy_economy, "1.23.0 flags default off");
+        check(!defaults2.bullet_tracers, "1.24.0 flags default off");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -2968,6 +3136,9 @@ int main(int argc, char** argv) {
         std::ofstream(tmp_dir / "bad-enemy-economy.json") << "{\"enemy_economy\": 1}";
         check(!refused.load(tmp_dir / "bad-enemy-economy.json", cerr),
               "non-bool enemy_economy rejected");
+        std::ofstream(tmp_dir / "bad-bullet-tracers.json") << "{\"bullet_tracers\": \"yes\"}";
+        check(!refused.load(tmp_dir / "bad-bullet-tracers.json", cerr),
+              "non-bool bullet_tracers rejected");
         std::ofstream(tmp_dir / "bad-config5.json") << "[1, 2, 3]";
         check(!refused.load(tmp_dir / "bad-config5.json", cerr), "non-object config root rejected");
         std::ofstream(tmp_dir / "bad-config6.json") << "{\"render_fps\": 29}";
@@ -3131,7 +3302,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.23.0"},
+            {"tag_name", "v1.24.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -3143,7 +3314,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.23.0" && info.tag == "v1.23.0", "release version from tag");
+        check(info.version == "1.24.0" && info.tag == "v1.24.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -3221,16 +3392,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.23.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.23.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.24.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.23.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.24.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -3263,13 +3434,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.23.0",
-                  ("check_and_stage stages 1.23.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.24.0",
+                  ("check_and_stage stages 1.24.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.23.0", "staged_update_version reads 1.23.0");
+            check(staged_update_version(stage_dir) == "1.24.0", "staged_update_version reads 1.24.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.23.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.24.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -3423,7 +3594,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.23.0";
+            uopt.current_version = "1.24.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -3435,7 +3606,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.24.0";
+            uopt.current_version = "1.25.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -3452,13 +3623,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.23.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.24.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.23.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -3467,39 +3638,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.23.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.23.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.23.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.23.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.23.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.23.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");
