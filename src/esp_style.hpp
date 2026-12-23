@@ -69,6 +69,10 @@ inline Config effective_config(const Config& cfg) {
     out.projectile_trails = false;
     out.enemy_economy = false;
     out.bullet_tracers = false;
+    out.movement_hud = false;
+    out.player_speed = false;
+    out.radar_height = false;
+    out.hitmarker = false;
     return out;
 }
 
@@ -146,6 +150,128 @@ inline constexpr float kTracerLength = 900.0f;
 inline float tracer_alpha(float age) {
     if (!(age >= 0.0f) || age >= kTracerSeconds) return 0.0f;
     return 1.0f - age / kTracerSeconds;
+}
+
+// 1.25.0: crosshair hitmarker when an enemy loses health. It snaps in fast
+// and fades out over a short time. A kill uses red instead of white.
+inline constexpr float kHitmarkerSeconds = 0.35f;
+inline constexpr float kHitmarkerSnap = 0.08f;
+
+inline float hitmarker_alpha(float age) {
+    if (!(age >= 0.0f) || age >= kHitmarkerSeconds) return 0.0f;
+    const float t = age / kHitmarkerSeconds;
+    return 1.0f - t * t;
+}
+
+inline float hitmarker_spread(float age) {
+    if (!(age > 0.0f)) return 1.35f;
+    const float t = clamp01(age / kHitmarkerSnap);
+    return 1.35f - 0.35f * t;
+}
+
+inline Rgba hitmarker_color(bool kill) {
+    return kill ? Rgba{255, 90, 90, 255} : Rgba{255, 255, 255, 255};
+}
+
+// 1.25.0: movement speed from position changes. The tracker uses a short
+// 0.10 s window so the 64 Hz game updates do not spike the numbers.
+inline constexpr int kSpeedHistory = 16;
+inline constexpr float kSpeedWindow = 0.10f;
+inline constexpr float kMaxSpeedSample = 2000.0f;
+
+inline float horizontal_speed(const Vec3& from, const Vec3& to, float dt) {
+    if (!(dt > 0.0f)) return 0.0f;
+    const float dx = to.x - from.x;
+    const float dy = to.y - from.y;
+    if (!std::isfinite(dx) || !std::isfinite(dy)) return 0.0f;
+    const float v = std::sqrt(dx * dx + dy * dy) / dt;
+    if (!std::isfinite(v) || v > kMaxSpeedSample) return 0.0f;
+    return std::max(0.0f, v);
+}
+
+struct SpeedTracker {
+    Vec3 pos[kSpeedHistory]{};
+    float time[kSpeedHistory]{};
+    int count = 0;
+    float raw = 0.0f;
+
+    void reset() { *this = SpeedTracker{}; }
+
+    float push(const Vec3& p, float t) {
+        if (!std::isfinite(t)) return raw;
+        if (count > 0) {
+            const float last_t = time[count - 1];
+            if (std::fabs(t - last_t) < 0.0005f) {
+                pos[count - 1] = p;
+                return raw;
+            }
+            if (t < last_t || t - last_t > 1.0f) reset();
+        }
+        if (count == kSpeedHistory) {
+            for (int i = 1; i < kSpeedHistory; ++i) {
+                pos[i - 1] = pos[i];
+                time[i - 1] = time[i];
+            }
+            count = kSpeedHistory - 1;
+        }
+        pos[count] = p;
+        time[count] = t;
+        ++count;
+        raw = 0.0f;
+        if (count < 2) return raw;
+        const float newest_t = time[count - 1];
+        int ref = -1;
+        for (int i = 0; i < count - 1; ++i) {
+            if (newest_t - time[i] >= kSpeedWindow) ref = i;
+        }
+        if (ref < 0) {
+            ref = 0;
+            if (newest_t - time[0] < 0.016f) return raw;
+        }
+        const float dt = newest_t - time[ref];
+        const float dx = pos[count - 1].x - pos[ref].x;
+        const float dy = pos[count - 1].y - pos[ref].y;
+        if (!std::isfinite(dx) || !std::isfinite(dy)) return raw;
+        const float dist = std::sqrt(dx * dx + dy * dy);
+        if (dist > kMaxSpeedSample * dt) {
+            reset();
+            pos[0] = p;
+            time[0] = t;
+            count = 1;
+            return raw;
+        }
+        raw = horizontal_speed(pos[ref], pos[count - 1], dt);
+        return raw;
+    }
+};
+
+// 1.25.0: movement HUD speed graph: 3 seconds at 20 samples per second.
+inline constexpr int kSpeedSamples = 60;
+inline constexpr float kSpeedSampleInterval = 0.05f;
+inline constexpr float kSpeedGraphSeconds = kSpeedSamples * kSpeedSampleInterval;
+inline constexpr float kSpeedGraphMinTop = 350.0f;
+
+inline std::wstring speed_digits(float speed) {
+    if (!(speed > 0.0f) || !std::isfinite(speed)) speed = 0.0f;
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"%.0f", static_cast<double>(speed));
+    return buf;
+}
+
+inline std::wstring speed_text(float speed) {
+    if (!(speed > 0.0f) || !std::isfinite(speed)) speed = 0.0f;
+    wchar_t buf[32]{};
+    std::swprintf(buf, 32, L"%.0f u/s", static_cast<double>(speed));
+    return buf;
+}
+
+inline float speed_graph_top(const float* samples, int count) {
+    float peak = 0.0f;
+    for (int i = 0; i < count; ++i) {
+        if (std::isfinite(samples[i]) && samples[i] > peak) peak = samples[i];
+    }
+    const float wanted = std::max(kSpeedGraphMinTop, peak * 1.10f);
+    return std::ceil(wanted / 50.0f) * 50.0f;
 }
 
 // 1.22.0: projectile trails. A grenade in the air leaves a short fading line.
@@ -361,6 +487,9 @@ inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& 
         wchar_t buf[32]{};
         std::swprintf(buf, 32, L"%.0fm", dist);
         out.push_back({buf, InfoRole::Muted});
+    }
+    if (cfg.player_speed) {
+        out.push_back({speed_text(p.speed), InfoRole::Accent});
     }
     if (cfg.money) {
         wchar_t buf[32]{};
@@ -867,6 +996,50 @@ inline RadarArrow radar_edge_arrow(const RadarPoint& rp, float cx, float cy, flo
     return out;
 }
 
+// 1.25.0: radar height mark. +1 means the player is above you, -1 below,
+// 0 on about the same level. 120 game units is about 3 meters.
+inline constexpr float kRadarHeightDiff = 120.0f;
+
+inline int radar_height_mark(float z, float local_z, float min_diff = kRadarHeightDiff) {
+    if (!(min_diff > 0.0f)) return 0;
+    const float dz = z - local_z;
+    if (!std::isfinite(dz)) return 0;
+    if (dz >= min_diff) return 1;
+    if (dz <= -min_diff) return -1;
+    return 0;
+}
+
+// 1.25.0: small chevron next to a radar dot: up for above, down for below.
+struct RadarHeightArrow {
+    bool show = false;
+    bool up = false;
+    Vec2 tip{};
+    Vec2 left{};
+    Vec2 right{};
+};
+
+inline RadarHeightArrow radar_height_arrow(const RadarPoint& rp, int mark, float dot_r,
+                                           float size = 3.4f) {
+    RadarHeightArrow out{};
+    if (!rp.show || mark == 0) return out;
+    const float gap = 2.5f;
+    const float half_w = size * 0.88f;
+    if (mark > 0) {
+        const float base_y = rp.y - dot_r - gap;
+        out.tip = Vec2{rp.x, base_y - size};
+        out.left = Vec2{rp.x - half_w, base_y};
+        out.right = Vec2{rp.x + half_w, base_y};
+    } else {
+        const float base_y = rp.y + dot_r + gap;
+        out.tip = Vec2{rp.x, base_y + size};
+        out.left = Vec2{rp.x - half_w, base_y};
+        out.right = Vec2{rp.x + half_w, base_y};
+    }
+    out.show = true;
+    out.up = mark > 0;
+    return out;
+}
+
 // 1.10.0: radar options. Fixed north-up maps the world with yaw 90 (north
 // is +Y). The local arrow turns by (90 - yaw) degrees clockwise from up.
 inline constexpr float kLookLineLen = 90.0f;
@@ -1011,6 +1184,8 @@ struct PlayerAnim {
     float tracer_age = 0.0f;
     Vec3 tracer_origin{};
     Vec3 tracer_dir{};
+    SpeedTracker speed_tracker;  // 1.25.0: position history for the player speed
+    float speed = 0.0f;          // 1.25.0: horizontal speed in u/s
 };
 
 // 1.18.0: last spotted spot of an enemy, kept for the radar.
@@ -1036,6 +1211,17 @@ struct EspAnimator {
     float radar_alpha = 0.0f;  // 1.9.0: radar fade in and out
     float spectator_alpha = 0.0f;  // 1.10.0: spectator card fade in and out
     float economy_alpha = 0.0f;  // 1.23.0: enemy economy pill fade in and out
+    // 1.25.0: movement HUD speed and the 3 s speed graph for the local player.
+    SpeedTracker local_speed_tracker{};
+    float local_speed = 0.0f;
+    float speed_hud_alpha = 0.0f;
+    float speed_graph[kSpeedSamples]{};
+    int speed_graph_count = 0;
+    float speed_sample_timer = 0.0f;
+    // 1.25.0: crosshair hitmarker for the last hit on an enemy.
+    bool hitmarker_show = false;
+    float hitmarker_age = 0.0f;
+    bool hitmarker_kill = false;
     std::array<WorldTrail, kMaxWorldTrails> world_trails{};  // 1.22.0: grenade trails
     float time = 0.0f;
 
@@ -1059,6 +1245,14 @@ struct EspAnimator {
         const bool economy_on = draw_enabled && cfg.enemy_economy;
         economy_alpha = animate ? exp_approach(economy_alpha, economy_on ? 1.0f : 0.0f, dt, 0.10f)
                                 : (economy_on ? 1.0f : 0.0f);
+        const bool speed_on = draw_enabled && cfg.movement_hud && snap.has_local;
+        speed_hud_alpha = animate ? exp_approach(speed_hud_alpha, speed_on ? 1.0f : 0.0f, dt, 0.10f)
+                                  : (speed_on ? 1.0f : 0.0f);
+        if (!draw_enabled) {
+            hitmarker_show = false;
+            hitmarker_age = 0.0f;
+            hitmarker_kill = false;
+        }
 
         std::array<bool, kMaxPlayers> arrow_seen{};
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
@@ -1101,10 +1295,17 @@ struct EspAnimator {
             a.box = box;
 
             // 1.22.0: floating damage number when an enemy loses health.
-            if (a.has_last_health && p.health < a.last_health) {
+            // 1.25.0: teammates never show damage numbers or hitmarkers.
+            if (!p.teammate && a.has_last_health && p.health < a.last_health) {
                 a.damage_amount = a.last_health - p.health;
                 a.damage_age = 0.0f;
                 a.damage_show = true;
+                const bool kill = p.health <= 0;
+                if (kill || !hitmarker_show || !hitmarker_kill) {
+                    hitmarker_show = true;
+                    hitmarker_age = 0.0f;
+                    hitmarker_kill = kill;
+                }
             }
             a.last_health = p.health;
             a.has_last_health = true;
@@ -1128,6 +1329,11 @@ struct EspAnimator {
                 a.tracer_age += dt;
                 if (a.tracer_age >= kTracerSeconds) a.tracer_show = false;
             }
+
+            // 1.25.0: movement speed from the position history.
+            const float raw_speed = a.speed_tracker.push(p.origin, snap.curtime);
+            a.speed = animate ? exp_approach(a.speed, raw_speed, dt, 0.05f) : raw_speed;
+            a.player.speed = a.speed;
 
             // 1.20.0: smoke between you and the enemy, and the re-fire timer.
             a.player.behind_smoke = smoke_between(snap, snap.local_origin, p.origin);
@@ -1245,11 +1451,45 @@ struct EspAnimator {
             a.damage_show = false;
             a.has_last_shots = false;
             a.tracer_show = false;
+            a.speed_tracker.reset();
+            a.speed = 0.0f;
+            a.player.speed = 0.0f;
             for (int c = 0; c < 13; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }
             if (a.alpha < 0.02f) a = PlayerAnim{};
+        }
+
+        // 1.25.0: age the hitmarker. A kill stays red until a new hit.
+        if (hitmarker_show) {
+            hitmarker_age += dt;
+            if (hitmarker_age >= kHitmarkerSeconds) {
+                hitmarker_show = false;
+                hitmarker_age = 0.0f;
+                hitmarker_kill = false;
+            }
+        }
+
+        // 1.25.0: local player speed and the 3 s graph for the movement HUD.
+        if (draw_enabled && snap.has_local) {
+            const float raw_speed = local_speed_tracker.push(snap.local_origin, snap.curtime);
+            local_speed = animate ? exp_approach(local_speed, raw_speed, dt, 0.05f) : raw_speed;
+            speed_sample_timer += dt;
+            while (speed_sample_timer >= kSpeedSampleInterval) {
+                speed_sample_timer -= kSpeedSampleInterval;
+                if (speed_graph_count < kSpeedSamples) {
+                    speed_graph[speed_graph_count++] = local_speed;
+                } else {
+                    for (int i = 1; i < kSpeedSamples; ++i) speed_graph[i - 1] = speed_graph[i];
+                    speed_graph[kSpeedSamples - 1] = local_speed;
+                }
+            }
+        } else {
+            local_speed_tracker.reset();
+            local_speed = 0.0f;
+            speed_graph_count = 0;
+            speed_sample_timer = 0.0f;
         }
 
         // 1.22.0: projectile trails follow grenades in the air.

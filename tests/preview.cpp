@@ -115,6 +115,7 @@ Snapshot make_scene(bool alt) {
     snap.view.m[0] = snap.view.m[5] = snap.view.m[10] = snap.view.m[15] = 1.0f;
     snap.curtime = 100.0f;
     snap.local_team = 2;
+    snap.has_local = true;
     snap.local_origin = Vec3{0.0f, 0.0f, 0.0f};
 
     auto add = [&](PlayerEsp p) {
@@ -253,6 +254,9 @@ int main(int argc, char** argv) {
     bool economy = false;
     bool bomb_arrow = false;
     bool bullet_tracers = false;
+    bool speed = false;
+    bool hitmarker = false;
+    bool radar_height = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -314,6 +318,9 @@ int main(int argc, char** argv) {
         else if (a == "--economy") economy = true;
         else if (a == "--bomb-arrow") bomb_arrow = true;
         else if (a == "--bullet-tracers") bullet_tracers = true;
+        else if (a == "--speed") speed = true;
+        else if (a == "--hitmarker") hitmarker = true;
+        else if (a == "--radar-height") radar_height = true;
         else out_path = a;
     }
 
@@ -338,11 +345,11 @@ int main(int argc, char** argv) {
         ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health ||
         trails || nade_warning || last_seen || radar_square || focus_target || smoke_chip || refire ||
         distance_fade || crosshair_fade || far_dot || damage_numbers || projectile_trails || economy ||
-        bomb_arrow || bullet_tracers) {
+        bomb_arrow || bullet_tracers || speed || hitmarker || radar_height) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
-    if (radar || radar_fixed) {
+    if (radar || radar_fixed || radar_height) {
         cfg.radar = true;
         cfg.radar_rotate = !radar_fixed;
         cfg.kits = false;
@@ -358,6 +365,12 @@ int main(int argc, char** argv) {
     }
     if (radar_names) cfg.radar_names = true;
     if (radar_health) cfg.radar_health = true;
+    if (radar_height) cfg.radar_height = true;
+    if (speed) {
+        cfg.movement_hud = true;
+        cfg.player_speed = true;
+    }
+    if (hitmarker) cfg.hitmarker = true;
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
     if (nade_warning) cfg.nade_warning = true;
@@ -647,12 +660,17 @@ int main(int argc, char** argv) {
         flash.detonate_time = snap.curtime + 0.8f;
         snap.world[snap.world_count++] = flash;
     }
-    if (radar || radar_fixed || look || sound || death || areas || smoke_chip || world ||
-        bullet_tracers) {
+    if (radar || radar_fixed || radar_height || look || sound || death || areas || smoke_chip ||
+        world || bullet_tracers) {
         scale_scene(snap, 1500.0f);
         snap.local_yaw = 35.0f;
     }
-    if ((radar || radar_fixed) && !look) {
+    if (radar_height) {
+        // 1.25.0: stand 30 m up, so the scene players sit above, below and
+        // near the same level.
+        snap.local_origin.z = 30.0f * kUnitsPerMeter;
+    }
+    if ((radar || radar_fixed || radar_height) && !look) {
         for (int i = 0; i < snap.player_count; ++i) {
             snap.players[i].yaw = 20.0f + 55.0f * static_cast<float>(i);
             snap.players[i].has_angles = true;
@@ -692,6 +710,12 @@ int main(int argc, char** argv) {
         snap.world[snap.world_count++] = s;
     }
     if (refire) snap.players[1].firing = true;
+    if (hitmarker) {
+        // 1.25.0: drop the center player so the crosshair hitmarker reads on its own.
+        if (snap.player_count > 0 && snap.players[snap.player_count - 1].index == 4) {
+            --snap.player_count;
+        }
+    }
     if (far_dot) {
         // 1.21.0: a far player with a tiny box draws as a dot and the name.
         PlayerEsp tiny_player = make_player(8, "far-away", "AK-47", 30, 100, 100, 3, false,
@@ -730,6 +754,23 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.016f);
         snap.players[0].firing = true;
         anim.update(snap, cfg, kW, kH, 0.016f);
+    }
+    if (speed) {
+        // 1.25.0: a 3 s speed graph and a few player speeds for the preview.
+        anim.local_speed = 247.0f;
+        anim.speed_graph_count = kSpeedSamples;
+        for (int i = 0; i < kSpeedSamples; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(kSpeedSamples - 1);
+            anim.speed_graph[i] =
+                168.0f + 86.0f * t + 17.0f * std::sin(t * 3.14159265f * 4.0f);
+        }
+        anim.speed_graph[kSpeedSamples - 1] = anim.local_speed;
+        const float player_speeds[5] = {247.0f, 0.0f, 0.0f, 262.0f, 190.0f};
+        for (int i = 0; i < 5 && i < snap.player_count; ++i) {
+            PlayerAnim& a = anim.players[snap.players[i].index];
+            a.speed = player_speeds[i];
+            a.player.speed = player_speeds[i];
+        }
     }
     if (trails) {
         for (int i = 0; i < 3 && i < snap.player_count; ++i) {

@@ -253,6 +253,10 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "projectile_trails", next.projectile_trails) &&  // 1.22.0
         read_bool(j, "enemy_economy", next.enemy_economy) &&          // 1.23.0
         read_bool(j, "bullet_tracers", next.bullet_tracers) &&        // 1.24.0
+        read_bool(j, "movement_hud", next.movement_hud) &&            // 1.25.0
+        read_bool(j, "player_speed", next.player_speed) &&            // 1.25.0
+        read_bool(j, "radar_height", next.radar_height) &&            // 1.25.0
+        read_bool(j, "hitmarker", next.hitmarker) &&                  // 1.25.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -369,6 +373,10 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"projectile_trails", projectile_trails},  // 1.22.0
         {"enemy_economy", enemy_economy},        // 1.23.0
         {"bullet_tracers", bullet_tracers},      // 1.24.0
+        {"movement_hud", movement_hud},          // 1.25.0
+        {"player_speed", player_speed},          // 1.25.0
+        {"radar_height", radar_height},          // 1.25.0
+        {"hitmarker", hitmarker},                // 1.25.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0

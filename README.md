@@ -19,7 +19,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Enemy (and optional team) boxes: corner brackets or a full rounded box, dark outline for bright maps, soft inner fill and a glow when the player is spotted
 - Skeleton from the real 24-bone array with joint dots and a head ring
 - Health bar with color fade, damage trail, HP number badge, low HP pulse and a light sweep on high HP; optional armor bar with a shield icon and a helmet icon when the player has a helmet; optional ammo bar under the box that shows clip / max clip and turns red at 20% or less (config: `ammo_bar`, Advanced)
-- Name, weapon icon + weapon + clip, distance, money and ping on dark glass pills that fit the text. The small weapon icon shows the weapon group: rifle, sniper, SMG, shotgun, machine gun, pistol, knife, C4, taser or grenade (config: `weapon_icons`). Grenades, knives and the C4 have no magazine, so they show no clip number.
+- Name, weapon icon + weapon + clip, distance, money and ping on dark glass pills that fit the text. The small weapon icon shows the weapon group: rifle, sniper, SMG, shotgun, machine gun, pistol, knife, C4, taser or grenade (config: `weapon_icons`). Grenades, knives and the C4 have no magazine, so they show no clip number. Optional movement speed in u/s joins the pill when `player_speed` is on (default false, Advanced).
 - Optional spotted color (yellow when the game's own spotted flag is set), blended smoothly
 - Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / SILENT / C4 / PLANTING / KIT / AIMING / PIN / WALK / LOW / SMOKE / REFIRE (config: `status_flags`). FLASH shows the blind time left (`FLASH 2.4s`) when the game gives it. RELOAD shows while the enemy's active weapon is reloading; SILENT replaces it during a silent reload. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed, DEFUSING shows a progress ring around its clock icon while the bomb is being defused, KIT when the player carries a defuse kit, AIMING when an enemy's view points at you (config: `aim_warning`), PIN when a held grenade has the pin pulled, WALK when the enemy is shift-walking, LOW when the player has 25 health or less (red chip with a heart icon; dead players get no chip), SMOKE when an active smoke is on the enemy or between you and the enemy (cloud icon), REFIRE when an enemy just fired an AWP, SSG 08, Deagle, R8 or shotgun (bullet icon, shows the seconds until the gun can shoot again, e.g. `REFIRE 1.5s`), and NO ARMOR when the player is alive with 0 armor (light blue chip with a shield and a slash icon).
 - Sound rings: a soft blue ring grows and fades at the enemy's feet when they make a footstep, and a small ping ring shows on the radar dot (config: `sound_esp`, Advanced)
@@ -34,7 +34,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Grenade warning: when a damaging grenade is close to you and about to pop, its marker turns red with a pulsing ring on screen and on the radar. Ranges: HE 350 units, flash 600 units, molotov and fire 300 units. A burning fire warns while it burns and you stand near it. Smoke and decoy never warn (config: `nade_warning`, default true, Advanced)
 - Area effects: a soft circle on the ground shows the smoke radius (144 units) and the fire shape. The fire circle uses the real radius (150 units for a molotov, 110 for an incendiary) and a soft dot marks each burning cell from the game's fire positions; cells that are out do not draw (config: `area_effects`, default true, Advanced)
 - Off-screen arrows: enemies outside the view get an arrow at the screen edge with their name and distance; they fade in and out. When an enemy's crosshair is on you, the arrow pulses hot red and the label gets the `AIMING` tag (`s1mple 41m AIMING`). Grenades, effects and the planted C4 outside the view get an arrow too, with their color and timer; a dangerous close grenade pulses red. Arrow labels sit behind the arrow and stay inside the screen edge (config: `offscreen_arrows`)
-- Radar: a round radar at the top right that turns with the local player (or stays north-up with `radar_rotate: false`). The player is at the center, with a north tick on the rim. It shows enemies, teammates (when `show_team` is on), the planted bomb (pulsing, colored by state), smokes, fires, grenades, dropped items and dropped weapons. A player holding the C4 gets an orange ring and a defusing player gets a red ring. A short tick on each dot shows where the player looks (config: `radar_look`, default true), the player name can sit next to the dot (config: `radar_names`, default false), and the health number can sit next to the dot too (config: `radar_health`, default false; with names on it reads `Name 100`, with names off just `100`). The seconds left show under the smoke, fire and bomb icons, and move above the icon when they would overlap another label (config: `radar_timers`, default true). With the spotted-only filter on, an enemy that is no longer spotted leaves a fading hollow dot at the last spot they were seen for 5 seconds (config: `radar_last_seen`, default true). Labels show for dots with room inside the circle and skip a spot that would overlap another label, a dot or the bomb. Far points clamp to the rim and every marker stays inside the circle. With `radar_square` on (default false, Advanced) the frame is a rounded square: the rings, cross lines, clip and shadow follow the square, far points clamp to the square rim, names use the square range and the north tick sits on the square rim. Range is `radar_range` (600..4000 units, default 1800) and size is `radar_size` (140..260 px, default 184) (config: `radar`)
+- Radar: a round radar at the top right that turns with the local player (or stays north-up with `radar_rotate: false`). The player is at the center, with a north tick on the rim. It shows enemies, teammates (when `show_team` is on), the planted bomb (pulsing, colored by state), smokes, fires, grenades, dropped items and dropped weapons. A player holding the C4 gets an orange ring and a defusing player gets a red ring. A short tick on each dot shows where the player looks (config: `radar_look`, default true), the player name can sit next to the dot (config: `radar_names`, default false), and the health number can sit next to the dot too (config: `radar_health`, default false; with names on it reads `Name 100`, with names off just `100`). The seconds left show under the smoke, fire and bomb icons, and move above the icon when they would overlap another label (config: `radar_timers`, default true). With the spotted-only filter on, an enemy that is no longer spotted leaves a fading hollow dot at the last spot they were seen for 5 seconds (config: `radar_last_seen`, default true). Labels show for dots with room inside the circle and skip a spot that would overlap another label, a dot or the bomb. Far points clamp to the rim and every marker stays inside the circle. With `radar_square` on (default false, Advanced) the frame is a rounded square: the rings, cross lines, clip and shadow follow the square, far points clamp to the square rim, names use the square range and the north tick sits on the square rim. With `radar_height` on (default false, Advanced) a dot gets a small up or down chevron when the player is 120 units (about 3 meters) above or below you, so multi-level maps read at a glance. Range is `radar_range` (600..4000 units, default 1800) and size is `radar_size` (140..260 px, default 184) (config: `radar`)
 - Focus target halo: a pulsing rounded halo around the enemy box nearest your crosshair (within 260 px). Teammates, hidden boxes and boxes outside the range are skipped (config: `focus_target`, default false, Advanced)
 - Distance fade: far players fade down to 40% between half and full `max_distance` (config: `distance_fade`, default false, Advanced)
 - Crosshair fade: a player whose box center is within 90 px of the screen center fades down to 22% alpha and comes back to 100% at the edge of that circle, so your aim spot stays clear (config: `crosshair_fade`, default false, Advanced)
@@ -42,11 +42,14 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Damage numbers: when an enemy loses health, a `-37` pops up above the name pill, floats up and fades out in 0.9 seconds. The color goes up with the hit: pale gold for 24 or less, orange at 25, orange red at 50 and red at 75 or more. A new hit replaces the number (config: `damage_numbers`, default false, Advanced)
 - Projectile trails: every grenade in the air (HE, flashbang, molotov, decoy and a smoke grenade before it lands) leaves a short fading line with dots behind it (config: `projectile_trails`, default false, Advanced)
 - Bullet tracers: when a player's shots counter rises, a glowing streak starts at their eyes and runs 900 game units along their aim direction, then fades out in 0.18 seconds. It uses the player color and the spotted blend; a new shot restarts it. Works for enemies and teammates; the player needs eye angles and a shots counter (config: `bullet_tracers`, default false, Advanced)
+- Hitmarker: when an enemy loses health, a white X snaps in around your crosshair and fades out in 0.35 seconds. A hit that drops the enemy to 0 health shows a bigger red X. A new hit restarts it and a kill is not overwritten by a normal hit; teammates never show a hitmarker (config: `hitmarker`, default false, Advanced)
+- Movement HUD: a small glass card at the bottom center shows your horizontal speed in big digits (`247 u/s`) and a 3-second speed graph. Speed comes from the local player's position changes over a short 0.10-second window, so 64 Hz game updates do not make it jump; a teleport counts as 0 and the graph fills at 20 samples per second (config: `movement_hud`, default false, Advanced)
+- Player speed: the horizontal speed in u/s of each player goes into the info pill (`247 u/s`), worked out from their position changes the same way as the movement HUD (config: `player_speed`, default false, Advanced)
 - Spectator list: a small card under the header shows the players watching you, with an eye icon and the count. Each name shows the camera mode too: `eye`, `chase`, `free` or `fixed` (config: `spectators`; mode text: `spectator_mode`, default true, Advanced)
 - Enemy economy pill: a small pill under the header shows the enemy team's total money and how many enemies are alive, e.g. `ENEMY $10500 · 5 alive`. Dead enemies and teammates are skipped. The alive count is the whole enemy team, not only the players on screen. The pill also shows the likely next buy from the money per alive enemy: `FULL` (green, 4000 or more each), `FORCE` (amber, 2000 or more), `ECO` (orange, 1000 or more) or `SAVE` (light blue, less). With no enemies alive no buy call shows. The spectator card moves down when both are on (config: `enemy_economy`, default false, Advanced)
 - Dropped defuse kit marker: a `KIT` marker with distance on a dropped defuse kit (config: `kits`)
 - Dropped weapon markers: a small weapon group icon, the weapon name and the distance on dropped guns and utility (AK-47, M4A4, M4A1-S, AWP, pistols, grenades and more) (config: `weapons`)
-- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, nade warning, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers, ghost trails, focus target, distance fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
+- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, nade warning, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers, ghost trails, focus target, distance fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers, hitmarker, movement hud, player speed, radar height). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
 - Paused pill: when `F8` turns the overlay off in a match, a small pill at the top center says `paused` with the toggle key and `to resume`. It fades in and out.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
@@ -97,7 +100,10 @@ halo), `--smoke` (smoke between you and an enemy with the SMOKE chip),
 `--refire` (AWP re-fire timer chip), `--distance-fade` (far players fade
 out), `--crosshair-fade` (a player near the crosshair fades out),
 `--far-dot` (a far player draws as a dot and the name), `--damage-numbers`
-(floating damage numbers for two hit sizes), `--projectile-trails`
+(floating damage numbers for two hit sizes), `--speed` (movement HUD with a
+3 s speed graph and speed in the info pills), `--hitmarker` (crosshair
+hitmarker after a hit), `--radar-height` (up and down chevrons on the radar
+for players above or below you), `--projectile-trails`
 (fading trails behind grenades in the air), `--economy` (enemy money,
 alive count and buy call pill), `--bomb-arrow` (planted bomb edge arrow
 with the timer), `--bullet-tracers` (fading tracer streaks from three
@@ -127,7 +133,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.24.0 ready` and the
+- When an update is ready the header shows `update 1.25.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -237,6 +243,10 @@ Ranges are checked on load.
   "projectile_trails": false,
   "enemy_economy": false,
   "bullet_tracers": false,
+  "movement_hud": false,
+  "player_speed": false,
+  "radar_height": false,
+  "hitmarker": false,
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
@@ -305,7 +315,18 @@ shows the likely next buy from the money per alive enemy: `FULL`
 `SAVE` (less); it is a guide, not a promise. `bullet_tracers` (default
 `false`, Advanced) draws a fading streak from a player's eyes along
 their aim direction when their shots counter rises; the streak is 900
-units long and fades out in 0.18 seconds.
+units long and fades out in 0.18 seconds. `movement_hud` (default
+`false`, Advanced) shows your speed in big digits and a 3-second graph
+at the bottom center; the graph fills at 20 samples per second and its
+top follows the fastest speed in the window (350 u/s at least).
+`player_speed` (default `false`, Advanced) adds each player's speed in
+u/s to the info pill. Both use a 0.10-second position window and need
+the local player position to be read; a teleport counts as 0.
+`radar_height` (default `false`, Advanced) puts a small up or down
+chevron next to a radar dot when that player is 3 meters or more above
+or below you. `hitmarker` (default `false`, Advanced) shows a white X
+around your crosshair when an enemy loses health, or a red X when the
+hit kills; it fades out in 0.35 seconds and never shows for teammates.
 `trails` (default `false`)
 draws a ghost trail
 behind each player. `spotted_only` (default
@@ -424,7 +445,7 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **1015 checks, 0 failures** at 1.24.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **1082 checks, 0 failures** at 1.25.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -436,7 +457,11 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   chip ring rule, the enemy economy sum, money text and pill fade, the
   enemy buy call thresholds, the grenade, fire and C4 arrow labels, the
   bullet tracer fade and trigger rule, the aiming arrow label and pulse,
-  the radar rim arrowhead, the arrow label position and view clamp, the sound
+  the radar rim arrowhead, the arrow label position and view clamp, the
+  movement speed window, teleport and gap reset, the movement HUD fade, graph
+  top and samples, the player speed info segment, the radar height mark
+  and chevron, the hitmarker fade, spread, color and trigger rule, the
+  teammate damage rule, the sound
   ring pulse, the spotted-only filter,
   the edge arrow name label and screen bounds, the units-to-meters rule, the smoke radius, the
   fire radius by type, the ground circle points, the radar health label, the

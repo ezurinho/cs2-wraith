@@ -65,6 +65,10 @@ struct Config {
     bool projectile_trails = false; // 1.22.0: fading trail behind grenades in the air (Advanced)
     bool enemy_economy = false;  // 1.23.0: enemy team money and alive count pill (Advanced)
     bool bullet_tracers = false; // 1.24.0: fading tracer streak when a player shoots (Advanced)
+    bool movement_hud = false;   // 1.25.0: bottom speed digits and 3 s speed graph (Advanced)
+    bool player_speed = false;   // 1.25.0: movement speed next to each player (Advanced)
+    bool radar_height = false;   // 1.25.0: above/below mark next to radar dots (Advanced)
+    bool hitmarker = false;      // 1.25.0: crosshair hit mark when an enemy loses health (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

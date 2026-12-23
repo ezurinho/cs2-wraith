@@ -54,6 +54,7 @@ struct PlayerEsp {
     float yaw = 0.0f;       // 1.10.0: m_angEyeAngles.y
     bool behind_smoke = false;      // 1.20.0: inside a smoke or behind one from you
     float refire_remaining = 0.0f;  // 1.20.0: seconds until the gun can shoot again
+    float speed = 0.0f;             // 1.25.0: horizontal speed in u/s, set by the animator
 
     bool has_bones = false;
     int health = 0;

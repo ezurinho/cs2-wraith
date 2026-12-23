@@ -1706,6 +1706,18 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     for (const auto& d : dots) {
         taken.push_back(EspRect{d.rp.x - d.dr - 1.0f, d.rp.y - d.dr - 1.0f, d.dr * 2.0f + 2.0f,
                                 d.dr * 2.0f + 2.0f});
+        // 1.25.0: the height chevron also takes its own room.
+        if (cfg.radar_height) {
+            const int mark = radar_height_mark(d.p->origin.z, snap.local_origin.z);
+            const RadarHeightArrow ha = radar_height_arrow(d.rp, mark, d.dr);
+            if (ha.show) {
+                const float lx = std::min(ha.tip.x, std::min(ha.left.x, ha.right.x));
+                const float rx = std::max(ha.tip.x, std::max(ha.left.x, ha.right.x));
+                const float ty = std::min(ha.tip.y, ha.left.y);
+                const float by = std::max(ha.tip.y, ha.left.y);
+                taken.push_back(EspRect{lx - 1.0f, ty - 1.0f, rx - lx + 2.0f, by - ty + 2.0f});
+            }
+        }
     }
     for (const auto& d : dots) {
         const PlayerEsp& p = *d.p;
@@ -1742,6 +1754,20 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             Pen rpen(rgba(rc, alpha * 0.9f), 1.4f);
             const float rr = dr + 2.4f;
             g.DrawEllipse(&rpen, rp.x - rr, rp.y - rr, rr * 2.0f, rr * 2.0f);
+        }
+        // 1.25.0: above / below chevron on the radar dot.
+        if (cfg.radar_height) {
+            const int mark = radar_height_mark(p.origin.z, snap.local_origin.z);
+            const RadarHeightArrow ha = radar_height_arrow(rp, mark, dr);
+            if (ha.show) {
+                PointF htri[3] = {PointF(ha.tip.x, ha.tip.y), PointF(ha.left.x, ha.left.y),
+                                  PointF(ha.right.x, ha.right.y)};
+                Pen hout(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 1.8f);
+                hout.SetLineJoin(LineJoinRound);
+                g.DrawPolygon(&hout, htri, 3);
+                SolidBrush hfill(rgba(lighten(c, 0.30f), alpha));
+                g.FillPolygon(&hfill, htri, 3);
+            }
         }
         // 1.14.0: sound ping on the radar when the player makes a footstep.
         if (cfg.sound_esp && p.index >= 0 && p.index < kMaxPlayers) {
@@ -1952,6 +1978,114 @@ void draw_spectators(Graphics& g, const Snapshot& snap, const Config& cfg, const
         draw_text(g, more, fonts.small_font, rgba(muted, alpha),
                   EspRect{card.x + pad_x, y, inner_w, row_h}, StringAlignmentNear,
                   StringAlignmentCenter, false);
+    }
+}
+
+// 1.25.0: crosshair hitmarker. A white X for a hit, red for a kill.
+void draw_hitmarker(Graphics& g, float W, float H, bool kill, float age) {
+    const float a = hitmarker_alpha(age);
+    if (a <= 0.01f) return;
+    const float spread = hitmarker_spread(age) * (kill ? 1.12f : 1.0f);
+    const float inner = 4.6f * spread;
+    const float outer = 11.5f * spread;
+    const float cx = W * 0.5f;
+    const float cy = H * 0.5f;
+    const Rgba c = hitmarker_color(kill);
+    auto stroke = [&](const Pen& pen) {
+        g.DrawLine(&pen, cx + inner, cy + inner, cx + outer, cy + outer);
+        g.DrawLine(&pen, cx - inner, cy + inner, cx - outer, cy + outer);
+        g.DrawLine(&pen, cx + inner, cy - inner, cx + outer, cy - outer);
+        g.DrawLine(&pen, cx - inner, cy - inner, cx - outer, cy - outer);
+    };
+    Pen outline(Color(alpha_byte(0.62f * a), 0, 0, 0), 4.4f);
+    outline.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    stroke(outline);
+    Pen core(rgba(c, a), 2.0f);
+    core.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    stroke(core);
+}
+
+// 1.25.0: movement HUD at the bottom center: big speed digits and a 3 s graph.
+void draw_speed_hud(Graphics& g, const EspAnimator& anim, const Config& cfg,
+                    const RenderFonts& fonts, float W, float H, float alpha) {
+    if (alpha <= 0.01f) return;
+    const float card_w = 252.0f;
+    const float card_h = 96.0f;
+    const float x = W * 0.5f - card_w * 0.5f;
+    const float y = H - 22.0f - card_h;
+    const EspRect card{x, y, card_w, card_h};
+    const Rgba accent{111, 211, 255, 255};
+    const Rgba muted = muted_text(cfg);
+
+    draw_shadow(g, card, 12.0f, alpha * 0.9f);
+    draw_glass(g, card, 12.0f, alpha, 198.0f);
+    Pen border(rgba(accent, alpha * 0.42f), 1.2f);
+    stroke_round(g, border, EspRect{x + 0.6f, y + 0.6f, card_w - 1.2f, card_h - 1.2f}, 12.0f);
+
+    const std::wstring digits = speed_digits(anim.local_speed);
+    const std::wstring unit = L"u/s";
+    const SizeF ds = measure_text(g, digits, fonts.bomb_time);
+    draw_text(g, digits, fonts.bomb_time, rgba(cfg.text_color, alpha),
+              EspRect{x + 14.0f, y + 8.0f, ds.Width + 2.0f, 30.0f}, StringAlignmentNear,
+              StringAlignmentCenter);
+    draw_text(g, unit, fonts.small_font, rgba(muted, alpha),
+              EspRect{x + 16.0f + ds.Width, y + 16.0f, 40.0f, 22.0f}, StringAlignmentNear,
+              StringAlignmentCenter);
+    const std::wstring title = L"SPEED";
+    const SizeF ts = measure_text(g, title, fonts.chip);
+    const std::wstring win = L"3 s";
+    const SizeF ws = measure_text(g, win, fonts.chip);
+    const float right = x + card_w - 14.0f;
+    draw_text(g, win, fonts.chip, rgba(muted, alpha * 0.9f),
+              EspRect{right - ws.Width - 2.0f, y + 10.0f, ws.Width + 2.0f, 16.0f},
+              StringAlignmentFar, StringAlignmentCenter, false);
+    draw_text(g, title, fonts.chip, rgba(accent, alpha * 0.9f),
+              EspRect{right - ws.Width - 8.0f - ts.Width - 2.0f, y + 10.0f, ts.Width + 2.0f, 16.0f},
+              StringAlignmentFar, StringAlignmentCenter, false);
+
+    const float gx = x + 14.0f;
+    const float gy = y + 44.0f;
+    const float gw = card_w - 28.0f;
+    const float gh = card_h - 44.0f - 12.0f;
+    const EspRect graph{gx, gy, gw, gh};
+    SolidBrush gbg(Color(alpha_byte(0.30f * alpha), 8, 10, 16));
+    fill_round(g, gbg, graph, 7.0f);
+    Pen gborder(Color(alpha_byte((36.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+    stroke_round(g, gborder, EspRect{gx + 0.5f, gy + 0.5f, gw - 1.0f, gh - 1.0f}, 7.0f);
+
+    const int n = std::min(anim.speed_graph_count, kSpeedSamples);
+    if (n > 0) {
+        const float top = speed_graph_top(anim.speed_graph, n);
+        const float dx = gw / static_cast<float>(kSpeedSamples);
+        auto px_for = [&](int i) {
+            const int age_index = n - 1 - i;
+            return gx + gw - dx * 0.5f - static_cast<float>(age_index) * dx;
+        };
+        auto py_for = [&](float v) {
+            const float f = clamp01(v / top);
+            return gy + gh - 2.0f - f * (gh - 4.0f);
+        };
+        if (n >= 2) {
+            PointF pts[kSpeedSamples]{};
+            for (int i = 0; i < n; ++i) pts[i] = PointF(px_for(i), py_for(anim.speed_graph[i]));
+            PointF poly[kSpeedSamples + 2]{};
+            for (int i = 0; i < n; ++i) poly[i] = pts[i];
+            poly[n] = PointF(pts[n - 1].X, gy + gh - 1.0f);
+            poly[n + 1] = PointF(pts[0].X, gy + gh - 1.0f);
+            LinearGradientBrush fill(PointF(0.0f, gy), PointF(0.0f, gy + gh),
+                                     Color(alpha_byte(0.32f * alpha), accent.r, accent.g, accent.b),
+                                     Color(alpha_byte(0.02f * alpha), accent.r, accent.g, accent.b));
+            g.FillPolygon(&fill, poly, n + 2);
+            Pen line(rgba(accent, alpha * 0.95f), 1.8f);
+            line.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            g.DrawLines(&line, pts, n);
+        }
+        const float lx = px_for(n - 1);
+        const float ly = py_for(anim.speed_graph[n - 1]);
+        SolidBrush ld(rgba(Rgba{235, 248, 255, 255}, alpha));
+        g.FillEllipse(&ld, lx - 2.6f, ly - 2.6f, 5.2f, 5.2f);
+        Pen lo(rgba(accent, alpha * 0.9f), 1.4f);
+        g.DrawEllipse(&lo, lx - 3.4f, ly - 3.4f, 6.8f, 6.8f);
     }
 }
 
@@ -2270,6 +2404,11 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         draw_radar(g, snap, cfg, fonts, W, anim.radar_alpha, anim.time, cfg.animations, anim);
     }
 
+    // 1.25.0: crosshair hitmarker for the last hit on an enemy.
+    if (cfg.hitmarker && anim.hitmarker_show) {
+        draw_hitmarker(g, W, H, anim.hitmarker_kill, anim.hitmarker_age);
+    }
+
     if (anim.spectator_alpha > 0.01f) {
         draw_spectators(g, snap, cfg, fonts, anim.spectator_alpha, anim.time, cfg.animations);
     }
@@ -2281,6 +2420,11 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     if (anim.bomb_alpha > 0.01f) {
         draw_bomb_card(g, anim.last_bomb, anim.last_curtime, anim.bomb_alpha, anim.time, cfg.animations,
                        fonts, W, anim.defuser_name);
+    }
+
+    // 1.25.0: movement HUD at the bottom center.
+    if (anim.speed_hud_alpha > 0.01f) {
+        draw_speed_hud(g, anim, cfg, fonts, W, H, anim.speed_hud_alpha);
     }
 
     if (anim.paused_alpha > 0.01f) {

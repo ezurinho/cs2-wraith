@@ -2094,6 +2094,249 @@ __declspec(noinline) void test_trace_round() {
           "no stale tracer when a player comes back");
 }
 
+// 1.25.0: movement speed, movement HUD, player speed, radar height marks
+// and the crosshair hitmarker.
+__declspec(noinline) void test_motion_round() {
+    using namespace wraith;
+    Config defaults;
+    check(!defaults.movement_hud && !defaults.player_speed && !defaults.radar_height &&
+              !defaults.hitmarker,
+          "1.25.0 flags are off by default");
+    Config simple;
+    simple.movement_hud = true;
+    simple.player_speed = true;
+    simple.radar_height = true;
+    simple.hitmarker = true;
+    check(!effective_config(simple).movement_hud && !effective_config(simple).player_speed &&
+              !effective_config(simple).radar_height && !effective_config(simple).hitmarker,
+          "simple mode hides the 1.25.0 extras");
+    simple.advanced_ui = true;
+    const Config adv = effective_config(simple);
+    check(adv.movement_hud && adv.player_speed && adv.radar_height && adv.hitmarker,
+          "advanced mode keeps the 1.25.0 extras");
+
+    check(horizontal_speed(Vec3{0, 0, 0}, Vec3{25, 0, 0}, 0.1f) == 250.0f,
+          "horizontal speed from a move over time");
+    check(horizontal_speed(Vec3{0, 0, 0}, Vec3{0, 0, 25}, 0.1f) == 0.0f,
+          "vertical move is not horizontal speed");
+    check(horizontal_speed(Vec3{0, 0, 0}, Vec3{25, 0, 0}, 0.0f) == 0.0f,
+          "no speed without time");
+    check(horizontal_speed(Vec3{0, 0, 0}, Vec3{25, 0, 0}, -0.1f) == 0.0f,
+          "negative time has no speed");
+    check(horizontal_speed(Vec3{0, 0, 0}, Vec3{5000, 0, 0}, 0.1f) == 0.0f,
+          "teleport is not counted as speed");
+    check(std::fabs(horizontal_speed(Vec3{0, 0, 0}, Vec3{30, 40, 0}, 0.1f) - 500.0f) < 0.01f,
+          "speed uses both horizontal axes");
+
+    check(speed_digits(247.4f) == L"247" && speed_digits(0.0f) == L"0" &&
+              speed_digits(-5.0f) == L"0" && speed_digits(NAN) == L"0",
+          "speed digits");
+    check(speed_text(247.4f) == L"247 u/s" && speed_text(-5.0f) == L"0 u/s" &&
+              speed_text(NAN) == L"0 u/s",
+          "speed text with units");
+
+    float zeros[kSpeedSamples]{};
+    check(speed_graph_top(zeros, kSpeedSamples) == 350.0f, "empty speed graph top is 350");
+    float sample[2] = {400.0f, 100.0f};
+    check(speed_graph_top(sample, 2) == 450.0f, "speed graph top follows the peak");
+    float fast[1] = {1000.0f};
+    check(speed_graph_top(fast, 1) == 1100.0f, "fast speed graph top");
+    check(speed_graph_top(fast, 0) == 350.0f, "no samples keep the base graph top");
+
+    SpeedTracker tracker;
+    check(tracker.push(Vec3{0, 0, 0}, 100.0f) == 0.0f && tracker.count == 1,
+          "speed tracker first sample");
+    const int before = tracker.count;
+    tracker.push(Vec3{3, 0, 0}, 100.0f);
+    check(tracker.count == before, "repeated snapshot is not a new sample");
+    for (int i = 1; i <= 8; ++i) {
+        const float t = 100.0f + 0.016f * static_cast<float>(i);
+        tracker.push(Vec3{0.016f * 250.0f * static_cast<float>(i), 0.0f, 0.0f}, t);
+    }
+    check(std::fabs(tracker.raw - 250.0f) < 8.0f, "speed tracker averages over the window");
+    tracker.push(Vec3{9000.0f, 0.0f, 0.0f}, 100.2f);
+    check(tracker.raw == 0.0f && tracker.count == 1, "speed tracker resets on a teleport");
+    for (int i = 1; i <= 8; ++i) {
+        tracker.push(Vec3{9000.0f, 0.0f, 0.0f}, 100.2f + 0.016f * static_cast<float>(i));
+    }
+    check(tracker.raw == 0.0f, "standing still has zero speed");
+    tracker.push(Vec3{0, 0, 0}, 90.0f);
+    check(tracker.count == 1 && tracker.raw == 0.0f, "speed tracker resets when time goes back");
+    tracker.push(Vec3{25, 0, 0}, 92.0f);
+    check(tracker.count == 1 && tracker.raw == 0.0f,
+          "speed tracker starts over after a long gap");
+
+    check(hitmarker_alpha(0.0f) == 1.0f, "hitmarker starts fully visible");
+    check(hitmarker_alpha(kHitmarkerSeconds) == 0.0f && hitmarker_alpha(1.0f) == 0.0f &&
+              hitmarker_alpha(-0.1f) == 0.0f,
+          "hitmarker hides after its time");
+    check(hitmarker_alpha(0.175f) > 0.5f && hitmarker_alpha(0.175f) < 1.0f,
+          "hitmarker fades out");
+    check(hitmarker_spread(0.0f) == 1.35f, "hitmarker starts wide");
+    check(std::fabs(hitmarker_spread(kHitmarkerSnap) - 1.0f) < 0.001f,
+          "hitmarker snaps to its final size");
+    check(hitmarker_spread(1.0f) == 1.0f, "hitmarker stays at its final size");
+    check(hitmarker_color(false).r == 255 && hitmarker_color(false).g == 255,
+          "hit is white");
+    check(hitmarker_color(true).g == 90, "kill hitmarker is red");
+
+    check(radar_height_mark(120.0f, 0.0f) == 1, "3 m above marks up");
+    check(radar_height_mark(119.0f, 0.0f) == 0, "small height difference is level");
+    check(radar_height_mark(-120.0f, 0.0f) == -1, "3 m below marks down");
+    check(radar_height_mark(0.0f, 0.0f) == 0, "same height is level");
+    check(radar_height_mark(NAN, 0.0f) == 0, "bad height is level");
+    check(radar_height_mark(60.0f, 0.0f, 50.0f) == 1, "height threshold can be set");
+    check(radar_height_mark(60.0f, 0.0f, 0.0f) == 0, "zero threshold marks nothing");
+
+    RadarPoint hrp{};
+    hrp.show = true;
+    hrp.x = 50.0f;
+    hrp.y = 50.0f;
+    const RadarHeightArrow hup = radar_height_arrow(hrp, 1, 3.6f);
+    check(hup.show && hup.up, "above mark has an up chevron");
+    check(hup.tip.y < hup.left.y && std::fabs(hup.tip.x - hrp.x) < 0.01f,
+          "up chevron tip points up");
+    check(std::fabs(hup.left.y - (50.0f - 3.6f - 2.5f)) < 0.01f &&
+              std::fabs(hup.left.x - hup.right.x) > 4.0f,
+          "up chevron base sits above the dot");
+    const RadarHeightArrow hdn = radar_height_arrow(hrp, -1, 3.6f);
+    check(hdn.show && !hdn.up && hdn.tip.y > hdn.left.y && hdn.tip.y > hrp.y,
+          "below mark has a down chevron");
+    check(!radar_height_arrow(hrp, 0, 3.6f).show, "level mark has no chevron");
+    RadarPoint hidden{};
+    check(!radar_height_arrow(hidden, 1, 3.6f).show, "hidden dot has no height chevron");
+
+    Snapshot ss;
+    ss.in_game = true;
+    ss.has_local = true;
+    ss.curtime = 100.0f;
+    ss.local_origin = Vec3{0, 0, 0};
+    Config scfg;
+    scfg.animations = false;
+    scfg.movement_hud = true;
+    EspAnimator sanim;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.05f);
+    check(sanim.speed_hud_alpha == 1.0f, "movement HUD shows while in game");
+    check(sanim.local_speed == 0.0f, "local speed starts at zero");
+    for (int i = 1; i <= 12; ++i) {
+        ss.curtime = 100.0f + 0.016f * static_cast<float>(i);
+        ss.local_origin = Vec3{0.016f * 250.0f * static_cast<float>(i), 0.0f, 0.0f};
+        sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    }
+    check(std::fabs(sanim.local_speed - 250.0f) < 8.0f, "local speed follows movement");
+    check(sanim.speed_graph_count > 0 && sanim.speed_graph_count <= kSpeedSamples,
+          "movement graph fills with samples");
+    const float last_sample = sanim.speed_graph[sanim.speed_graph_count - 1];
+    check(last_sample > 200.0f && last_sample <= sanim.local_speed + 1.0f,
+          "graph newest sample is near the current speed");
+    for (int i = 0; i < 15; ++i) {
+        ss.curtime += 0.016f;
+        sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    }
+    check(sanim.local_speed == 0.0f, "local speed drops when standing still");
+    scfg.movement_hud = false;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.05f);
+    check(sanim.speed_hud_alpha == 0.0f, "movement HUD hides when the flag is off");
+    scfg.movement_hud = true;
+    scfg.animations = true;
+    EspAnimator sanim2;
+    sanim2.update(ss, scfg, 1920.0f, 1080.0f, 0.05f);
+    check(sanim2.speed_hud_alpha > 0.2f && sanim2.speed_hud_alpha < 0.8f,
+          "movement HUD fades in smoothly");
+    ss.in_game = false;
+    sanim2.update(ss, scfg, 1920.0f, 1080.0f, 0.05f);
+    check(sanim2.local_speed == 0.0f && sanim2.speed_graph_count == 0,
+          "leaving the match clears the movement HUD");
+
+    Snapshot ps;
+    ps.in_game = true;
+    ps.has_local = true;
+    ps.curtime = 100.0f;
+    ps.local_origin = Vec3{0, 0, 0};
+    ps.view.m[0] = ps.view.m[5] = 1.0f / 1500.0f;
+    ps.view.m[10] = ps.view.m[15] = 1.0f;
+    PlayerEsp runner{};
+    runner.index = 0;
+    runner.health = 100;
+    runner.armor = 100;
+    std::snprintf(runner.weapon, sizeof(runner.weapon), "AK-47");
+    runner.weapon_id = 7;
+    runner.origin = Vec3{0.0f, -750.0f, 0.0f};
+    runner.head = Vec3{0.0f, 300.0f, 0.0f};
+    ps.players[ps.player_count++] = runner;
+    Config pcfg;
+    pcfg.animations = false;
+    pcfg.player_speed = true;
+    EspAnimator panim;
+    panim.update(ps, pcfg, 1920.0f, 1080.0f, 0.016f);
+    check(panim.players[0].active && panim.players[0].speed == 0.0f,
+          "player speed starts at zero");
+    for (int i = 1; i <= 10; ++i) {
+        ps.curtime = 100.0f + 0.016f * static_cast<float>(i);
+        ps.players[0].origin.x = 0.016f * 250.0f * static_cast<float>(i);
+        ps.players[0].head.x = ps.players[0].origin.x;
+        panim.update(ps, pcfg, 1920.0f, 1080.0f, 0.016f);
+    }
+    check(std::fabs(panim.players[0].speed - 250.0f) < 8.0f,
+          "player speed follows movement");
+    check(std::fabs(panim.players[0].player.speed - panim.players[0].speed) < 0.01f,
+          "player speed goes into the ESP copy");
+    bool speed_seg = false;
+    for (const auto& s : info_segments(panim.players[0].player, pcfg, 24.0f)) {
+        if (s.text == speed_text(panim.players[0].player.speed)) speed_seg = true;
+    }
+    check(speed_seg, "player speed shows in the info pill");
+    Config nospeed = pcfg;
+    nospeed.player_speed = false;
+    bool speed_seg_off = false;
+    for (const auto& s : info_segments(panim.players[0].player, nospeed, 24.0f)) {
+        if (s.text.find(L"u/s") != std::wstring::npos) speed_seg_off = true;
+    }
+    check(!speed_seg_off, "player speed segment is off by default");
+
+    Snapshot hs;
+    hs.in_game = true;
+    hs.curtime = 100.0f;
+    hs.view.m[0] = hs.view.m[5] = 1.0f / 1500.0f;
+    hs.view.m[10] = hs.view.m[15] = 1.0f;
+    PlayerEsp target{};
+    target.index = 0;
+    target.health = 100;
+    target.origin = Vec3{0.0f, -750.0f, 0.0f};
+    target.head = Vec3{0.0f, 300.0f, 0.0f};
+    hs.players[hs.player_count++] = target;
+    Config hcfg;
+    hcfg.animations = false;
+    hcfg.hitmarker = true;
+    hcfg.damage_numbers = true;
+    EspAnimator hanim;
+    hanim.update(hs, hcfg, 1920.0f, 1080.0f, 0.016f);
+    check(!hanim.hitmarker_show, "no hitmarker without damage");
+    hs.players[0].health = 63;
+    hanim.update(hs, hcfg, 1920.0f, 1080.0f, 0.016f);
+    check(hanim.hitmarker_show && !hanim.hitmarker_kill, "hit on an enemy shows the hitmarker");
+    check(hanim.players[0].damage_show && hanim.players[0].damage_amount == 37,
+          "hit also shows the damage number");
+    check(hanim.hitmarker_age < 0.05f, "hitmarker starts fresh");
+    for (int i = 0; i < 25; ++i) hanim.update(hs, hcfg, 1920.0f, 1080.0f, 0.02f);
+    check(!hanim.hitmarker_show, "hitmarker fades out after its time");
+    hs.players[0].health = 0;
+    hanim.update(hs, hcfg, 1920.0f, 1080.0f, 0.016f);
+    check(hanim.hitmarker_show && hanim.hitmarker_kill, "killing hit shows a red kill hitmarker");
+
+    Config mate_cfg = hcfg;
+    mate_cfg.show_team = true;
+    EspAnimator manim;
+    hs.players[0].teammate = true;
+    hs.players[0].health = 100;
+    manim.update(hs, mate_cfg, 1920.0f, 1080.0f, 0.016f);
+    hs.players[0].health = 50;
+    manim.update(hs, mate_cfg, 1920.0f, 1080.0f, 0.016f);
+    check(manim.players[0].active, "teammate is drawn with show_team on");
+    check(!manim.hitmarker_show && !manim.players[0].damage_show,
+          "teammate damage shows no hitmarker or damage number");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2906,6 +3149,7 @@ int main(int argc, char** argv) {
     test_feedback_round();
     test_economy_round();
     test_trace_round();
+    test_motion_round();
 
     // ---- world to screen ----
     {
@@ -2990,6 +3234,10 @@ int main(int argc, char** argv) {
         cfg.projectile_trails = true;
         cfg.enemy_economy = true;
         cfg.bullet_tracers = true;
+        cfg.movement_hud = true;
+        cfg.player_speed = true;
+        cfg.radar_height = true;
+        cfg.hitmarker = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -3034,6 +3282,8 @@ int main(int argc, char** argv) {
         check(loaded.damage_numbers && loaded.projectile_trails, "1.22.0 flags round-trip");
         check(loaded.enemy_economy, "1.23.0 flags round-trip");
         check(loaded.bullet_tracers, "1.24.0 flags round-trip");
+        check(loaded.movement_hud && loaded.player_speed && loaded.radar_height && loaded.hitmarker,
+              "1.25.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -3057,6 +3307,9 @@ int main(int argc, char** argv) {
         check(!defaults2.damage_numbers && !defaults2.projectile_trails, "1.22.0 flags default off");
         check(!defaults2.enemy_economy, "1.23.0 flags default off");
         check(!defaults2.bullet_tracers, "1.24.0 flags default off");
+        check(!defaults2.movement_hud && !defaults2.player_speed && !defaults2.radar_height &&
+                  !defaults2.hitmarker,
+              "1.25.0 flags default off");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -3302,7 +3555,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.24.0"},
+            {"tag_name", "v1.25.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -3314,7 +3567,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.24.0" && info.tag == "v1.24.0", "release version from tag");
+        check(info.version == "1.25.0" && info.tag == "v1.25.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -3392,16 +3645,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.24.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.25.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.24.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.25.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -3434,13 +3687,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.24.0",
-                  ("check_and_stage stages 1.24.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.25.0",
+                  ("check_and_stage stages 1.25.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.24.0", "staged_update_version reads 1.24.0");
+            check(staged_update_version(stage_dir) == "1.25.0", "staged_update_version reads 1.25.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.24.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.25.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -3594,7 +3847,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.24.0";
+            uopt.current_version = "1.25.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -3606,7 +3859,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.25.0";
+            uopt.current_version = "1.26.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -3623,13 +3876,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.24.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.25.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -3638,39 +3891,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.24.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.25.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");
