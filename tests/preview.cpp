@@ -238,6 +238,8 @@ int main(int argc, char** argv) {
     bool spotted = false;
     bool areas = false;
     bool radar_health = false;
+    bool trails = false;
+    bool nade_warning = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -274,6 +276,11 @@ int main(int argc, char** argv) {
             radar_names = true;
             radar_health = true;
         }
+        else if (a == "--trails") trails = true;
+        else if (a == "--nade-warning") {
+            radar = true;
+            nade_warning = true;
+        }
         else out_path = a;
     }
 
@@ -295,7 +302,8 @@ int main(int argc, char** argv) {
         cfg.show_team = true;
     }
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
-        ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health) {
+        ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health ||
+        trails || nade_warning) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -316,6 +324,8 @@ int main(int argc, char** argv) {
     if (radar_names) cfg.radar_names = true;
     if (radar_health) cfg.radar_health = true;
     if (areas) cfg.distance = false;
+    if (trails) cfg.trails = true;
+    if (nade_warning) cfg.nade_warning = true;
     if (kit) {
         cfg.grenades = false;
     }
@@ -414,6 +424,7 @@ int main(int argc, char** argv) {
         fire.fire_pos[1] = Vec3{fire.origin.x + dx, fire.origin.y, fire.origin.z};
         fire.fire_pos[2] = Vec3{fire.origin.x - dx * 0.5f, fire.origin.y + dx * 0.86f, fire.origin.z};
         fire.fire_pos[3] = Vec3{fire.origin.x - dx * 0.5f, fire.origin.y - dx * 0.86f, fire.origin.z};
+        for (int c = 0; c < 4; ++c) fire.fire_burning[c] = 1;
         fire.fire_cells = 4;
         snap.world[snap.world_count++] = fire;
     }
@@ -503,6 +514,23 @@ int main(int argc, char** argv) {
         set_text(d2.name, sizeof(d2.name), "NiKo");
         snap.dead[snap.dead_count++] = d2;
     }
+    if (nade_warning) {
+        WorldEsp he{};
+        he.kind = WorldKind::HE;
+        he.origin = world_at(880.0f, 640.0f, 1.0f);
+        he.detonate_time = snap.curtime + 1.2f;
+        snap.world[snap.world_count++] = he;
+        WorldEsp molotov{};
+        molotov.kind = WorldKind::Molotov;
+        molotov.origin = world_at(900.0f, 470.0f, 1.0f);
+        molotov.detonate_time = snap.curtime + 2.0f;
+        snap.world[snap.world_count++] = molotov;
+        WorldEsp far_he{};
+        far_he.kind = WorldKind::HE;
+        far_he.origin = world_at(1500.0f, 420.0f, 30.0f);
+        far_he.detonate_time = snap.curtime + 1.5f;
+        snap.world[snap.world_count++] = far_he;
+    }
     if (radar || radar_fixed) {
         WorldEsp smoke{};
         smoke.kind = WorldKind::Smoke;
@@ -577,6 +605,17 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.016f);
         snap.players[0].firing = true;
         anim.update(snap, cfg, kW, kH, 0.016f);
+    }
+    if (trails) {
+        for (int i = 0; i < 3 && i < snap.player_count; ++i) {
+            PlayerAnim& a = anim.players[snap.players[i].index];
+            const Vec3 o = snap.players[i].origin;
+            a.trail_count = 6;
+            for (int t = 0; t < 6; ++t) {
+                a.trail[t] = Vec3{o.x - 0.035f * static_cast<float>(t),
+                                  o.y - 0.010f * static_cast<float>(t), o.z};
+            }
+        }
     }
 
     int rc = 0;

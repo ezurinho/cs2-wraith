@@ -140,10 +140,18 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
                 }
                 if (off.haveInfernoFireTick) proc.read(e.addr + off.infernoFireTickBegin, w.effect_tick);
                 if (off.haveInfernoType) proc.read(e.addr + off.infernoType, w.fire_type);
+                uint8_t burning[kMaxFireCells]{};
+                bool have_burning = false;
                 if (off.haveInfernoFireBurning) {
-                    uint8_t burning = 0;
-                    if (proc.read(e.addr + off.infernoFireIsBurning, burning)) {
-                        w.active_effect = burning != 0;
+                    have_burning =
+                        proc.read_raw(e.addr + off.infernoFireIsBurning, burning, sizeof(burning));
+                }
+                if (have_burning) {
+                    for (int c = 0; c < kMaxFireCells; ++c) {
+                        if (burning[c] != 0) {
+                            w.active_effect = true;
+                            break;
+                        }
                     }
                 }
                 if (off.haveInfernoFirePositions && w.fire_count > 0) {
@@ -153,6 +161,8 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
                         for (int c = 0; c < n; ++c) {
                             if (!sane_vec(raw[c])) continue;
                             if (w.fire_cells == 0) w.origin = raw[c];
+                            w.fire_burning[w.fire_cells] =
+                                have_burning ? (burning[c] != 0 ? 1 : 0) : 1;
                             w.fire_pos[w.fire_cells++] = raw[c];
                         }
                     }

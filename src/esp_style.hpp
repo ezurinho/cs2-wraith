@@ -58,6 +58,8 @@ inline Config effective_config(const Config& cfg) {
     out.sound_esp = false;
     out.death_markers = false;
     out.area_effects = false;
+    out.trails = false;
+    out.nade_warning = false;
     return out;
 }
 
@@ -466,6 +468,41 @@ inline std::wstring world_time_text(const WorldEsp& w, float curtime) {
     return buf;
 }
 
+// 1.17.0: a damaging grenade close to the local player and about to pop.
+// HE blast range is 350 units (weapon file), the fire radius is 150 units,
+// and a flash reaches far, so each kind gets its own warning range.
+inline float nade_warn_range(WorldKind kind) {
+    switch (kind) {
+        case WorldKind::HE: return 350.0f;
+        case WorldKind::Flash: return 600.0f;
+        case WorldKind::Molotov: return 300.0f;
+        case WorldKind::Fire: return 300.0f;
+        default: return 0.0f;
+    }
+}
+
+inline constexpr float kNadeWarnSeconds = 3.0f;
+
+inline bool nade_danger(const WorldEsp& w, const Vec3& local, float curtime) {
+    const float range = nade_warn_range(w.kind);
+    if (!(range > 0.0f)) return false;
+    if (distance_3d(w.origin, local) > range) return false;
+    if (w.kind == WorldKind::Fire) return w.active_effect;
+    const float left = world_time_left(w, curtime);
+    return left > 0.0f && left <= kNadeWarnSeconds;
+}
+
+// 1.17.0: short seconds text under a radar icon ("13s", "4.2s").
+inline std::wstring radar_timer_text(float seconds) {
+    wchar_t buf[16]{};
+    if (seconds >= 10.0f) {
+        std::swprintf(buf, 16, L"%.0fs", seconds);
+    } else {
+        std::swprintf(buf, 16, L"%.1fs", seconds);
+    }
+    return buf;
+}
+
 // 1.9.0: radar layout and world -> radar mapping. The radar turns with the
 // local player: the player faces up and north (+Y) is marked on the rim.
 inline constexpr float kRadarSize = 184.0f;
@@ -610,6 +647,11 @@ inline RadarPoint radar_look_tip(const RadarPoint& dot, float yaw_used, float pl
     return out;
 }
 
+// 1.17.0: ghost trail points kept per player.
+inline constexpr int kMaxTrailPoints = 8;
+inline constexpr float kTrailInterval = 0.25f;
+inline constexpr float kTrailMinMove = 24.0f;
+
 struct PlayerAnim {
     bool active = false;
     PlayerEsp player{};
@@ -627,6 +669,9 @@ struct PlayerAnim {
     bool has_emit_sound = false;
     bool has_health = false;
     bool has_armor = false;
+    Vec3 trail[kMaxTrailPoints]{};  // 1.17.0: recent feet spots, newest first
+    int trail_count = 0;
+    float trail_timer = 0.0f;
 };
 
 // Visual state for one player, keyed by controller slot. Fades players in
@@ -741,6 +786,28 @@ struct EspAnimator {
             }
             a.has_health = true;
             a.has_armor = true;
+
+            // 1.17.0: ghost trail: keep the last 8 feet spots, one every 0.25 s.
+            if (cfg.trails) {
+                if (a.trail_count == 0) {
+                    a.trail[0] = p.origin;
+                    a.trail_count = 1;
+                    a.trail_timer = 0.0f;
+                } else {
+                    a.trail_timer += dt;
+                    if (a.trail_timer >= kTrailInterval &&
+                        distance_3d(a.trail[0], p.origin) > kTrailMinMove) {
+                        const int n = std::min(a.trail_count, kMaxTrailPoints - 1);
+                        for (int t = n; t > 0; --t) a.trail[t] = a.trail[t - 1];
+                        a.trail[0] = p.origin;
+                        if (a.trail_count < kMaxTrailPoints) ++a.trail_count;
+                        a.trail_timer = 0.0f;
+                    }
+                }
+            } else {
+                a.trail_count = 0;
+                a.trail_timer = 0.0f;
+            }
 
             const bool flags[9] = {p.flashed, p.scoped, p.defusing,
                                    p.reloading || p.stealth_reload, p.has_c4 || p.planting,

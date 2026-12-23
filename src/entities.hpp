@@ -98,6 +98,7 @@ struct WorldEsp {
     bool active_effect = false;  // smoke did effect / fire burning
     int fire_count = 0;
     Vec3 fire_pos[kMaxFireCells]{};  // 1.16.0: burning cell positions
+    uint8_t fire_burning[kMaxFireCells]{};  // 1.17.0: 1 when the cell is burning
     int fire_cells = 0;              // 1.16.0: valid cells in fire_pos
     int fire_type = 0;               // 1.16.0: m_nInfernoType, 0 molotov, 1 incendiary
     char label[20]{};            // 1.11.0: dropped weapon short name

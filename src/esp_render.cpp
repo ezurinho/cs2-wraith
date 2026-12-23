@@ -635,7 +635,7 @@ void draw_death_marker(Graphics& g, const RenderFonts& fonts, float x, float y, 
 void draw_world_marker(Graphics& g, const RenderFonts& fonts, float x, float y, WorldKind kind,
                        const Rgba& color, float alpha, const std::wstring& label,
                        const std::wstring& time_text, float time, bool animate,
-                       WeaponClass cls = WeaponClass::None) {
+                       WeaponClass cls = WeaponClass::None, bool danger = false) {
     if (alpha <= 0.01f) return;
     const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 5.0f) : 0.5f;
     SolidBrush halo(rgba(color, alpha * (0.16f + 0.10f * pulse)));
@@ -644,6 +644,12 @@ void draw_world_marker(Graphics& g, const RenderFonts& fonts, float x, float y, 
     g.FillEllipse(&dot, x - 3.0f, y - 3.0f, 6.0f, 6.0f);
     Pen ring(Color(alpha_byte(0.65f * alpha), 0, 0, 0), 1.4f);
     g.DrawEllipse(&ring, x - 3.0f, y - 3.0f, 6.0f, 6.0f);
+    // 1.17.0: pulsing ring when a damaging grenade is close to you.
+    if (danger) {
+        const float wr = 9.0f + 4.0f * pulse;
+        Pen warn(rgba(Rgba{255, 70, 60, 255}, alpha * (0.55f + 0.45f * pulse)), 1.8f);
+        g.DrawEllipse(&warn, x - wr, y - wr, wr * 2.0f, wr * 2.0f);
+    }
 
     const float badge = 24.0f;
     const EspRect br{x - badge * 0.5f, y - 14.0f - badge, badge, badge};
@@ -1435,10 +1441,13 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         if (!radar_world_visible(w, cfg, snap.bomb.valid)) continue;
         const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, w.origin, range);
         if (!rp.show) continue;
-        const Rgba c = world_color(w.kind);
+        const bool danger = cfg.nade_warning && nade_danger(w, snap.local_origin, snap.curtime);
+        const Rgba c = danger ? Rgba{255, 70, 60, 255} : world_color(w.kind);
+        float icon_r = 0.0f;
         if (w.kind == WorldKind::Smoke || w.kind == WorldKind::Fire) {
             const float wr = (w.kind == WorldKind::Smoke ? kSmokeRadius : fire_radius(w.fire_type)) *
                              (radius / range);
+            icon_r = wr;
             SolidBrush fill(rgba(c, alpha * 0.26f));
             g.FillEllipse(&fill, rp.x - wr, rp.y - wr, wr * 2.0f, wr * 2.0f);
             Pen pen(rgba(c, alpha * 0.70f), 1.0f);
@@ -1446,9 +1455,28 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             taken.push_back(EspRect{rp.x - wr, rp.y - wr, wr * 2.0f, wr * 2.0f});
         } else {
             const float dr = (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit) ? 3.4f : 2.4f;
+            icon_r = dr;
             SolidBrush dot(rgba(c, alpha));
             g.FillEllipse(&dot, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
             taken.push_back(EspRect{rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f});
+        }
+        if (danger) {
+            const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 8.0f) : 0.5f;
+            const float rr = icon_r + 3.0f + 2.0f * pulse;
+            Pen wp(rgba(Rgba{255, 70, 60, 255}, alpha * (0.55f + 0.45f * pulse)), 1.4f);
+            g.DrawEllipse(&wp, rp.x - rr, rp.y - rr, rr * 2.0f, rr * 2.0f);
+        }
+        // 1.17.0: seconds left under smoke and fire icons.
+        if (cfg.radar_timers && (w.kind == WorldKind::Smoke || w.kind == WorldKind::Fire)) {
+            const float left = world_time_left(w, snap.curtime);
+            if (left > 0.0f) {
+                const std::wstring tt = radar_timer_text(left);
+                const SizeF ts = measure_text(g, tt, fonts.chip);
+                const EspRect tr{rp.x - ts.Width * 0.5f, rp.y + icon_r + 1.0f, ts.Width, 12.0f};
+                draw_text(g, tt, fonts.chip, rgba(lighten(c, 0.35f), alpha * 0.95f), tr,
+                          StringAlignmentCenter, StringAlignmentCenter);
+                taken.push_back(tr);
+            }
         }
     }
 
@@ -1470,6 +1498,16 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             Pen pen(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 1.2f);
             g.DrawEllipse(&pen, rp.x - 4.0f, rp.y - 4.0f, 8.0f, 8.0f);
             taken.push_back(EspRect{rp.x - 8.0f, rp.y - 8.0f, 16.0f, 16.0f});
+            // 1.17.0: seconds left under the bomb dot.
+            if (cfg.radar_timers && !defused) {
+                const float left = std::max(0.0f, snap.bomb.blow_time - snap.curtime);
+                const std::wstring tt = radar_timer_text(left);
+                const SizeF ts = measure_text(g, tt, fonts.chip);
+                const EspRect tr{rp.x - ts.Width * 0.5f, rp.y + 8.0f, ts.Width, 12.0f};
+                draw_text(g, tt, fonts.chip, rgba(lighten(bc, 0.35f), alpha * 0.95f), tr,
+                          StringAlignmentCenter, StringAlignmentCenter);
+                taken.push_back(tr);
+            }
         }
     }
 
@@ -1703,6 +1741,7 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             const Rgba fc{255, 140, 60, 255};
             draw_ground_circle(g, snap.view, W, H, center, fire_radius(w.fire_type), fc, 0.55f);
             for (int c = 0; c < w.fire_cells && c < kMaxFireCells; ++c) {
+                if (w.fire_burning[c] == 0) continue;
                 const Vec3 cp{w.fire_pos[c].x, w.fire_pos[c].y, w.fire_pos[c].z + 4.0f};
                 Vec2 sp{};
                 if (!snap.view.world_to_screen(cp, W, H, sp)) continue;
@@ -1756,9 +1795,11 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
                                            pos)) {
                 continue;
             }
-            draw_world_marker(g, fonts, pos.x, pos.y, w.kind, world_color(w.kind), 1.0f,
+            const bool danger = cfg.nade_warning && nade_danger(w, snap.local_origin, snap.curtime);
+            const Rgba wc = danger ? Rgba{255, 70, 60, 255} : world_color(w.kind);
+            draw_world_marker(g, fonts, pos.x, pos.y, w.kind, wc, 1.0f,
                               world_label(w.kind), world_time_text(w, snap.curtime), anim.time,
-                              cfg.animations);
+                              cfg.animations, WeaponClass::None, danger);
         }
     }
 
@@ -1781,6 +1822,40 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
                                  clamp01((kDeathMarkerSeconds - age) / 1.5f));
             }
             draw_death_marker(g, fonts, pos.x, pos.y, d, alpha, units_to_meters(dist));
+        }
+    }
+
+    // 1.17.0: ghost trail behind each player.
+    if (cfg.trails) {
+        for (int i = 0; i < kMaxPlayers; ++i) {
+            const PlayerAnim& a = anim.players[i];
+            if (!a.active || a.alpha <= 0.01f || a.trail_count < 2) continue;
+            const PlayerEsp& p = a.player;
+            const Rgba base = p.teammate ? cfg.team_color : cfg.enemy_color;
+            const Rgba accent = blend_color(base, cfg.visible_color, a.spotted_mix);
+            PointF pts[kMaxTrailPoints];
+            bool ok[kMaxTrailPoints]{};
+            const int n = std::min(a.trail_count, kMaxTrailPoints);
+            for (int t = 0; t < n; ++t) {
+                Vec2 sp{};
+                ok[t] = snap.view.world_to_screen(
+                    Vec3{a.trail[t].x, a.trail[t].y, a.trail[t].z + 4.0f}, W, H, sp);
+                pts[t] = PointF(sp.x, sp.y);
+            }
+            for (int t = 0; t + 1 < n; ++t) {
+                if (!ok[t] || !ok[t + 1]) continue;
+                const float fade = 1.0f - static_cast<float>(t) / static_cast<float>(kMaxTrailPoints);
+                Pen seg(rgba(accent, a.alpha * (0.12f + 0.42f * fade)), 1.6f);
+                seg.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                g.DrawLine(&seg, pts[t].X, pts[t].Y, pts[t + 1].X, pts[t + 1].Y);
+            }
+            for (int t = 0; t < n; ++t) {
+                if (!ok[t]) continue;
+                const float fade = 1.0f - static_cast<float>(t) / static_cast<float>(kMaxTrailPoints);
+                const float r = 1.6f + 1.4f * fade;
+                SolidBrush dot(rgba(accent, a.alpha * (0.18f + 0.55f * fade)));
+                g.FillEllipse(&dot, pts[t].X - r, pts[t].Y - r, r * 2.0f, r * 2.0f);
+            }
         }
     }
 

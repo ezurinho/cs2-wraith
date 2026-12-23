@@ -51,6 +51,9 @@ struct Config {
     bool spotted_only = false;   // 1.15.0: draw only enemies the game marks as spotted
     bool area_effects = true;    // 1.16.0: smoke radius and fire shape on screen (Advanced)
     bool radar_health = false;   // 1.16.0: health number next to the radar dots (Advanced)
+    bool trails = false;         // 1.17.0: ghost trail behind each player (Advanced)
+    bool nade_warning = true;    // 1.17.0: red warning on a close grenade about to pop (Advanced)
+    bool radar_timers = true;    // 1.17.0: seconds left under smoke, fire and bomb on the radar (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

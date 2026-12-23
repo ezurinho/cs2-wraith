@@ -24,19 +24,21 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / SILENT / C4 / PLANTING / KIT / AIMING / PIN / WALK (config: `status_flags`). FLASH shows the blind time left (`FLASH 2.4s`) when the game gives it. RELOAD shows while the enemy's active weapon is reloading; SILENT replaces it during a silent reload. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed, KIT when the player carries a defuse kit, AIMING when an enemy's view points at you (config: `aim_warning`), PIN when a held grenade has the pin pulled, and WALK when the enemy is shift-walking.
 - Sound rings: a soft blue ring grows and fades at the enemy's feet when they make a footstep, and a small ping ring shows on the radar dot (config: `sound_esp`, Advanced)
 - Death markers: a small X marker stays at the spot where a player died for 10 seconds, with the name, `HS` for a headshot and the distance; the radar shows a small X too (config: `death_markers`, Advanced)
+- Ghost trail: a fading line with dots behind each player shows where they came from. It keeps the last 8 spots, one every 0.25 seconds (config: `trails`, default false, Advanced)
 - Spotted-only filter: draw only enemies the game marks as spotted (box, chips, radar dot, sound ring and edge arrow) (config: `spotted_only`)
 - Look direction lines: a short line with an arrowhead from each player's eyes shows where they look. It turns hot red when the enemy is aiming at you (config: `look_lines`)
 - Firing glow at the box corner while the player's shots counter keeps rising (config: `firing_dot`)
 - Planted C4 card: site, countdown and progress bar from the game's own fuse and defuse lengths. While defusing it shows `DEFUSE OK` when the defuse will finish before the bomb blows, `TOO LATE` when the bomb blows first (with the bomb fuse), the defuser name (`by <name>` or `by you`), and a `KIT` / `NO KIT` tag. A bomb that cannot be defused shows `NO DEFUSE`. The card pulses under 5 seconds and shows `DEFUSED` for a moment.
 - Bomb marker in the world: icon, site and timer on the planted C4, an edge arrow when it is off screen, and a marker on the dropped C4 with its distance (config: `bomb_marker`)
 - Grenade ESP: grenades in the air with a countdown, smoke timer and fire timer, each with a small icon and a label (config: `grenades`)
-- Area effects: a soft circle on the ground shows the smoke radius (144 units) and the fire shape. The fire circle uses the real radius (150 units for a molotov, 110 for an incendiary) and a soft dot marks each burning cell from the game's fire positions (config: `area_effects`, default true, Advanced)
+- Grenade warning: when a damaging grenade is close to you and about to pop, its marker turns red with a pulsing ring on screen and on the radar. Ranges: HE 350 units, flash 600 units, molotov and fire 300 units. A burning fire warns while it burns and you stand near it. Smoke and decoy never warn (config: `nade_warning`, default true, Advanced)
+- Area effects: a soft circle on the ground shows the smoke radius (144 units) and the fire shape. The fire circle uses the real radius (150 units for a molotov, 110 for an incendiary) and a soft dot marks each burning cell from the game's fire positions; cells that are out do not draw (config: `area_effects`, default true, Advanced)
 - Off-screen arrows: enemies outside the view get an arrow at the screen edge with their name and distance; they fade in and out (config: `offscreen_arrows`)
-- Radar: a round radar at the top right that turns with the local player (or stays north-up with `radar_rotate: false`). The player is at the center, with a north tick on the rim. It shows enemies, teammates (when `show_team` is on), the planted bomb (pulsing, colored by state), smokes, fires, grenades, dropped items and dropped weapons. A player holding the C4 gets an orange ring and a defusing player gets a red ring. A short tick on each dot shows where the player looks (config: `radar_look`, default true), the player name can sit next to the dot (config: `radar_names`, default false), and the health number can sit next to the dot too (config: `radar_health`, default false; with names on it reads `Name 100`, with names off just `100`). Labels show for dots with room inside the circle and skip a spot that would overlap another label, a dot or the bomb. Far points clamp to the rim and every marker stays inside the circle. Range is `radar_range` (600..4000 units, default 1800) and size is `radar_size` (140..260 px, default 184) (config: `radar`)
+- Radar: a round radar at the top right that turns with the local player (or stays north-up with `radar_rotate: false`). The player is at the center, with a north tick on the rim. It shows enemies, teammates (when `show_team` is on), the planted bomb (pulsing, colored by state), smokes, fires, grenades, dropped items and dropped weapons. A player holding the C4 gets an orange ring and a defusing player gets a red ring. A short tick on each dot shows where the player looks (config: `radar_look`, default true), the player name can sit next to the dot (config: `radar_names`, default false), and the health number can sit next to the dot too (config: `radar_health`, default false; with names on it reads `Name 100`, with names off just `100`). The seconds left show under the smoke, fire and bomb icons (config: `radar_timers`, default true). Labels show for dots with room inside the circle and skip a spot that would overlap another label, a dot or the bomb. Far points clamp to the rim and every marker stays inside the circle. Range is `radar_range` (600..4000 units, default 1800) and size is `radar_size` (140..260 px, default 184) (config: `radar`)
 - Spectator list: a small card under the header shows the players watching you, with an eye icon and the count (config: `spectators`)
 - Dropped defuse kit marker: a `KIT` marker with distance on a dropped defuse kit (config: `kits`)
 - Dropped weapon markers: a small weapon group icon, the weapon name and the distance on dropped guns and utility (AK-47, M4A4, M4A1-S, AWP, pistols, grenades and more) (config: `weapons`)
-- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
+- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, nade warning, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers, ghost trails). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
 - Paused pill: when `F8` turns the overlay off in a match, a small pill at the top center says `paused` with the toggle key and `to resume`. It fades in and out.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
@@ -79,7 +81,9 @@ with their group icons), `--ammo` (ammo bar with low and normal clips),
 `--walk` (WALK chip), `--sound` (footstep rings and radar pings), `--death`
 (death markers on screen and radar), `--spotted` (spotted-only filter),
 `--areas` (smoke radius and fire shape on the ground), `--radar-health`
-(radar with names and health numbers) and `--no-bg` (transparent PNG).
+(radar with names and health numbers), `--trails` (ghost trails behind
+players), `--nade-warning` (red warning on close grenades, screen and
+radar) and `--no-bg` (transparent PNG).
 
 ## Auto-update
 
@@ -103,7 +107,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.16.0 ready` and the
+- When an update is ready the header shows `update 1.17.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -199,6 +203,9 @@ Ranges are checked on load.
   "spotted_only": false,
   "area_effects": true,
   "radar_health": false,
+  "trails": false,
+  "nade_warning": true,
+  "radar_timers": true,
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
@@ -223,17 +230,23 @@ Ranges are checked on load.
 
 `ui_mode` is `"simple"` (default) or `"advanced"`. Simple hides the extra
 elements (money, ping, armor bar, snaplines, firing dot, off-screen arrows,
-grenades, area effects, radar, kit markers, look lines, aim warning,
-spectators, dropped weapons); Advanced shows everything as configured.
+grenades, nade warning, area effects, radar, kit markers, look lines, aim
+warning, spectators, dropped weapons, ghost trails); Advanced shows
+everything as configured.
 `mode_key` (default `F7`)
 switches the mode and saves it to `config.json`; the header shows the current
 mode. `bomb_marker`, `grenades`, `offscreen_arrows`, `radar`, `kits`,
 `look_lines`, `aim_warning`, `spectators`, `radar_rotate`, `radar_look`,
-`weapons`, `sound_esp`, `death_markers` and `area_effects` default to `true`
+`weapons`, `sound_esp`, `death_markers`, `area_effects`, `nade_warning` and
+`radar_timers` default to `true`
 and are used in Advanced mode. `sound_esp` draws a ring at the feet and a
 radar ping on each footstep. `death_markers` keeps a small X marker at the
 spot where a player died for 10 seconds. `area_effects` draws the smoke
-radius circle and the fire shape on the ground. `spotted_only` (default
+radius circle and the fire shape on the ground. `nade_warning` turns the
+marker red with a pulsing ring when a damaging grenade is close to you and
+about to pop. `radar_timers` shows the seconds left under the smoke, fire
+and bomb icons on the radar. `trails` (default `false`) draws a ghost trail
+behind each player. `spotted_only` (default
 `false`) draws only enemies the
 game marks as spotted; it works in Simple and Advanced mode. `radar_names`
 (default `false`) shows player names next to the radar dots. `radar_health`
@@ -289,8 +302,9 @@ view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
   `inferno`, `weapon_c4`, `item_defuser` and the dropped weapon names
   (`weapon_ak47`, `weapon_awp`, `weapon_m4a1_silencer`, ...). Each frame only
   those few entities are read: origin, detonate time, smoke tick, fire
-  lifetime, fire tick, fire type and up to 16 burning cell positions from
-  `C_Inferno::m_firePositions`.
+  lifetime, fire tick, fire type, up to 16 burning cell positions from
+  `C_Inferno::m_firePositions` and the burning flags from
+  `C_Inferno::m_bFireIsBurning`.
 - Eye angles for the radar and the look lines from
   `C_CSPlayerPawn::m_angEyeAngles` (pitch and yaw). Helmet flag from
   `CCSPlayerController::m_bPawnHasHelmet`.
@@ -347,14 +361,16 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **704 checks, 0 failures** at 1.16.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **743 checks, 0 failures** at 1.17.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
   PLANTING, KIT, AIMING, SILENT, PIN, WALK and chip icons), the flash timer
   label, the sound ring pulse, the spotted-only filter, the edge arrow name
   label, the units-to-meters rule, the smoke radius, the fire radius by type,
-  the ground circle points, the radar health label, the ammo bar fractions,
+  the ground circle points, the radar health label, the ghost trail points,
+  the grenade warning ranges, the radar timer text, the burning fire cells,
+  the ammo bar fractions,
   colors and magazine table, the clip segment rule for grenades, knives and
   the C4, bomb text, defuse outcome (DEFUSE OK /
   TOO LATE), defuser name, KIT / NO KIT / NO DEFUSE tags, defused state, the
