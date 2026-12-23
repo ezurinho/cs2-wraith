@@ -1454,9 +1454,14 @@ void draw_round_history(Graphics& g, const Snapshot& snap, const RenderFonts& fo
     const float strip_h = 24.0f;
     const std::wstring label = L"ROUNDS";
     const SizeF label_sz = measure_text(g, label, fonts.chip);
+    // 1.39.0: half scores after the round pills.
+    const std::wstring halves = round_half_score_text(snap.match);
+    const SizeF halves_sz =
+        halves.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, halves, fonts.chip);
     const int n = static_cast<int>(items.size());
     const float pills_w = static_cast<float>(n) * pill_w + static_cast<float>(n - 1) * gap;
-    const float strip_w = pad_x + label_sz.Width + 8.0f + pills_w + pad_x;
+    const float halves_w = halves.empty() ? 0.0f : 8.0f + halves_sz.Width;
+    const float strip_w = pad_x + label_sz.Width + 8.0f + pills_w + halves_w + pad_x;
     const float x = W * 0.5f - strip_w * 0.5f;
     const float y = top;
     const EspRect strip{x, y, strip_w, strip_h};
@@ -1485,6 +1490,11 @@ void draw_round_history(Graphics& g, const Snapshot& snap, const RenderFonts& fo
                   EspRect{px, py, pill_w, pill_h}, StringAlignmentCenter, StringAlignmentCenter,
                   false);
         px += pill_w + gap;
+    }
+    if (!halves.empty()) {
+        draw_text(g, halves, fonts.chip, rgba(muted, alpha),
+                  EspRect{px - gap + 8.0f, y, halves_sz.Width + 2.0f, strip_h},
+                  StringAlignmentNear, StringAlignmentCenter, false);
     }
 }
 
@@ -2414,7 +2424,8 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
     if (rows.empty()) return;
     const int teams = player_table_team_count(rows);
     const bool stats = cfg.table_stats;
-    const float card_w = player_table_width(stats);
+    const bool rank = cfg.table_rank;
+    const float card_w = player_table_width(stats, rank);
     const float card_h = player_table_height(static_cast<int>(rows.size()), teams);
     const EspRect card{14.0f, 52.0f, card_w, card_h};
     const Rgba accent{111, 211, 255, 255};
@@ -2430,19 +2441,26 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
     const float title_h = 14.0f;
     const float header_h = 14.0f;
     const float row_h = 16.0f;
+    // 1.39.0: UTIL and FLASH columns with stats, RANK column with table_rank.
     const float name_x = card.x + pad_x;
     const float kda_x = card.x + 114.0f;
     const float adr_x = card.x + 172.0f;
     const float hs_x = card.x + 212.0f;
-    const float mvp_x = stats ? card.x + 252.0f : card.x + 172.0f;
-    const float money_x = stats ? card.x + 288.0f : card.x + 208.0f;
-    const float hp_x = stats ? card.x + 350.0f : card.x + 270.0f;
-    const float weapon_x = stats ? card.x + 412.0f : card.x + 332.0f;
+    const float util_x = card.x + 252.0f;
+    const float flash_x = card.x + 294.0f;
+    const float mvp_x = stats ? card.x + 336.0f : card.x + 172.0f;
+    const float rank_x = mvp_x + 36.0f;
+    const float money_x = rank ? rank_x + 50.0f : mvp_x + 36.0f;
+    const float hp_x = money_x + 62.0f;
+    const float weapon_x = hp_x + 62.0f;
     const float name_w = 96.0f;
     const float kda_w = 52.0f;
     const float adr_w = 34.0f;
     const float hs_w = 34.0f;
+    const float util_w = 36.0f;
+    const float flash_w = 36.0f;
     const float mvp_w = 30.0f;
+    const float rank_w = 44.0f;
     const float money_w = 56.0f;
     const float hp_w = 56.0f;
     const float weapon_w = 72.0f;
@@ -2472,10 +2490,21 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
         draw_text(g, L"HS%", fonts.chip, rgba(muted, alpha * 0.75f),
                   EspRect{hs_x, header_y, hs_w, header_h}, StringAlignmentNear,
                   StringAlignmentCenter, false);
+        draw_text(g, L"UTIL", fonts.chip, rgba(muted, alpha * 0.75f),
+                  EspRect{util_x, header_y, util_w, header_h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        draw_text(g, L"FLASH", fonts.chip, rgba(muted, alpha * 0.75f),
+                  EspRect{flash_x, header_y, flash_w, header_h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
     }
     draw_text(g, L"MVP", fonts.chip, rgba(muted, alpha * 0.75f),
               EspRect{mvp_x, header_y, mvp_w, header_h}, StringAlignmentNear,
               StringAlignmentCenter, false);
+    if (rank) {
+        draw_text(g, L"RANK", fonts.chip, rgba(muted, alpha * 0.75f),
+                  EspRect{rank_x, header_y, rank_w, header_h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+    }
     draw_text(g, L"MONEY", fonts.chip, rgba(muted, alpha * 0.75f),
               EspRect{money_x, header_y, money_w, header_h}, StringAlignmentNear,
               StringAlignmentCenter, false);
@@ -2535,10 +2564,22 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
             draw_text(g, hs, fonts.small_font, rgba(muted, alpha),
                       EspRect{hs_x, y, hs_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
                       true, true);
+            draw_text(g, player_table_util_text(row.utility_damage), fonts.small_font,
+                      rgba(muted, alpha), EspRect{util_x, y, util_w, row_h},
+                      StringAlignmentNear, StringAlignmentCenter, true, true);
+            draw_text(g, player_table_flash_text(row.enemies_flashed), fonts.small_font,
+                      rgba(muted, alpha), EspRect{flash_x, y, flash_w, row_h},
+                      StringAlignmentNear, StringAlignmentCenter, true, true);
         }
         draw_text(g, player_table_mvp_text(row.mvps), fonts.small_font, rgba(muted, alpha),
                   EspRect{mvp_x, y, mvp_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
                   true, true);
+        if (rank) {
+            draw_text(g, player_table_rank_text(row.rank_type, row.ranking),
+                      fonts.small_font, rgba(player_table_rank_color(row.rank_type), alpha),
+                      EspRect{rank_x, y, rank_w, row_h}, StringAlignmentNear,
+                      StringAlignmentCenter, true, true);
+        }
         draw_text(g, money, fonts.small_font, rgba(muted, alpha),
                   EspRect{money_x, y, money_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
                   true, true);

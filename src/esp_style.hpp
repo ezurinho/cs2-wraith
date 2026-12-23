@@ -83,6 +83,7 @@ inline Config effective_config(const Config& cfg) {
     out.round_damage = false;      // 1.35.0
     out.kill_feed = false;         // 1.36.0
     out.show_fps = false;          // 1.38.0
+    out.table_rank = false;        // 1.39.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -719,6 +720,10 @@ struct PlayerTableRow {
     int headshots = -1;  // 1.34.0: match headshot kills for HS%
     int rounds = 0;      // 1.34.0: rounds played for ADR
     int mvps = -1;       // 1.36.0: match MVPs
+    int rank_type = 0;       // 1.39.0: m_iCompetitiveRankType
+    int ranking = 0;         // 1.39.0: m_iCompetitiveRanking
+    int utility_damage = -1; // 1.39.0: match utility damage
+    int enemies_flashed = -1;  // 1.39.0: match enemies flashed
 };
 
 inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
@@ -743,6 +748,10 @@ inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
         r.headshots = snap.local_headshots;
         r.rounds = rounds;
         r.mvps = snap.local_mvps;
+        r.rank_type = snap.local_rank_type;
+        r.ranking = snap.local_ranking;
+        r.utility_damage = snap.local_utility_damage;
+        r.enemies_flashed = snap.local_enemies_flashed;
         rows.push_back(r);
     }
     for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
@@ -762,6 +771,10 @@ inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
         r.headshots = p.headshots;
         r.rounds = rounds;
         r.mvps = p.mvps;
+        r.rank_type = p.rank_type;
+        r.ranking = p.ranking;
+        r.utility_damage = p.utility_damage;
+        r.enemies_flashed = p.enemies_flashed;
         rows.push_back(r);
     }
     auto team_rank = [](int team) { return team == 2 ? 0 : (team == 3 ? 1 : 2); };
@@ -823,7 +836,11 @@ inline std::wstring player_table_mvp_text(int mvps) {
     return std::to_wstring(std::min(mvps, 999));
 }
 
-inline float player_table_width(bool stats) { return stats ? 496.0f : 416.0f; }
+// 1.39.0: stats adds UTIL and FLASH columns; rank adds the RANK column.
+inline float player_table_width(bool stats, bool rank = false) {
+    const float base = stats ? 580.0f : 416.0f;
+    return base + (rank ? 50.0f : 0.0f);
+}
 
 inline std::wstring player_table_health_text(int health, int armor) {
     if (health <= 0) return L"DEAD";
@@ -858,6 +875,31 @@ inline std::wstring player_table_hs_text(int kills, int headshots) {
     if (kills <= 0 || headshots < 0) return L"-";
     const int pct = (headshots * 100 + kills / 2) / kills;
     return std::to_wstring(std::clamp(pct, 0, 100)) + L"%";
+}
+
+// 1.39.0: rank column. Premier (11) shows the rating, Competitive (12)
+// shows the rank number, anything else shows a dash.
+inline std::wstring player_table_rank_text(int rank_type, int ranking) {
+    if (rank_type == 11 && ranking > 0 && ranking <= 100000) return std::to_wstring(ranking);
+    if (rank_type == 12 && ranking >= 1 && ranking <= 18) return std::to_wstring(ranking);
+    return L"-";
+}
+
+inline Rgba player_table_rank_color(int rank_type) {
+    if (rank_type == 11) return Rgba{255, 205, 74, 255};
+    if (rank_type == 12) return Rgba{111, 211, 255, 255};
+    return Rgba{170, 180, 196, 255};
+}
+
+// 1.39.0: match utility damage and enemies flashed columns.
+inline std::wstring player_table_util_text(int utility) {
+    if (utility < 0) return L"-";
+    return std::to_wstring(std::clamp(utility, 0, 9999));
+}
+
+inline std::wstring player_table_flash_text(int flashes) {
+    if (flashes < 0) return L"-";
+    return std::to_wstring(std::clamp(flashes, 0, 999));
 }
 
 inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& cfg, float dist) {
@@ -2026,12 +2068,14 @@ struct RoundHistoryItem {
 
 inline int round_result_winner(int code) {
     switch (code) {
-        case 1: return 3;
-        case 3: return 3;
-        case 4: return 3;
-        case 5: return 2;
-        case 6: return 2;
-        case 10: return 1;
+        case 1: return 3;   // CT elimination
+        case 2: return 3;   // CT hostage rescue
+        case 3: return 3;   // bomb defused
+        case 4: return 3;   // time ran out (CT)
+        case 5: return 2;   // T elimination
+        case 6: return 2;   // bomb exploded
+        case 7: return 2;   // time ran out (T, hostages not rescued)
+        case 10: return 1;  // draw
         default: return 0;
     }
 }
@@ -2059,6 +2103,43 @@ inline Rgba round_history_color(int winner) {
     if (winner == 2) return Rgba{255, 180, 90, 255};
     if (winner == 3) return Rgba{111, 211, 255, 255};
     return Rgba{170, 180, 196, 255};
+}
+
+// 1.39.0: half scores from the round results. First half is rounds 1..12,
+// second half is rounds 13..24.
+struct HalfScore {
+    int t = 0;
+    int ct = 0;
+    int played = 0;
+};
+
+inline HalfScore round_half_score(const MatchInfo& m, int first_round, int last_round) {
+    HalfScore s;
+    if (!m.valid || m.warmup || !m.have_round_results) return s;
+    for (int r = first_round; r <= last_round && r <= 30; ++r) {
+        const int code = m.round_results[r - 1];
+        if (code == 0) continue;
+        ++s.played;
+        const int w = round_result_winner(code);
+        if (w == 2) ++s.t;
+        else if (w == 3) ++s.ct;
+    }
+    return s;
+}
+
+inline std::wstring round_half_score_text(const MatchInfo& m) {
+    if (!m.valid || m.warmup || !m.have_round_results) return L"";
+    std::wstring out;
+    const HalfScore h1 = round_half_score(m, 1, 12);
+    if (h1.played >= 12 || m.round_number > 12) {
+        out = L"H1 " + std::to_wstring(h1.t) + L"-" + std::to_wstring(h1.ct);
+    }
+    const HalfScore h2 = round_half_score(m, 13, 24);
+    if (h2.played >= 12 || m.round_number > 24) {
+        if (!out.empty()) out += L" \u00B7 ";
+        out += L"H2 " + std::to_wstring(h2.t) + L"-" + std::to_wstring(h2.ct);
+    }
+    return out;
 }
 
 // 1.35.0: round damage for the local player: pill and round end banner line.

@@ -43,7 +43,8 @@ uintptr_t resolve_handle(const Process& proc, uintptr_t entity_list, const Offse
 // 1.32.0: shared reads for the local player row in the player table.
 // 1.34.0: damage and headshot kills for the ADR and HS% columns.
 bool read_match_stats(const Process& proc, uintptr_t controller, const Offsets& off, int& kills,
-                      int& deaths, int& assists, int& damage, int& headshots) {
+                      int& deaths, int& assists, int& damage, int& headshots, int& utility,
+                      int& flashes) {
     if (!off.haveActionTracking || !off.haveMatchStats || !off.haveMatchKills ||
         !off.haveMatchDeaths || !off.haveMatchAssists) {
         return false;
@@ -69,6 +70,15 @@ bool read_match_stats(const Process& proc, uintptr_t controller, const Offsets& 
     if (off.haveMatchHeadshots) {
         int hs = -1;
         if (proc.read(stats + off.matchHeadshots, hs) && hs >= 0 && hs <= 9999) headshots = hs;
+    }
+    // 1.39.0: match utility damage and enemies flashed for the table.
+    if (off.haveMatchUtility) {
+        int u = -1;
+        if (proc.read(stats + off.matchUtility, u) && u >= 0 && u <= 999999) utility = u;
+    }
+    if (off.haveMatchFlashes) {
+        int f = -1;
+        if (proc.read(stats + off.matchFlashes, f) && f >= 0 && f <= 99999) flashes = f;
     }
     return true;
 }
@@ -617,13 +627,17 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
     int local_assists = -1;
     int local_damage = -1;
     int local_headshots = -1;
+    int local_utility = -1;
+    int local_flashes = -1;
     if (read_match_stats(proc, local_controller, off, local_kills, local_deaths, local_assists,
-                         local_damage, local_headshots)) {
+                         local_damage, local_headshots, local_utility, local_flashes)) {
         out.local_kills = local_kills;
         out.local_deaths = local_deaths;
         out.local_assists = local_assists;
         out.local_damage = local_damage;
         out.local_headshots = local_headshots;
+        out.local_utility_damage = local_utility;
+        out.local_enemies_flashed = local_flashes;
     }
     if (off.haveMvps) {
         int mvp = -1;
@@ -635,6 +649,20 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         int reason = -1;
         if (proc.read(local_controller + off.mvpReason, reason) && reason >= 0 && reason <= 20) {
             out.local_mvp_reason = reason;
+        }
+    }
+    // 1.39.0: local player rank for the table.
+    if (off.haveRanking) {
+        int rank = 0;
+        if (proc.read(local_controller + off.ranking, rank) && rank >= 0 && rank <= 100000) {
+            out.local_ranking = rank;
+        }
+    }
+    if (off.haveRankType) {
+        int8_t rank_type = 0;
+        if (proc.read(local_controller + off.rankType, rank_type) && rank_type >= 0 &&
+            rank_type <= 20) {
+            out.local_rank_type = rank_type;
         }
     }
     if (off.haveActionTracking && off.haveRoundDamage) {
@@ -910,12 +938,17 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         int assists = -1;
         int damage = -1;
         int headshots = -1;
-        if (read_match_stats(proc, controller, off, kills, deaths, assists, damage, headshots)) {
+        int utility = -1;
+        int flashes = -1;
+        if (read_match_stats(proc, controller, off, kills, deaths, assists, damage, headshots,
+                             utility, flashes)) {
             p.kills = kills;
             p.deaths = deaths;
             p.assists = assists;
             p.damage = damage;
             p.headshots = headshots;
+            p.utility_damage = utility;
+            p.enemies_flashed = flashes;
         }
         if (off.haveMvps) {
             int mvp = -1;
@@ -925,6 +958,20 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             int reason = -1;
             if (proc.read(controller + off.mvpReason, reason) && reason >= 0 && reason <= 20) {
                 p.mvp_reason = reason;
+            }
+        }
+        // 1.39.0: player rank for the table.
+        if (off.haveRanking) {
+            int rank = 0;
+            if (proc.read(controller + off.ranking, rank) && rank >= 0 && rank <= 100000) {
+                p.ranking = rank;
+            }
+        }
+        if (off.haveRankType) {
+            int8_t rank_type = 0;
+            if (proc.read(controller + off.rankType, rank_type) && rank_type >= 0 &&
+                rank_type <= 20) {
+                p.rank_type = rank_type;
             }
         }
         if (off.haveEquipmentValue) {

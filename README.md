@@ -23,11 +23,11 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Reserve ammo: with `reserve_ammo` on (default false, Advanced) the clip number in the info pill shows clip / reserve ammo, e.g. `30/90`. It reads `C_BasePlayerWeapon::m_pReserveAmmo`; a stale dump or a weapon with no reserve ammo keeps the plain clip number.
 - Equipment icons: with `equipment` on (default false, Advanced) a small row of icon badges under the box shows what the player carries: HE, flash, smoke, molotov or incendiary, decoy, defuse kit and C4. It reads the player's weapon inventory (`m_hMyWeapons`); a stale dump hides the row. The C4 chip and the radar orange ring now also show when the C4 is in the inventory, not only when it is the active weapon.
 - Player stats: with `player_stats` on (default false, Advanced) the info pill shows the player's match K/D/A, e.g. `K 12 D 8 A 3`. It reads the controller's action tracking and match stats; a stale dump or a bad pointer hides the segment.
-- Player table: with `player_table` on (default false, Advanced) a compact glass card at the top left lists every player in the match, grouped by team (`T` then `CT`) with alive counts. Each row shows the name, K/D/A, MVP, money, health / armor and weapon; the local player row is highlighted. Rows sort by kills, then deaths, then name. The enemy economy pill and the spectator card move down when the table is on. With `table_stats` on (default false, Advanced) the table adds two columns: `ADR` (match damage divided by rounds played, e.g. `113`) and `HS%` (headshot kills divided by kills, e.g. `60%`); the card grows from 416 to 496 px wide. The MVP column reads `CCSPlayerController::m_iMVPs` and shows `-` when the game gives no value.
+- Player table: with `player_table` on (default false, Advanced) a compact glass card at the top left lists every player in the match, grouped by team (`T` then `CT`) with alive counts. Each row shows the name, K/D/A, MVP, money, health / armor and weapon; the local player row is highlighted. Rows sort by kills, then deaths, then name. The enemy economy pill and the spectator card move down when the table is on. With `table_stats` on (default false, Advanced) the table adds four columns: `ADR` (match damage divided by rounds played, e.g. `113`), `HS%` (headshot kills divided by kills, e.g. `60%`), `UTIL` (match utility damage, e.g. `320`) and `FLASH` (enemies flashed, e.g. `4`); the card grows from 416 to 580 px wide. With `table_rank` on (default false, Advanced) the table adds a `RANK` column after `MVP`: Premier shows the CS Rating in amber (e.g. `18500`), Competitive shows the rank number in cyan (e.g. `12`), and anything else shows `-` in gray; the card grows by 50 px (630 px wide with stats). The MVP column reads `CCSPlayerController::m_iMVPs` and shows `-` when the game gives no value. The rank column reads `CCSPlayerController::m_iCompetitiveRanking` and `m_iCompetitiveRankType` (11 Premier, 12 Competitive); the utility columns read `CSPerRoundStats_t::m_iUtilityDamage` and `m_iEnemiesFlashed` from the match stats.
 - Grenade landing prediction: with `nade_predict` on (default false, Advanced) every grenade in the air shows a dotted arc from the grenade to the predicted landing point, a pulsing landing ring, the seconds until it lands (`LANDS 1.2s`) and the area it will cover (smoke 144 units, molotov 150, HE 350). It uses the grenade velocity (`C_BaseEntity::m_vecAbsVelocity`), gravity 800 and the local floor; there is no wall bounce. The radar shows a small hollow dot at the landing point.
 - Last seen marker: with `last_seen` on (default false, Advanced) an enemy hidden by `spotted_only` or `legit_mode` keeps a fading dashed box at the last spot the game marked as spotted, with the name and seconds ago (`s1mple · 2.1s`). It stays for 5 seconds and fades out in the last 1.5 seconds.
 - Round end banner: with `round_end` on (default false, Advanced) a big glass banner at the top middle shows `ROUND N`, the winner (`T WIN`, `CT WIN` or `DRAW`), why (`BOMB EXPLODED`, `BOMB DEFUSED`, `T ELIMINATED`, `CT ELIMINATED`, `TIME RAN OUT`, `T SURRENDERED`, `CT SURRENDERED`, `HOSTAGES RESCUED`, `HOSTAGE REACHED`, `ROUND DRAW` or `ROUND OVER`) and the match score (`T 2 - 4 CT`, orange T, blue CT). When a player gets the round MVP, the banner adds a line like `MVP s1mple · MOST KILLS` (amber `MVP`, white name, muted reason: `MOST KILLS`, `BOMB DEFUSED` or `BOMB PLANTED`); it reads `CCSPlayerController::m_eMvpReason` and watches `m_iMVPs` go up. It stays 5 seconds and hides when the next freeze time starts.
-- Round history strip: with `round_history` on (default false, Advanced) a thin glass strip under the round HUD shows the last 10 rounds as small pills: orange `T` for a T win, blue `CT` for a CT win, gray `-` for a draw or an unknown code. The newest round has a brighter pill. The bomb card moves down when the strip is on.
+- Round history strip: with `round_history` on (default false, Advanced) a thin glass strip under the round HUD shows the last 10 rounds as small pills: orange `T` for a T win, blue `CT` for a CT win, gray `-` for a draw or an unknown code. The newest round has a brighter pill. After 12 rounds the strip adds the first half score (`H1 7-5`) and after 24 rounds it adds the second half score (`H1 7-5 · H2 6-6`), counted from the same round results. Hostage rescue (code 2) counts as a CT round win and time running out with hostages alive (code 7) counts as a T round win. The bomb card moves down when the strip is on.
 - Enemy utility pill: with `team_utility` on (default false, Advanced) a small glass pill under the header counts the grenades held by the enemies still alive: HE, flash, smoke, molotov and decoy, each with its icon and count, e.g. `ENEMY UTIL [HE] x2 [flash] x3`. Dead enemies and teammates are skipped. With no enemy utility the pill shows `NONE`; with no enemy alive the pill hides. It sits under the economy pill when both are on.
 - Round damage: with `round_damage` on (default false, Advanced) a small glass pill at the bottom center (above the movement HUD when it is on) shows your damage, kills and headshot kills this round, e.g. `ROUND DMG 145 · 2K · 1 HS`. It hides during freeze time and warmup. With `round_end` on, the round end banner also shows `YOU 145 DMG · 2K · 1 HS` and grows to fit the line.
 - Kill feed: with `kill_feed` on (default false, Advanced) a glass card at the top right (under the radar when it is on) lists the kills of the round, newest first, up to 5 rows: killer, streak badge (`x2` when the same killer has two or more kills in the feed), weapon icon and name, victim, `HS` tag and time ago (`12s`, `1m`). The killer and victim colors follow the teams; you show as amber `YOU`; an unknown killer shows `?` in gray. It reads `C_CSPlayerPawn::m_nLastKillerIndex` on the dead pawn and matches it to the killer's controller or pawn; the feed clears when a new round starts. Your own death is read from your pawn too, so the feed shows who killed you and the event log shows `YOU DIED HS AWP · 24m · 41hp` with the weapon, the distance to the killer and the killer's health.
@@ -153,8 +153,10 @@ on the radar), `--jump` (movement HUD with take-off speed and air gain),
 and a smoke grenade), `--radar-nade-predict` (radar with the landing dots) and
 `--last-seen-screen` (dashed last seen boxes for two hidden enemies),
 `--round-end` (round end banner with the round HUD at 0:00), `--round-history`
-(round HUD with the last 10 rounds strip), `--table-stats` (player table
-with the ADR, HS% and MVP columns), `--team-utility` (enemy utility pill with
+(round HUD with the last 10 rounds strip), `--round-history-halves` (round
+history strip with the H1 and H2 half scores), `--table-stats` (player table
+with the ADR, HS%, UTIL, FLASH and MVP columns), `--table-rank` (player table
+with the RANK column), `--team-utility` (enemy utility pill with
 all five kinds), `--team-utility-none` (enemy utility pill with `NONE`),
 `--round-damage` (round damage pill at the bottom center), `--round-damage-speed`
 (round damage pill above the movement HUD), `--round-end-damage` (round end
@@ -197,7 +199,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.38.0 ready` and the
+- When an update is ready the header shows `update 1.39.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -266,7 +268,9 @@ The 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`), the
 (`m_gamePhase`, `m_bMatchWaitingForResume`, `m_bTechnicalTimeOut`,
 `m_bTerroristTimeOutActive`, `m_bCTTimeOutActive`,
 `m_flTerroristTimeOutRemaining`, `m_flCTTimeOutRemaining`,
-`m_flTimeOfLastInjury` and `m_flVelocityModifier`) are optional on load: a stale
+`m_flTimeOfLastInjury` and `m_flVelocityModifier`), the 1.39.0 fields
+(`m_iCompetitiveRanking`, `m_iCompetitiveRankType`, `m_iUtilityDamage` and
+`m_iEnemiesFlashed`) are optional on load: a stale
 dump without them turns those features off instead of refusing to start. The generator follows the same
 rule and prints a warning for each skipped optional field.
 
@@ -357,6 +361,7 @@ Ranges are checked on load.
   "round_damage": false,
   "kill_feed": false,
   "show_fps": false,
+  "table_rank": false,
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
@@ -495,9 +500,12 @@ game gives them; it stays 5 seconds and hides when the next freeze time starts.
 `round_history` (default `false`, Advanced) shows a thin
 strip under the round HUD with the last 10 rounds as small pills: orange `T`
 for a T win, blue `CT` for a CT win, gray `-` for a draw or an unknown code;
-the newest round has a brighter pill. `table_stats` (default `false`,
-Advanced) adds `ADR` and `HS%` columns to the player table. The table
-always shows the `MVP` column from `CCSPlayerController::m_iMVPs`.
+the newest round has a brighter pill, and the strip adds the half scores
+(`H1 7-5`, then `H1 7-5 · H2 6-6`) after 12 and 24 rounds. `table_stats`
+(default `false`, Advanced) adds `ADR`, `HS%`, `UTIL` and `FLASH` columns to
+the player table. `table_rank` (default `false`, Advanced) adds the `RANK`
+column (Premier rating in amber, Competitive rank in cyan, `-` when unknown).
+The table always shows the `MVP` column from `CCSPlayerController::m_iMVPs`.
 `team_utility` (default `false`, Advanced) shows the enemy utility pill
 under the header: counts of HE, flash, smoke, molotov and decoy grenades
 held by the enemies still alive, or `NONE` when they have none. It sits
@@ -624,6 +632,10 @@ view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
   alive enemy, summed for the `GEAR` segment of the economy pill.
 - MVPs: `CCSPlayerController::m_iMVPs` (0..999) for the local player and each
   player row in the table.
+- Rank: `CCSPlayerController::m_iCompetitiveRanking` (0..100000) and
+  `m_iCompetitiveRankType` (0..20; 11 Premier, 12 Competitive). Premier shows
+  the rating, Competitive shows the rank number (1..18), anything else shows
+  `-`.
 - Match point and overtime: `C_CSGameRules::m_nOvertimePlaying` (0..20; 0 is
   regulation, 1 and up is overtime). Target wins = 13 + 3 * overtime. A team
   is on match point when it has target - 1 wins and the other team has less.
@@ -667,7 +679,8 @@ view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
   action tracking; `m_matchStats` is the match stats block with
   `m_iKills`, `m_iDeaths` and `m_iAssists`. Values outside 0..9999 are
   ignored. `m_iDamage` (0..999999) and `m_iHeadShotKills` (0..9999) feed the
-  ADR and HS% columns when `table_stats` is on.
+  ADR and HS% columns when `table_stats` is on. `m_iUtilityDamage` (0..999999)
+  and `m_iEnemiesFlashed` (0..99999) feed the UTIL and FLASH columns.
 - Player table: the local row reads the local controller and pawn for the
   name, health, armor, money, ping, K/D/A, damage, headshot kills and active
   weapon. The other rows use the same player snapshot as the ESP.
@@ -721,7 +734,7 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **1766 checks, 0 failures** at 1.38.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **1808 checks, 0 failures** at 1.39.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -739,9 +752,11 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   the grenade landing prediction (landing point, time, fuse pop, time cap,
   effect radius, ground fallback), the last seen label, fade and eye point,
   the bomb distance text, the round end winner, titles and reason text, the
-  round result codes and last 10 history cap, the round end and history
-  animator, the ADR and HS% text, rounding and caps, the table rows with
-  damage, headshots and rounds, the enemy utility counts, order, empty
+  round result codes (including hostage rescue and T time) and last 10
+  history cap, the half scores after 12 and 24 rounds, the round end and
+  history animator, the ADR and HS% text, rounding and caps, the UTIL and
+  FLASH text and caps, the RANK text, colors and ranges, the table rows with
+  damage, headshots, rounds, utility and rank, the enemy utility counts, order, empty
   state, icon map and fade, the round damage text, rounding, caps, banner
   line, visibility and fade, the kill feed names, streak, age, colors, top
   position, animator rows, streaks, local death, unknown killer, five row cap

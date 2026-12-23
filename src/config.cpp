@@ -284,6 +284,7 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "round_damage", next.round_damage) &&            // 1.35.0
         read_bool(j, "kill_feed", next.kill_feed) &&                  // 1.36.0
         read_bool(j, "show_fps", next.show_fps) &&                    // 1.38.0
+        read_bool(j, "table_rank", next.table_rank) &&                // 1.39.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -431,6 +432,7 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"round_damage", round_damage},          // 1.35.0
         {"kill_feed", kill_feed},                // 1.36.0
         {"show_fps", show_fps},                  // 1.38.0
+        {"table_rank", table_rank},              // 1.39.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0

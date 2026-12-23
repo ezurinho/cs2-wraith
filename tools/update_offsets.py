@@ -109,6 +109,9 @@ OPTIONAL_FIELDS = {
         "m_pActionTrackingServices",
         "m_iMVPs",
         "m_eMvpReason",
+        # 1.39.0: rank column in the player table.
+        "m_iCompetitiveRanking",
+        "m_iCompetitiveRankType",
     ),
     # 1.37.0: cash spent this round for the enemy economy pill.
     "CCSPlayerController_InGameMoneyServices": ("m_iCashSpentThisRound",),
@@ -119,7 +122,16 @@ OPTIONAL_FIELDS = {
         "m_iNumRoundKills",
         "m_iNumRoundKillsHeadshots",
     ),
-    "CSPerRoundStats_t": ("m_iKills", "m_iDeaths", "m_iAssists", "m_iDamage", "m_iHeadShotKills"),
+    # 1.39.0: utility damage and enemies flashed columns in the player table.
+    "CSPerRoundStats_t": (
+        "m_iKills",
+        "m_iDeaths",
+        "m_iAssists",
+        "m_iDamage",
+        "m_iHeadShotKills",
+        "m_iUtilityDamage",
+        "m_iEnemiesFlashed",
+    ),
     "C_C4": ("m_bStartedArming", "m_fArmedTime"),
     # 1.8.0: world entities (grenades, fire, dropped C4) and the entity name.
     "CEntityInstance": ("m_pEntity",),

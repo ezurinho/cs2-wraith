@@ -216,6 +216,15 @@ struct Offsets {
     uint32_t lastInjury = 0;
     bool haveVelocityModifier = false;
     uint32_t velocityModifier = 0;
+    // 1.39.0: optional fields — player rank and match utility stats.
+    bool haveRanking = false;
+    uint32_t ranking = 0;
+    bool haveRankType = false;
+    uint32_t rankType = 0;
+    bool haveMatchUtility = false;
+    uint32_t matchUtility = 0;
+    bool haveMatchFlashes = false;
+    uint32_t matchFlashes = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

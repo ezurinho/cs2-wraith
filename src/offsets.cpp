@@ -295,6 +295,11 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveTimeoutCTRemaining = pullFieldOptional(fields, "C_CSGameRules.m_flCTTimeOutRemaining", timeoutCTRemaining);
     haveLastInjury = pullFieldOptional(fields, "C_CSPlayerPawn.m_flTimeOfLastInjury", lastInjury);
     haveVelocityModifier = pullFieldOptional(fields, "C_CSPlayerPawn.m_flVelocityModifier", velocityModifier);
+    // 1.39.0: optional fields — player rank and match utility stats.
+    haveRanking = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveRanking", ranking);
+    haveRankType = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveRankType", rankType);
+    haveMatchUtility = pullFieldOptional(fields, "CSPerRoundStats_t.m_iUtilityDamage", matchUtility);
+    haveMatchFlashes = pullFieldOptional(fields, "CSPerRoundStats_t.m_iEnemiesFlashed", matchFlashes);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

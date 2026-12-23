@@ -82,6 +82,10 @@ struct PlayerEsp {
     int mvp_reason = -1;            // 1.37.0: m_eMvpReason, -1 unknown
     bool hurt = false;              // 1.38.0: m_flTimeOfLastInjury within the last 2 seconds
     bool tagged = false;            // 1.38.0: m_flVelocityModifier below 0.9 (slowed)
+    int rank_type = 0;              // 1.39.0: m_iCompetitiveRankType (11 Premier, 12 Competitive)
+    int ranking = 0;                // 1.39.0: m_iCompetitiveRanking (rating or rank)
+    int utility_damage = -1;        // 1.39.0: match utility damage, -1 unknown
+    int enemies_flashed = -1;       // 1.39.0: match enemies flashed, -1 unknown
 
     bool has_bones = false;
     int health = 0;
@@ -236,6 +240,10 @@ struct Snapshot {
     int local_headshots = -1; // 1.34.0: match headshot kills for HS%
     int local_mvps = -1;      // 1.36.0: match MVPs for the player table
     int local_mvp_reason = -1;  // 1.37.0: m_eMvpReason for the local player
+    int local_rank_type = 0;        // 1.39.0: local player rank type
+    int local_ranking = 0;          // 1.39.0: local player rating or rank
+    int local_utility_damage = -1;  // 1.39.0: local match utility damage
+    int local_enemies_flashed = -1; // 1.39.0: local match enemies flashed
     float local_round_damage = -1.0f;  // 1.35.0: damage dealt this round
     int local_round_kills = -1;        // 1.35.0: kills this round
     int local_round_hs = -1;           // 1.35.0: headshot kills this round
