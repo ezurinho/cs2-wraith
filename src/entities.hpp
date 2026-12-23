@@ -66,8 +66,11 @@ struct BombEsp {
 };
 
 // 1.8.0: world entities drawn on the map: grenades in the air, smoke, fire
-// and the dropped C4. 1.9.0 adds the dropped defuse kit.
-enum class WorldKind : uint8_t { Smoke, Flash, HE, Molotov, Decoy, Fire, DroppedC4, DefuseKit };
+// and the dropped C4. 1.9.0 adds the dropped defuse kit. 1.11.0 adds dropped
+// weapons.
+enum class WorldKind : uint8_t {
+    Smoke, Flash, HE, Molotov, Decoy, Fire, DroppedC4, DefuseKit, Weapon
+};
 
 struct WorldEsp {
     WorldKind kind = WorldKind::Smoke;
@@ -77,6 +80,7 @@ struct WorldEsp {
     float fire_lifetime = 0.0f;  // inferno seconds
     bool active_effect = false;  // smoke did effect / fire burning
     int fire_count = 0;
+    char label[20]{};            // 1.11.0: dropped weapon short name
 };
 
 struct Snapshot {
@@ -118,6 +122,7 @@ struct WorldCache {
     struct Entry {
         uintptr_t addr = 0;
         WorldKind kind = WorldKind::Smoke;
+        char label[20]{};  // 1.11.0: dropped weapon short name
     };
     Entry entries[kMaxWorldEsp]{};
     int count = 0;
@@ -146,6 +151,41 @@ inline bool classify_world(const char* name, WorldKind& kind) {
         return false;
     }
     return true;
+}
+
+// 1.11.0: dropped weapon designer name -> short label. nullptr when the
+// entity is not a weapon we draw.
+inline const char* weapon_display_name(const char* name) {
+    struct Entry {
+        const char* designer;
+        const char* label;
+    };
+    static constexpr Entry kWeapons[] = {
+        {"weapon_ak47", "AK-47"},        {"weapon_m4a1", "M4A4"},
+        {"weapon_m4a1_silencer", "M4A1-S"}, {"weapon_awp", "AWP"},
+        {"weapon_ssg08", "SSG 08"},      {"weapon_aug", "AUG"},
+        {"weapon_sg556", "SG 553"},      {"weapon_famas", "FAMAS"},
+        {"weapon_galilar", "GALIL"},     {"weapon_g3sg1", "G3SG1"},
+        {"weapon_scar20", "SCAR-20"},    {"weapon_mp9", "MP9"},
+        {"weapon_mp7", "MP7"},           {"weapon_mp5sd", "MP5-SD"},
+        {"weapon_ump45", "UMP-45"},      {"weapon_p90", "P90"},
+        {"weapon_bizon", "BIZON"},       {"weapon_mac10", "MAC-10"},
+        {"weapon_xm1014", "XM1014"},     {"weapon_mag7", "MAG-7"},
+        {"weapon_nova", "NOVA"},         {"weapon_sawedoff", "SAWED-OFF"},
+        {"weapon_m249", "M249"},         {"weapon_negev", "NEGEV"},
+        {"weapon_usp_silencer", "USP-S"}, {"weapon_glock", "GLOCK"},
+        {"weapon_hkp2000", "P2000"},     {"weapon_p250", "P250"},
+        {"weapon_fiveseven", "FIVE-SEVEN"}, {"weapon_tec9", "TEC-9"},
+        {"weapon_cz75a", "CZ75"},        {"weapon_revolver", "R8"},
+        {"weapon_elite", "DUALIES"},     {"weapon_taser", "ZEUS"},
+        {"weapon_hegrenade", "HE"},      {"weapon_flashbang", "FLASH"},
+        {"weapon_smokegrenade", "SMOKE"}, {"weapon_molotov", "MOLOTOV"},
+        {"weapon_incgrenade", "INCENDIARY"}, {"weapon_decoy", "DECOY"},
+    };
+    for (const auto& w : kWeapons) {
+        if (std::strcmp(name, w.designer) == 0) return w.label;
+    }
+    return nullptr;
 }
 
 // One pass over the entity list. Returns false when the player is not in a

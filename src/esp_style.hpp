@@ -53,7 +53,7 @@ inline Config effective_config(const Config& cfg) {
     out.look_lines = false;
     out.aim_warning = false;
     out.spectators = false;
-    out.bomb_zone = false;
+    out.weapons = false;
     return out;
 }
 
@@ -365,6 +365,7 @@ inline const wchar_t* world_label(WorldKind kind) {
         case WorldKind::Fire: return L"FIRE";
         case WorldKind::DroppedC4: return L"C4";
         case WorldKind::DefuseKit: return L"KIT";
+        case WorldKind::Weapon: return L"WEAPON";
     }
     return L"";
 }
@@ -379,6 +380,7 @@ inline Rgba world_color(WorldKind kind) {
         case WorldKind::Fire: return Rgba{255, 110, 60, 255};
         case WorldKind::DroppedC4: return Rgba{255, 150, 70, 255};
         case WorldKind::DefuseKit: return Rgba{86, 224, 200, 255};
+        case WorldKind::Weapon: return Rgba{196, 208, 224, 255};
     }
     return Rgba{255, 255, 255, 255};
 }
@@ -389,7 +391,10 @@ inline constexpr float kGameTickRate = 64.0f;
 // Seconds left for a world entity. Smoke and fire use the tick the effect
 // started; projectiles use the detonate time.
 inline float world_time_left(const WorldEsp& w, float curtime) {
-    if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit) return 0.0f;
+    if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit ||
+        w.kind == WorldKind::Weapon) {
+        return 0.0f;
+    }
     if (w.kind == WorldKind::Smoke && w.active_effect && w.effect_tick > 0) {
         const float start = static_cast<float>(w.effect_tick) / kGameTickRate;
         return std::max(0.0f, kSmokeLifetime - (curtime - start));
@@ -403,7 +408,10 @@ inline float world_time_left(const WorldEsp& w, float curtime) {
 }
 
 inline std::wstring world_time_text(const WorldEsp& w, float curtime) {
-    if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit) return L"";
+    if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit ||
+        w.kind == WorldKind::Weapon) {
+        return L"";
+    }
     wchar_t buf[32]{};
     std::swprintf(buf, 32, L"%.1fs", world_time_left(w, curtime));
     return buf;
@@ -414,9 +422,10 @@ inline std::wstring world_time_text(const WorldEsp& w, float curtime) {
 inline constexpr float kRadarSize = 184.0f;
 inline constexpr float kRadarRange = 1800.0f;
 
-inline EspRect radar_rect(float W) {
-    const float x = std::max(14.0f, W - 14.0f - kRadarSize);
-    return EspRect{x, 12.0f, kRadarSize, kRadarSize};
+inline EspRect radar_rect(float W, float size = kRadarSize) {
+    const float s = size > 0.0f ? size : kRadarSize;
+    const float x = std::max(14.0f, W - 14.0f - s);
+    return EspRect{x, 12.0f, s, s};
 }
 
 struct RadarPoint {
@@ -456,7 +465,6 @@ inline RadarPoint radar_point(const EspRect& r, const Vec3& local, float yaw_deg
 
 // 1.10.0: radar options. Fixed north-up maps the world with yaw 90 (north
 // is +Y). The local arrow turns by (90 - yaw) degrees clockwise from up.
-inline constexpr float kC4BlastRadius = 500.0f;
 inline constexpr float kLookLineLen = 90.0f;
 
 inline float radar_yaw(float local_yaw, bool rotate) {
@@ -467,9 +475,21 @@ inline float radar_arrow_rot(float local_yaw, bool rotate) {
     return rotate ? 0.0f : (90.0f - local_yaw);
 }
 
-inline float radar_zone_radius(float radius, float range) {
-    if (!(radius > 0.0f) || !(range > 0.0f)) return 0.0f;
-    return kC4BlastRadius * (radius / range);
+// 1.11.0: radar markers follow the same config gates as the world markers.
+inline bool radar_world_visible(const WorldEsp& w, const Config& cfg, bool bomb_planted) {
+    switch (w.kind) {
+        case WorldKind::DefuseKit: return cfg.kits;
+        case WorldKind::DroppedC4: return cfg.bomb && cfg.bomb_marker && !bomb_planted;
+        case WorldKind::Weapon: return cfg.weapons;
+        default: return cfg.grenades;
+    }
+}
+
+// 1.11.0: ring around a radar player dot. 0 none, 1 holds the C4, 2 defusing.
+inline int radar_player_ring(const PlayerEsp& p) {
+    if (p.defusing) return 2;
+    if (p.has_c4) return 1;
+    return 0;
 }
 
 struct PlayerAnim {
@@ -656,5 +676,15 @@ struct EspAnimator {
         }
     }
 };
+
+// 1.11.0: header target count. Teammates are not targets.
+inline int count_targets(const EspAnimator& anim) {
+    int n = 0;
+    for (int i = 0; i < kMaxPlayers; ++i) {
+        const PlayerAnim& a = anim.players[i];
+        if (a.active && a.alpha > 0.5f && !a.player.teammate) ++n;
+    }
+    return n;
+}
 
 }  // namespace wraith

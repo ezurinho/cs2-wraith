@@ -385,6 +385,13 @@ void draw_world_icon(Graphics& g, WorldKind kind, float cx, float cy, float r, c
             draw_chip_icon(g, 6, cx, cy, r * 0.95f, color, alpha);
             break;
         }
+        case WorldKind::Weapon: {
+            g.FillRectangle(&br, cx - r * 0.95f, cy - r * 0.22f, r * 1.55f, r * 0.44f);
+            g.FillRectangle(&br, cx + r * 0.55f, cy - r * 0.12f, r * 0.55f, r * 0.24f);
+            g.FillRectangle(&br, cx - r * 0.55f, cy + r * 0.18f, r * 0.34f, r * 0.55f);
+            g.FillRectangle(&br, cx - r * 0.95f, cy - r * 0.45f, r * 0.38f, r * 0.28f);
+            break;
+        }
     }
 }
 
@@ -1004,7 +1011,7 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     if (!note.empty()) w += sep + note_w;
     w += pad_x;
 
-    const float radar_reserve = cfg.radar ? (kRadarSize + 14.0f) : 0.0f;
+    const float radar_reserve = cfg.radar ? (cfg.radar_size + 14.0f) : 0.0f;
     const float max_w = std::max(120.0f, W - 28.0f - radar_reserve);
     if (w > max_w && !note.empty()) {
         const float avail = max_w - (w - note_w);
@@ -1138,7 +1145,7 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
 void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const RenderFonts& fonts,
                 float W, float alpha, float time, bool animate) {
     if (alpha <= 0.01f) return;
-    const EspRect r = radar_rect(W);
+    const EspRect r = radar_rect(W, cfg.radar_size);
     const float cx = r.x + r.w * 0.5f;
     const float cy = r.y + r.h * 0.5f;
     const float radius = r.w * 0.5f - 6.0f;
@@ -1168,13 +1175,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     // World entities: smokes and fires as soft circles, the rest as dots.
     for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
         const WorldEsp& w = snap.world[i];
-        if (w.kind == WorldKind::DefuseKit) {
-            if (!cfg.kits) continue;
-        } else if (w.kind == WorldKind::DroppedC4) {
-            if (!cfg.bomb || !cfg.bomb_marker || snap.bomb.valid) continue;
-        } else if (!cfg.grenades) {
-            continue;
-        }
+        if (!radar_world_visible(w, cfg, snap.bomb.valid)) continue;
         const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, w.origin, range);
         if (!rp.show) continue;
         const Rgba c = world_color(w.kind);
@@ -1191,7 +1192,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         }
     }
 
-    // Planted bomb: blast zone ring and a pulsing dot colored by state.
+    // Planted bomb: pulsing dot colored by state.
     if (cfg.bomb && snap.bomb.valid) {
         const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, snap.bomb.origin, range);
         if (rp.show) {
@@ -1201,15 +1202,6 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             const Rgba bc = defused ? Rgba{86, 224, 122, 255}
                                     : (defusing && !too_late ? Rgba{111, 211, 255, 255}
                                                              : Rgba{255, 90, 90, 255});
-            if (cfg.bomb_zone && !defused) {
-                const float zr = radar_zone_radius(radius, range);
-                if (zr > 1.0f) {
-                    SolidBrush zfill(rgba(Rgba{255, 90, 90, 255}, alpha * 0.10f));
-                    g.FillEllipse(&zfill, rp.x - zr, rp.y - zr, zr * 2.0f, zr * 2.0f);
-                    Pen zpen(rgba(Rgba{255, 90, 90, 255}, alpha * 0.55f), 1.2f);
-                    g.DrawEllipse(&zpen, rp.x - zr, rp.y - zr, zr * 2.0f, zr * 2.0f);
-                }
-            }
             const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 6.0f) : 0.5f;
             SolidBrush halo(rgba(bc, alpha * (0.18f + 0.20f * pulse)));
             g.FillEllipse(&halo, rp.x - 8.0f, rp.y - 8.0f, 16.0f, 16.0f);
@@ -1236,6 +1228,13 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         g.FillEllipse(&dot, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
         Pen pen(Color(alpha_byte(0.75f * alpha), 0, 0, 0), 1.2f);
         g.DrawEllipse(&pen, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
+        const int p_ring = radar_player_ring(p);
+        if (p_ring != 0) {
+            const Rgba rc = p_ring == 2 ? Rgba{255, 90, 90, 255} : Rgba{255, 150, 70, 255};
+            Pen rpen(rgba(rc, alpha * 0.9f), 1.4f);
+            const float rr = dr + 2.4f;
+            g.DrawEllipse(&rpen, rp.x - rr, rp.y - rr, rr * 2.0f, rr * 2.0f);
+        }
     }
     g.ResetClip();
 
@@ -1348,14 +1347,17 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     g.SetCompositingQuality(CompositingQualityDefault);
 
     // 1.8.0: world markers for grenades, fire and the dropped C4.
-    // 1.9.0: dropped defuse kit marker.
-    if (cfg.grenades || cfg.kits || (cfg.bomb && cfg.bomb_marker)) {
+    // 1.9.0: dropped defuse kit marker. 1.11.0: dropped weapons.
+    if (cfg.grenades || cfg.kits || cfg.weapons || (cfg.bomb && cfg.bomb_marker)) {
         for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
             const WorldEsp& w = snap.world[i];
-            if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit) {
+            if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit ||
+                w.kind == WorldKind::Weapon) {
                 const bool is_c4 = w.kind == WorldKind::DroppedC4;
+                const bool is_kit = w.kind == WorldKind::DefuseKit;
                 if (is_c4 && (!cfg.bomb || !cfg.bomb_marker || snap.bomb.valid)) continue;
-                if (!is_c4 && !cfg.kits) continue;
+                if (is_kit && !cfg.kits) continue;
+                if (w.kind == WorldKind::Weapon && !cfg.weapons) continue;
                 const float dist = distance_3d(w.origin, snap.local_origin);
                 if (dist > cfg.max_distance) continue;
                 Vec2 pos{};
@@ -1365,8 +1367,9 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
                 }
                 wchar_t buf[32]{};
                 std::swprintf(buf, 32, L"%.0fm", dist);
-                draw_world_marker(g, fonts, pos.x, pos.y, w.kind, world_color(w.kind), 1.0f,
-                                  is_c4 ? L"C4" : L"KIT", buf, anim.time, cfg.animations);
+                const std::wstring label = is_c4 ? L"C4" : (is_kit ? L"KIT" : widen_ascii(w.label));
+                draw_world_marker(g, fonts, pos.x, pos.y, w.kind, world_color(w.kind), 1.0f, label,
+                                  buf, anim.time, cfg.animations);
                 continue;
             }
             if (!cfg.grenades) continue;
@@ -1393,10 +1396,9 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         return anim.players[a].box.height < anim.players[b].box.height;
     });
 
-    int targets = 0;
+    const int targets = count_targets(anim);
     for (int k = 0; k < count; ++k) {
         const PlayerAnim& a = anim.players[order[k]];
-        if (a.alpha > 0.5f) ++targets;
         draw_player_visual(g, snap, cfg, a, fonts, W, H, anim.time, cfg.animations);
     }
 

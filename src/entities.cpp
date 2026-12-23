@@ -77,8 +77,17 @@ void scan_world_entities(const Process& proc, uintptr_t entity_list, const Offse
             char name[48]{};
             if (!read_designer_name(proc, entity, off, name, sizeof(name))) continue;
             WorldKind kind{};
-            if (!classify_world(name, kind)) continue;
-            cache.entries[cache.count++] = WorldCache::Entry{entity, kind};
+            WorldCache::Entry entry{};
+            entry.addr = entity;
+            if (classify_world(name, kind)) {
+                entry.kind = kind;
+            } else {
+                const char* wn = weapon_display_name(name);
+                if (wn == nullptr) continue;
+                entry.kind = WorldKind::Weapon;
+                copy_text(wn, entry.label, sizeof(entry.label));
+            }
+            cache.entries[cache.count++] = entry;
         }
     }
 }
@@ -94,6 +103,7 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
         WorldEsp w{};
         w.kind = e.kind;
         w.origin = origin;
+        if (e.kind == WorldKind::Weapon) copy_text(e.label, w.label, sizeof(w.label));
         switch (e.kind) {
             case WorldKind::Smoke:
             case WorldKind::Flash:
@@ -140,6 +150,7 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
             }
             case WorldKind::DroppedC4:
             case WorldKind::DefuseKit:
+            case WorldKind::Weapon:
                 break;
         }
         out.world[out.world_count++] = w;

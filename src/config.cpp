@@ -228,8 +228,8 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "look_lines", next.look_lines) &&              // 1.10.0
         read_bool(j, "aim_warning", next.aim_warning) &&            // 1.10.0
         read_bool(j, "spectators", next.spectators) &&              // 1.10.0
-        read_bool(j, "bomb_zone", next.bomb_zone) &&                // 1.10.0
         read_bool(j, "radar_rotate", next.radar_rotate) &&          // 1.10.0
+        read_bool(j, "weapons", next.weapons) &&                    // 1.11.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -277,6 +277,19 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         }
         next.radar_range = v;
     }
+    if (j.contains("radar_size")) {
+        const auto& rs = j["radar_size"];
+        if (!rs.is_number()) {
+            err = "config.json: radar_size must be a number";
+            return false;
+        }
+        const float v = rs.get<float>();
+        if (!(v >= 140.0f && v <= 260.0f)) {
+            err = "config.json: radar_size out of range (140..260)";
+            return false;
+        }
+        next.radar_size = v;
+    }
     *this = next;
     return true;
 }
@@ -307,9 +320,10 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"look_lines", look_lines},              // 1.10.0
         {"aim_warning", aim_warning},            // 1.10.0
         {"spectators", spectators},              // 1.10.0
-        {"bomb_zone", bomb_zone},                // 1.10.0
         {"radar_rotate", radar_rotate},          // 1.10.0
         {"radar_range", radar_range},            // 1.10.0
+        {"weapons", weapons},                    // 1.11.0
+        {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0
         {"animations", animations},      // 1.2.0

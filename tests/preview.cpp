@@ -215,6 +215,7 @@ int main(int argc, char** argv) {
     bool kit = false;
     bool look = false;
     bool spectators = false;
+    bool weapons = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -233,6 +234,7 @@ int main(int argc, char** argv) {
         else if (a == "--kit") kit = true;
         else if (a == "--look") look = true;
         else if (a == "--spectators") spectators = true;
+        else if (a == "--weapons") weapons = true;
         else out_path = a;
     }
 
@@ -253,7 +255,7 @@ int main(int argc, char** argv) {
         cfg.snapline = true;
         cfg.show_team = true;
     }
-    if (alt || world || advanced || radar || radar_fixed || kit || look || spectators) {
+    if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -261,7 +263,7 @@ int main(int argc, char** argv) {
         cfg.radar = true;
         cfg.radar_rotate = !radar_fixed;
         cfg.kits = false;
-        cfg.grenades = false;
+        cfg.grenades = true;
         cfg.distance = false;
         cfg.offscreen_arrows = false;
         cfg.armor_bar = true;
@@ -283,6 +285,11 @@ int main(int argc, char** argv) {
     }
     if (spectators) {
         cfg.spectators = true;
+    }
+    if (weapons) {
+        cfg.weapons = true;
+        cfg.grenades = false;
+        cfg.kits = false;
     }
 
     Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar || radar_fixed);
@@ -342,6 +349,23 @@ int main(int argc, char** argv) {
         k.origin = world_at(900.0f, 500.0f, 20.0f);
         snap.world[snap.world_count++] = k;
     }
+    if (weapons) {
+        WorldEsp ak{};
+        ak.kind = WorldKind::Weapon;
+        ak.origin = world_at(560.0f, 780.0f, 20.0f);
+        std::snprintf(ak.label, sizeof(ak.label), "AK-47");
+        snap.world[snap.world_count++] = ak;
+        WorldEsp awp{};
+        awp.kind = WorldKind::Weapon;
+        awp.origin = world_at(1380.0f, 800.0f, 20.0f);
+        std::snprintf(awp.label, sizeof(awp.label), "AWP");
+        snap.world[snap.world_count++] = awp;
+        WorldEsp he{};
+        he.kind = WorldKind::Weapon;
+        he.origin = world_at(1000.0f, 430.0f, 20.0f);
+        std::snprintf(he.label, sizeof(he.label), "HE");
+        snap.world[snap.world_count++] = he;
+    }
     if (radar || radar_fixed) {
         WorldEsp smoke{};
         smoke.kind = WorldKind::Smoke;
@@ -361,6 +385,11 @@ int main(int argc, char** argv) {
         radar_kit.kind = WorldKind::DefuseKit;
         radar_kit.origin = world_at(400.0f, 300.0f, 20.0f);
         snap.world[snap.world_count++] = radar_kit;
+        WorldEsp radar_ak{};
+        radar_ak.kind = WorldKind::Weapon;
+        radar_ak.origin = world_at(2500.0f, 1500.0f, 20.0f);
+        std::snprintf(radar_ak.label, sizeof(radar_ak.label), "AK-47");
+        snap.world[snap.world_count++] = radar_ak;
         PlayerEsp far_player = make_player(7, "far-away", "AK-47", 30, 100, 100, 3, false, 2100.0f,
                                            380.0f, 620.0f, 28.0f);
         snap.players[snap.player_count++] = far_player;
