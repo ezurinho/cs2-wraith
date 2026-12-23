@@ -33,6 +33,8 @@ struct PlayerEsp {
     int shots_fired = -1;   // 1.1.0: -1 when the offsets do not carry it
     bool firing = false;    // 1.1.0: set by update_firing_state from the shots delta
     bool reloading = false; // 1.4.0: active weapon m_bInReload
+    bool stealth_reload = false;  // 1.13.0: active weapon m_bIsInStealthReload (silent reload)
+    bool pin_pulled = false;      // 1.13.0: held grenade m_bPinPulled
     bool has_kit = false;   // 1.6.0: controller m_bPawnHasDefuser
     bool has_helmet = false;  // 1.9.0: controller m_bPawnHasHelmet
     bool has_c4 = false;    // 1.6.0: active weapon is the C4
@@ -310,6 +312,43 @@ inline WeaponClass weapon_class(uint16_t id) {
         case 43: case 44: case 45: case 46: case 47: case 48:
             return WeaponClass::Grenade;
         default: return WeaponClass::None;
+    }
+}
+
+// 1.13.0: max magazine size for the ammo bar. Values from the CS2 weapon
+// data after the March 2026 reload update (magazine sizes did not change).
+// 0 means no ammo bar (knife, C4, grenades, unknown).
+inline int weapon_max_clip(uint16_t id) {
+    switch (id) {
+        case 7: case 8: case 16: case 39: return 30;    // AK-47, AUG, M4A4, SG 553
+        case 10: return 25;                             // FAMAS
+        case 13: return 35;                             // GALIL
+        case 60: return 20;                             // M4A1-S
+        case 9: return 5;                               // AWP
+        case 40: return 10;                             // SSG 08
+        case 11: case 38: return 20;                    // G3SG1, SCAR-20
+        case 17: case 23: case 33: case 34: return 30;  // MAC-10, MP5-SD, MP7, MP9
+        case 19: return 50;                             // P90
+        case 24: return 25;                             // UMP-45
+        case 26: return 64;                             // BIZON
+        case 25: return 7;                              // XM1014
+        case 27: return 5;                              // MAG-7
+        case 29: return 7;                              // SAWED-OFF
+        case 35: return 8;                              // NOVA
+        case 14: return 100;                            // M249
+        case 28: return 150;                            // NEGEV
+        case 1: return 7;                               // DEAGLE
+        case 2: return 30;                              // DUALIES
+        case 3: return 20;                              // FIVE-SEVEN
+        case 4: return 20;                              // GLOCK
+        case 30: return 18;                             // TEC-9
+        case 32: return 13;                             // P2000
+        case 36: return 13;                             // P250
+        case 61: return 12;                             // USP-S
+        case 63: return 12;                             // CZ75
+        case 64: return 8;                              // R8
+        case 31: return 1;                              // ZEUS
+        default: return 0;
     }
 }
 

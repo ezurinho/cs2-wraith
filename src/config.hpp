@@ -24,6 +24,7 @@ struct Config {
     bool skeleton = true;
     bool health_bar = true;
     bool armor_bar = false;
+    bool ammo_bar = false;       // 1.13.0: thin clip bar under the box (Advanced)
     bool name = true;
     bool weapon = true;
     bool weapon_icons = true;    // 1.12.0: weapon group icon before the weapon name

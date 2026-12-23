@@ -232,7 +232,7 @@ __declspec(noinline) void test_ui_round() {
     check(anim.paused_alpha < 0.05f, "paused pill hidden outside a match");
 
     PlayerEsp p{};
-    ChipDef chips[7];
+    ChipDef chips[8];
     p.flashed = true;
     check(player_chips(p, true, chips) == 1 && chips[0].icon == 0, "flash chip has the star icon");
     p.flashed = false;
@@ -496,7 +496,7 @@ __declspec(noinline) void test_aware_round() {
     check(aiming_at(eye, 45.0f, 0.0f, Vec3{500.0f, 0.0f, 64.0f - 500.0f}, kAimWarnRange),
           "pitch down at a lower target warns");
 
-    ChipDef chips[7];
+    ChipDef chips[8];
     PlayerEsp p{};
     p.aiming_at_you = true;
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"AIMING" &&
@@ -767,6 +767,113 @@ __declspec(noinline) void test_icons_round() {
     check(!radar_look_tip(RadarPoint{}, 0.0f, 0.0f, 10.0f).show, "no look tick for a hidden dot");
 }
 
+// 1.13.0: ammo bar, silent reload chip and grenade pin chip.
+__declspec(noinline) void test_ammo_round() {
+    using namespace wraith;
+    check(weapon_max_clip(7) == 30 && weapon_max_clip(60) == 20 && weapon_max_clip(9) == 5,
+          "AK-47, M4A1-S and AWP magazine sizes");
+    check(weapon_max_clip(19) == 50 && weapon_max_clip(26) == 64, "P90 and BIZON magazine sizes");
+    check(weapon_max_clip(14) == 100 && weapon_max_clip(28) == 150, "M249 and NEGEV magazine sizes");
+    check(weapon_max_clip(1) == 7 && weapon_max_clip(4) == 20 && weapon_max_clip(61) == 12,
+          "DEAGLE, GLOCK and USP-S magazine sizes");
+    check(weapon_max_clip(31) == 1, "ZEUS has one shot");
+    check(weapon_max_clip(42) == 0 && weapon_max_clip(43) == 0 && weapon_max_clip(49) == 0 &&
+              weapon_max_clip(0) == 0 && weapon_max_clip(999) == 0,
+          "knife, grenade, C4 and unknown items have no magazine");
+
+    check(std::fabs(ammo_frac(15, 30) - 0.5f) < 0.001f, "half clip is half bar");
+    check(ammo_frac(30, 30) == 1.0f && ammo_frac(0, 30) == 0.0f, "full and empty clip");
+    check(ammo_frac(40, 30) == 1.0f && ammo_frac(-2, 30) == 0.0f, "clip is clamped");
+    check(ammo_frac(5, 0) == 0.0f, "no magazine gives an empty bar");
+    const Rgba low = ammo_color(6, 30);
+    check(low.r == 255 && low.g == 74 && low.b == 74, "low clip is red");
+    const Rgba ok = ammo_color(7, 30);
+    check(ok.r == 236 && ok.g == 226 && ok.b == 200, "normal clip is warm white");
+    check(ammo_color(1, 5).r == 255, "one AWP shot is red");
+    check(ammo_color(2, 5).r == 236, "two AWP shots are warm white");
+
+    PlayerEsp p{};
+    p.stealth_reload = true;
+    ChipDef chips[8];
+    check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"SILENT" &&
+              chips[0].slot == 3 && chips[0].icon == 3,
+          "silent reload chip uses the reload slot and icon");
+    check(chips[0].color.r == 120 && chips[0].color.g == 230 && chips[0].color.b == 180,
+          "silent reload chip is mint green");
+    p.reloading = true;
+    check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"SILENT",
+          "silent reload replaces the reload chip");
+    p.stealth_reload = false;
+    check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"RELOAD",
+          "normal reload chip comes back");
+    p.reloading = false;
+    p.pin_pulled = true;
+    check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"PIN" &&
+              chips[0].slot == 7 && chips[0].icon == 8,
+          "pin chip uses slot 7 and the grenade icon");
+    check(chips[0].color.r == 255 && chips[0].color.g == 170 && chips[0].color.b == 90,
+          "pin chip is orange");
+    p.flashed = true;
+    p.aiming_at_you = true;
+    check(player_chips(p, true, chips) == 3 && std::wstring(chips[2].label) == L"PIN",
+          "pin chip comes last");
+    check(player_chips(p, true, chips, false) == 2 && std::wstring(chips[1].label) == L"PIN",
+          "pin chip stays when aim warning is off");
+    p.flashed = false;
+    p.aiming_at_you = false;
+    p.pin_pulled = false;
+
+    std::snprintf(p.weapon, sizeof(p.weapon), "HE");
+    p.weapon_id = 44;
+    p.clip = 1;
+    Config cfg;
+    std::vector<InfoSegment> segs = info_segments(p, cfg, 24.0f);
+    check(segs.size() == 2 && segs[0].text == L"HE", "grenade hides the clip segment");
+    std::snprintf(p.weapon, sizeof(p.weapon), "KNIFE");
+    p.weapon_id = 42;
+    p.clip = 0;
+    segs = info_segments(p, cfg, 24.0f);
+    check(segs.size() == 2 && segs[0].text == L"KNIFE", "knife hides the clip segment");
+    std::snprintf(p.weapon, sizeof(p.weapon), "C4");
+    p.weapon_id = 49;
+    segs = info_segments(p, cfg, 24.0f);
+    check(segs.size() == 2 && segs[0].text == L"C4", "C4 hides the clip segment");
+    std::snprintf(p.weapon, sizeof(p.weapon), "AK-47");
+    p.weapon_id = 7;
+    p.clip = 30;
+    segs = info_segments(p, cfg, 24.0f);
+    check(segs.size() == 3 && segs[1].text == L"30", "rifle keeps the clip segment");
+
+    Config defaults;
+    check(!defaults.ammo_bar, "ammo bar is off by default");
+    Config simple;
+    simple.ammo_bar = true;
+    check(!effective_config(simple).ammo_bar, "simple mode hides the ammo bar");
+    simple.advanced_ui = true;
+    check(effective_config(simple).ammo_bar, "advanced mode keeps the ammo bar");
+
+    Snapshot snap;
+    snap.in_game = true;
+    snap.view.m[0] = snap.view.m[5] = snap.view.m[10] = snap.view.m[15] = 1.0f;
+    PlayerEsp sp{};
+    sp.index = 3;
+    sp.health = 100;
+    sp.origin = Vec3{0.0f, -0.5f, 0.0f};
+    sp.head = Vec3{0.0f, 0.2f, 0.0f};
+    sp.stealth_reload = true;
+    sp.pin_pulled = true;
+    snap.players[snap.player_count++] = sp;
+    Config acfg;
+    acfg.advanced_ui = true;
+    acfg.ammo_bar = true;
+    EspAnimator anim;
+    anim.update(snap, acfg, 1920.0f, 1080.0f, 0.016f);
+    check(anim.players[3].chip_alpha[3] > 0.0f && anim.players[3].chip_alpha[3] < 1.0f,
+          "silent reload chip fades in");
+    check(anim.players[3].chip_alpha[7] > 0.0f && anim.players[3].chip_alpha[7] < 1.0f,
+          "pin chip fades in");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -830,6 +937,10 @@ int main(int argc, char** argv) {
     // 1.10.0: spectator list fields ride offsets.json too.
     check(off.haveObserverTarget && off.pawnObserverServices > 0 && off.observerTarget > 0,
           "observer services and target offsets present");
+    // 1.13.0: silent reload and grenade pin fields ride offsets.json too.
+    check(off.haveWeaponStealthReload && off.weaponStealthReload > 0,
+          "weapon stealth reload offset present");
+    check(off.haveWeaponPinPulled && off.weaponPinPulled > 0, "grenade pin pulled offset present");
     // An offsets file without the optional fields still loads, features off.
     {
         std::ifstream src(offsets_path);
@@ -863,7 +974,8 @@ int main(int argc, char** argv) {
                                 "CCSPlayerController.m_bPawnHasDefuser", "C_C4.m_bStartedArming",
                                 "C_CSPlayerPawn.m_angEyeAngles", "CCSPlayerController.m_bPawnHasHelmet",
                                 "C_BasePlayerPawn.m_pObserverServices",
-                                "CPlayer_ObserverServices.m_hObserverTarget"}) {
+                                "CPlayer_ObserverServices.m_hObserverTarget",
+                                "C_CSWeaponBase.m_bIsInStealthReload", "C_BaseCSGrenade.m_bPinPulled"}) {
             none_text = strip_field(none_text, key);
         }
         const auto none_path = tmp_dir / "no-optional-offsets.json";
@@ -873,7 +985,8 @@ int main(int argc, char** argv) {
                   !none.havePawnShots && !none.haveWeaponReload && !none.haveC4DefuseLength &&
                   !none.haveC4TimerLength && !none.haveC4Defused && !none.haveControllerDefuser &&
                   !none.haveC4Arming && !none.haveC4CannotBeDefused && !none.havePawnEyeAngles &&
-                  !none.haveControllerHelmet && !none.haveObserverTarget,
+                  !none.haveControllerHelmet && !none.haveObserverTarget &&
+                  !none.haveWeaponStealthReload && !none.haveWeaponPinPulled,
               "all optional fields absent loads with features off");
         check(none.pawnHealth == off.pawnHealth && none.entityStride == off.entityStride,
               "core fields still load without optional fields");
@@ -1261,7 +1374,7 @@ int main(int argc, char** argv) {
         check(segs.size() == 1 && segs[0].text == L"AK-47", "unknown clip omits the clip segment");
 
         // Chips.
-        ChipDef chips[7];
+        ChipDef chips[8];
         check(player_chips(p, true, chips) == 0, "clean player has no chips");
         p.flashed = true;
         p.scoped = true;
@@ -1540,6 +1653,7 @@ int main(int argc, char** argv) {
     test_radar_round();
     test_aware_round();
     test_icons_round();
+    test_ammo_round();
 
     // ---- world to screen ----
     {
@@ -1604,6 +1718,7 @@ int main(int argc, char** argv) {
         cfg.weapon_icons = false;
         cfg.radar_names = true;
         cfg.radar_look = false;
+        cfg.ammo_bar = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -1635,6 +1750,7 @@ int main(int argc, char** argv) {
         check(!loaded.weapons && loaded.radar_size == 220.0f, "1.11.0 flags round-trip");
         check(!loaded.weapon_icons && loaded.radar_names && !loaded.radar_look,
               "1.12.0 flags round-trip");
+        check(loaded.ammo_bar, "1.13.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -1645,6 +1761,7 @@ int main(int argc, char** argv) {
         check(defaults2.weapons && defaults2.radar_size == 184.0f, "1.11.0 flags default on");
         check(defaults2.weapon_icons && !defaults2.radar_names && defaults2.radar_look,
               "1.12.0 flags default on");
+        check(!defaults2.ammo_bar, "1.13.0 flags default off");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -1677,6 +1794,8 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-radar-names.json", cerr), "non-bool radar_names rejected");
         std::ofstream(tmp_dir / "bad-weapon-icons.json") << "{\"weapon_icons\": 1}";
         check(!refused.load(tmp_dir / "bad-weapon-icons.json", cerr), "non-bool weapon_icons rejected");
+        std::ofstream(tmp_dir / "bad-ammo-bar.json") << "{\"ammo_bar\": \"yes\"}";
+        check(!refused.load(tmp_dir / "bad-ammo-bar.json", cerr), "non-bool ammo_bar rejected");
         std::ofstream(tmp_dir / "bad-config5.json") << "[1, 2, 3]";
         check(!refused.load(tmp_dir / "bad-config5.json", cerr), "non-object config root rejected");
         std::ofstream(tmp_dir / "bad-config6.json") << "{\"render_fps\": 29}";
@@ -1840,7 +1959,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.12.0"},
+            {"tag_name", "v1.13.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -1852,7 +1971,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.12.0" && info.tag == "v1.12.0", "release version from tag");
+        check(info.version == "1.13.0" && info.tag == "v1.13.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -1930,16 +2049,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.13.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.12.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.13.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.12.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.13.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -1972,13 +2091,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.12.0",
-                  ("check_and_stage stages 1.12.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.13.0",
+                  ("check_and_stage stages 1.13.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.12.0", "staged_update_version reads 1.12.0");
+            check(staged_update_version(stage_dir) == "1.13.0", "staged_update_version reads 1.13.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.12.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.13.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -2132,7 +2251,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.12.0";
+            uopt.current_version = "1.13.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -2144,7 +2263,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.13.0";
+            uopt.current_version = "1.14.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -2161,13 +2280,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.12.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.13.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.13.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -2176,39 +2295,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.13.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.13.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.13.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.13.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.14.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.13.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.13.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.12.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.13.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

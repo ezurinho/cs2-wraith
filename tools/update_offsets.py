@@ -74,7 +74,7 @@ REQUIRED_FIELDS = {
 # off instead of refusing to start (see src/offsets.cpp).
 OPTIONAL_FIELDS = {
     "C_CSPlayerPawn": ("m_flFlashDuration", "m_bIsScoped", "m_iShotsFired", "m_angEyeAngles"),
-    "C_CSWeaponBase": ("m_bInReload",),
+    "C_CSWeaponBase": ("m_bInReload", "m_bIsInStealthReload"),
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
     "CCSPlayerController": ("m_bPawnHasDefuser", "m_bPawnHasHelmet"),
     "C_C4": ("m_bStartedArming",),
@@ -93,6 +93,8 @@ OPTIONAL_FIELDS = {
     # 1.10.0: spectator list (observer services and target).
     "C_BasePlayerPawn": ("m_pObserverServices",),
     "CPlayer_ObserverServices": ("m_hObserverTarget",),
+    # 1.13.0: silent reload and pulled grenade pin chips.
+    "C_BaseCSGrenade": ("m_bPinPulled",),
 }
 
 # Values that are pointers inside a sub-object, not schema fields. The bone

@@ -44,6 +44,7 @@ inline Config effective_config(const Config& cfg) {
     out.money = false;
     out.ping = false;
     out.armor_bar = false;
+    out.ammo_bar = false;
     out.snapline = false;
     out.firing_dot = false;
     out.offscreen_arrows = false;
@@ -90,6 +91,17 @@ inline Rgba health_color(int health) {
     if (health > 60) return Rgba{86, 224, 122, 255};
     if (health > 30) return Rgba{255, 205, 74, 255};
     return Rgba{255, 74, 74, 255};
+}
+
+// 1.13.0: ammo bar fill and color. Red when the magazine is 20% or less.
+inline float ammo_frac(int clip, int max_clip) {
+    if (max_clip <= 0) return 0.0f;
+    return clamp01(static_cast<float>(clip) / static_cast<float>(max_clip));
+}
+
+inline Rgba ammo_color(int clip, int max_clip) {
+    if (max_clip > 0 && clip * 5 <= max_clip) return Rgba{255, 74, 74, 255};
+    return Rgba{236, 226, 200, 255};
 }
 
 inline std::wstring widen_ascii(const std::string& s) {
@@ -144,17 +156,21 @@ inline EspRect bar_fill_rect(const EspRect& track, float frac) {
 struct ChipDef {
     const wchar_t* label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4/planting, 5 kit, 6 aiming
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin
 };
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[7], bool aim_enabled = true) {
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[8], bool aim_enabled = true) {
     if (!enabled) return 0;
     int n = 0;
     if (p.flashed) out[n++] = ChipDef{L"FLASH", Rgba{255, 190, 74, 255}, 0, 0};
     if (p.scoped) out[n++] = ChipDef{L"SCOPED", Rgba{111, 211, 255, 255}, 1, 1};
     if (p.defusing) out[n++] = ChipDef{L"DEFUSING", Rgba{255, 107, 94, 255}, 2, 2};
-    if (p.reloading) out[n++] = ChipDef{L"RELOAD", Rgba{186, 170, 255, 255}, 3, 3};
+    if (p.stealth_reload) {
+        out[n++] = ChipDef{L"SILENT", Rgba{120, 230, 180, 255}, 3, 3};
+    } else if (p.reloading) {
+        out[n++] = ChipDef{L"RELOAD", Rgba{186, 170, 255, 255}, 3, 3};
+    }
     if (p.planting) {
         out[n++] = ChipDef{L"PLANTING", Rgba{255, 90, 90, 255}, 4, 5};
     } else if (p.has_c4) {
@@ -162,6 +178,7 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[7], bool a
     }
     if (p.has_kit) out[n++] = ChipDef{L"KIT", Rgba{86, 224, 200, 255}, 5, 6};
     if (p.aiming_at_you && aim_enabled) out[n++] = ChipDef{L"AIMING", Rgba{255, 90, 90, 255}, 6, 7};
+    if (p.pin_pulled) out[n++] = ChipDef{L"PIN", Rgba{255, 170, 90, 255}, 7, 8};
     return n;
 }
 
@@ -179,7 +196,10 @@ inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& 
         InfoSegment seg{widen_ascii(p.weapon), InfoRole::Primary};
         if (cfg.weapon_icons) seg.icon = weapon_class(p.weapon_id);
         out.push_back(seg);
-        if (p.clip >= 0) out.push_back({std::to_wstring(p.clip), InfoRole::Accent});
+        const WeaponClass wc = weapon_class(p.weapon_id);
+        const bool has_clip = wc != WeaponClass::Grenade && wc != WeaponClass::Knife &&
+                              wc != WeaponClass::C4;
+        if (p.clip >= 0 && has_clip) out.push_back({std::to_wstring(p.clip), InfoRole::Accent});
     }
     if (cfg.distance) {
         wchar_t buf[32]{};
@@ -558,8 +578,8 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float chip_slide[7] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_alpha[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_slide[8] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     bool has_health = false;
     bool has_armor = false;
 };
@@ -665,9 +685,10 @@ struct EspAnimator {
             a.has_health = true;
             a.has_armor = true;
 
-            const bool flags[7] = {p.flashed, p.scoped, p.defusing, p.reloading,
-                                   p.has_c4 || p.planting, p.has_kit, p.aiming_at_you};
-            for (int c = 0; c < 7; ++c) {
+            const bool flags[8] = {p.flashed, p.scoped, p.defusing,
+                                   p.reloading || p.stealth_reload, p.has_c4 || p.planting,
+                                   p.has_kit, p.aiming_at_you, p.pin_pulled};
+            for (int c = 0; c < 8; ++c) {
                 const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
                                        : (cfg.status_flags && flags[c]);
                 const float target = on ? 1.0f : 0.0f;
@@ -697,7 +718,7 @@ struct EspAnimator {
             }
             a.alpha = exp_approach(a.alpha, 0.0f, dt, 0.085f);
             a.fire_glow *= std::exp(-dt / 0.16f);
-            for (int c = 0; c < 7; ++c) {
+            for (int c = 0; c < 8; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }

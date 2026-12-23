@@ -18,10 +18,10 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 
 - Enemy (and optional team) boxes: corner brackets or a full rounded box, dark outline for bright maps, soft inner fill and a glow when the player is spotted
 - Skeleton from the real 24-bone array with joint dots and a head ring
-- Health bar with color fade, damage trail, HP number badge, low HP pulse and a light sweep on high HP; optional armor bar with a shield icon and a helmet icon when the player has a helmet
-- Name, weapon icon + weapon + clip, distance, money and ping on dark glass pills that fit the text. The small weapon icon shows the weapon group: rifle, sniper, SMG, shotgun, machine gun, pistol, knife, C4, taser or grenade (config: `weapon_icons`)
+- Health bar with color fade, damage trail, HP number badge, low HP pulse and a light sweep on high HP; optional armor bar with a shield icon and a helmet icon when the player has a helmet; optional ammo bar under the box that shows clip / max clip and turns red at 20% or less (config: `ammo_bar`, Advanced)
+- Name, weapon icon + weapon + clip, distance, money and ping on dark glass pills that fit the text. The small weapon icon shows the weapon group: rifle, sniper, SMG, shotgun, machine gun, pistol, knife, C4, taser or grenade (config: `weapon_icons`). Grenades, knives and the C4 have no magazine, so they show no clip number.
 - Optional spotted color (yellow when the game's own spotted flag is set), blended smoothly
-- Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / C4 / PLANTING / KIT / AIMING (config: `status_flags`). RELOAD shows while the enemy's active weapon is reloading. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed, KIT when the player carries a defuse kit, and AIMING when an enemy's view points at you (config: `aim_warning`).
+- Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / SILENT / C4 / PLANTING / KIT / AIMING / PIN (config: `status_flags`). RELOAD shows while the enemy's active weapon is reloading; SILENT replaces it during a silent reload. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed, KIT when the player carries a defuse kit, AIMING when an enemy's view points at you (config: `aim_warning`), and PIN when a held grenade has the pin pulled.
 - Look direction lines: a short line with an arrowhead from each player's eyes shows where they look. It turns hot red when the enemy is aiming at you (config: `look_lines`)
 - Firing glow at the box corner while the player's shots counter keeps rising (config: `firing_dot`)
 - Planted C4 card: site, countdown and progress bar from the game's own fuse and defuse lengths. While defusing it shows `DEFUSE OK` when the defuse will finish before the bomb blows, `TOO LATE` when the bomb blows first (with the bomb fuse), the defuser name (`by <name>` or `by you`), and a `KIT` / `NO KIT` tag. A bomb that cannot be defused shows `NO DEFUSE`. The card pulses under 5 seconds and shows `DEFUSED` for a moment.
@@ -32,7 +32,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Spectator list: a small card under the header shows the players watching you, with an eye icon and the count (config: `spectators`)
 - Dropped defuse kit marker: a `KIT` marker with distance on a dropped defuse kit (config: `kits`)
 - Dropped weapon markers: a small weapon group icon, the weapon name and the distance on dropped guns and utility (AK-47, M4A4, M4A1-S, AWP, pistols, grenades and more) (config: `weapons`)
-- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, snaplines, firing dot, arrows, grenades, radar, kit markers, look lines, aim warning, spectators, dropped weapons). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
+- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, radar, kit markers, look lines, aim warning, spectators, dropped weapons). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
 - Paused pill: when `F8` turns the overlay off in a match, a small pill at the top center says `paused` with the toggle key and `to resume`. It fades in and out.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
@@ -70,7 +70,8 @@ world entities on a scaled scene), `--radar-fixed` (same with north up),
 `--radar-names` (radar with player names and look ticks), `--kit` (dropped
 defuse kit marker), `--look` (look direction lines and the AIMING chip),
 `--spectators` (spectator list card), `--weapons` (dropped weapon markers
-with their group icons) and `--no-bg` (transparent PNG).
+with their group icons), `--ammo` (ammo bar with low and normal clips),
+`--chips` (SILENT, RELOAD and PIN chips) and `--no-bg` (transparent PNG).
 
 ## Auto-update
 
@@ -94,7 +95,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.12.0 ready` and the
+- When an update is ready the header shows `update 1.13.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -138,8 +139,9 @@ The 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`), the
 1.4.0 fields (`m_bInReload`, `m_flDefuseLength`, `m_flTimerLength`,
 `m_bBombDefused`), the 1.6.0 fields (`m_bPawnHasDefuser`, `m_bStartedArming`,
 `m_bCannotBeDefused`), the 1.9.0 fields (`m_angEyeAngles`,
-`m_bPawnHasHelmet`) and the 1.10.0 fields (`m_pObserverServices`,
-`m_hObserverTarget`) are optional on load: a stale dump without them turns
+`m_bPawnHasHelmet`), the 1.10.0 fields (`m_pObserverServices`,
+`m_hObserverTarget`) and the 1.13.0 fields (`m_bIsInStealthReload`,
+`m_bPinPulled`) are optional on load: a stale dump without them turns
 those features off instead of refusing to start. The generator follows the
 same rule and prints a warning for each skipped optional field.
 
@@ -158,6 +160,7 @@ Ranges are checked on load.
   "skeleton": true,
   "health_bar": true,
   "armor_bar": false,
+  "ammo_bar": false,
   "name": true,
   "weapon": true,
   "weapon_icons": true,
@@ -213,7 +216,11 @@ mode. `bomb_marker`, `grenades`, `offscreen_arrows`, `radar`, `kits`,
 (600..4000, default 1800) is the radar world radius in game units;
 `radar_size` (140..260, default 184) is the radar circle size in pixels.
 `weapon_icons` (default `true`) shows the weapon group icon before the weapon
-name in the info pill; it works in Simple and Advanced mode.
+name in the info pill; it works in Simple and Advanced mode. `ammo_bar`
+(default `false`, Advanced) draws a thin clip bar under the box: clip / max
+clip, red at 20% or less, warm white otherwise. It uses a small table of
+magazine sizes by item definition index, so knives, grenades and the C4 get
+no bar.
 
 `reader_hz` (30..1000) is the memory-read poll rate; `render_fps` (30..360)
 caps how often the overlay redraws — frames read between redraws are merged
@@ -314,11 +321,13 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **595 checks, 0 failures** at 1.12.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **631 checks, 0 failures** at 1.13.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
-  PLANTING, KIT, AIMING and chip icons), bomb text, defuse outcome (DEFUSE OK /
+  PLANTING, KIT, AIMING, SILENT, PIN and chip icons), the ammo bar fractions,
+  colors and magazine table, the clip segment rule for grenades, knives and
+  the C4, bomb text, defuse outcome (DEFUSE OK /
   TOO LATE), defuser name, KIT / NO KIT / NO DEFUSE tags, defused state, the
   animation logic, the paused pill fade, the responsive `ui_scale` rule, the
   entity list chunk addressing, the off-screen arrow math, the world timers

@@ -206,6 +206,34 @@ void draw_bar(Graphics& g, const EspRect& track, float frac, float trail, const 
     }
 }
 
+// 1.13.0: thin ammo bar under the box. Shows clip / max clip.
+void draw_ammo_bar(Graphics& g, const EspRect& track, float frac, const Rgba& color, float alpha) {
+    if (track.w <= 0.0f || track.h <= 0.0f) return;
+    const float radius = track.h * 0.5f;
+    SolidBrush bg(Color(alpha_byte((186.0f / 255.0f) * alpha), 6, 8, 12));
+    fill_round(g, bg, track, radius);
+    Pen border(Color(alpha_byte((78.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+    stroke_round(g, border, EspRect{track.x + 0.5f, track.y + 0.5f, track.w - 1.0f, track.h - 1.0f}, radius);
+    frac = clamp01(frac);
+    if (frac <= 0.005f) return;
+    const EspRect inner{track.x + 1.0f, track.y + 1.0f, track.w - 2.0f, track.h - 2.0f};
+    const EspRect fill{inner.x, inner.y, std::max(2.0f, inner.w * frac), inner.h};
+    const float fr = std::min(radius, fill.w * 0.5f);
+    const float mid_x = fill.x + fill.w * 0.5f;
+    const Rgba left_c = darken(color, 0.16f);
+    const Rgba right_c = lighten(color, 0.22f);
+    GraphicsPath clip;
+    build_round_rect(clip, fill, fr);
+    g.SetClip(&clip);
+    LinearGradientBrush g1(PointF(fill.x, fill.y), PointF(mid_x, fill.y), rgba(left_c, alpha),
+                           rgba(color, alpha));
+    g.FillRectangle(&g1, fill.x, fill.y, fill.w * 0.5f + 0.5f, fill.h);
+    LinearGradientBrush g2(PointF(mid_x, fill.y), PointF(fill.x + fill.w, fill.y), rgba(color, alpha),
+                           rgba(right_c, alpha));
+    g.FillRectangle(&g2, mid_x, fill.y, fill.w * 0.5f, fill.h);
+    g.ResetClip();
+}
+
 // 1.7.0: small vector icons for the status chips.
 void draw_chip_icon(Graphics& g, int icon, float cx, float cy, float r, const Rgba& color, float alpha) {
     const Color c = rgba(color, alpha);
@@ -269,6 +297,12 @@ void draw_chip_icon(Graphics& g, int icon, float cx, float cy, float r, const Rg
         case 7: {  // aiming: bullseye
             g.DrawEllipse(&pen, cx - r * 0.85f, cy - r * 0.85f, r * 1.7f, r * 1.7f);
             g.FillEllipse(&br, cx - r * 0.32f, cy - r * 0.32f, r * 0.64f, r * 0.64f);
+            break;
+        }
+        case 8: {  // pin: grenade
+            g.FillEllipse(&br, cx - r * 0.62f, cy - r * 0.30f, r * 1.24f, r * 1.36f);
+            g.FillRectangle(&br, cx - r * 0.24f, cy - r * 0.72f, r * 0.48f, r * 0.42f);
+            g.DrawLine(&pen, cx + r * 0.22f, cy - r * 0.66f, cx + r * 0.66f, cy - r * 0.24f);
             break;
         }
         default: {
@@ -780,6 +814,13 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         }
     }
 
+    const int max_clip = weapon_max_clip(p.weapon_id);
+    const bool ammo_on = cfg.ammo_bar && p.clip >= 0 && max_clip > 0;
+    if (ammo_on) {
+        const EspRect track{left, top + height + 3.0f, width, 4.0f};
+        draw_ammo_bar(g, track, ammo_frac(p.clip, max_clip), ammo_color(p.clip, max_clip), alpha);
+    }
+
     if (cfg.name && p.name[0] != '\0') {
         const std::wstring wname = widen_ascii(p.name);
         const SizeF ts = measure_text(g, wname, fonts.name);
@@ -794,7 +835,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
                   StringAlignmentCenter, StringAlignmentCenter, true, true);
     }
 
-    float info_bottom = top + height;
+    float info_bottom = top + height + (ammo_on ? 5.0f : 0.0f);
     const std::vector<InfoSegment> segs = info_segments(p, cfg, dist);
     if (!segs.empty()) {
         const float pad_x = 9.0f;
@@ -839,7 +880,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     }
 
     if (cfg.status_flags) {
-        ChipDef chips[7];
+        ChipDef chips[8];
         const int n = player_chips(p, true, chips, cfg.aim_warning);
         struct ChipLayout {
             const ChipDef* def;

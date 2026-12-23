@@ -362,6 +362,19 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                             p.reloading = reloading != 0;
                         }
                     }
+                    if (off.haveWeaponStealthReload) {
+                        uint8_t stealth = 0;
+                        if (proc.read(weapon + off.weaponStealthReload, stealth)) {
+                            p.stealth_reload = stealth != 0;
+                            if (p.stealth_reload) p.reloading = true;
+                        }
+                    }
+                    if (off.haveWeaponPinPulled && weapon_class(p.weapon_id) == WeaponClass::Grenade) {
+                        uint8_t pin = 0;
+                        if (proc.read(weapon + off.weaponPinPulled, pin)) {
+                            p.pin_pulled = pin != 0;
+                        }
+                    }
                     const char* wn = weapon_name(p.weapon_id);
                     copy_text(wn, p.weapon, sizeof(p.weapon));
                 }

@@ -212,6 +212,7 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "skeleton", next.skeleton) &&
         read_bool(j, "health_bar", next.health_bar) &&
         read_bool(j, "armor_bar", next.armor_bar) &&
+        read_bool(j, "ammo_bar", next.ammo_bar) &&                  // 1.13.0
         read_bool(j, "name", next.name) &&
         read_bool(j, "weapon", next.weapon) &&
         read_bool(j, "weapon_icons", next.weapon_icons) &&          // 1.12.0
@@ -307,6 +308,7 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"skeleton", skeleton},
         {"health_bar", health_bar},
         {"armor_bar", armor_bar},
+        {"ammo_bar", ammo_bar},                  // 1.13.0
         {"name", name},
         {"weapon", weapon},
         {"weapon_icons", weapon_icons},          // 1.12.0

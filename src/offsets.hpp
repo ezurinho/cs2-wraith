@@ -81,6 +81,11 @@ struct Offsets {
     bool haveObserverTarget = false;
     uint32_t pawnObserverServices = 0;
     uint32_t observerTarget = 0;
+    // 1.13.0: optional fields — silent reload chip and pulled grenade pin chip.
+    bool haveWeaponStealthReload = false;
+    uint32_t weaponStealthReload = 0;
+    bool haveWeaponPinPulled = false;
+    uint32_t weaponPinPulled = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

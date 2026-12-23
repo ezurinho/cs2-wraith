@@ -223,6 +223,8 @@ int main(int argc, char** argv) {
     bool look = false;
     bool spectators = false;
     bool weapons = false;
+    bool ammo = false;
+    bool chips = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -246,6 +248,8 @@ int main(int argc, char** argv) {
         else if (a == "--look") look = true;
         else if (a == "--spectators") spectators = true;
         else if (a == "--weapons") weapons = true;
+        else if (a == "--ammo") ammo = true;
+        else if (a == "--chips") chips = true;
         else out_path = a;
     }
 
@@ -266,7 +270,8 @@ int main(int argc, char** argv) {
         cfg.snapline = true;
         cfg.show_team = true;
     }
-    if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons) {
+    if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
+        ammo || chips) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -302,6 +307,13 @@ int main(int argc, char** argv) {
         cfg.weapons = true;
         cfg.grenades = false;
         cfg.kits = false;
+    }
+    if (ammo) {
+        cfg.ammo_bar = true;
+        cfg.armor_bar = true;
+    }
+    if (chips) {
+        cfg.status_flags = true;
     }
 
     Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar || radar_fixed);
@@ -386,6 +398,22 @@ int main(int argc, char** argv) {
         usp.origin = world_at(1250.0f, 470.0f, 20.0f);
         std::snprintf(usp.label, sizeof(usp.label), "USP-S");
         snap.world[snap.world_count++] = usp;
+    }
+    if (ammo) {
+        snap.players[0].clip = 6;   // AK-47: 6 of 30, low
+        snap.players[1].clip = 1;   // AWP: 1 of 5, low
+        snap.players[2].clip = 12;  // M4A1-S: 12 of 20
+    }
+    if (chips) {
+        snap.players[1].stealth_reload = true;
+        snap.players[2].reloading = true;
+        PlayerEsp& gp = snap.players[4];
+        set_text(gp.weapon, sizeof(gp.weapon), "HE");
+        gp.weapon_id = 44;
+        gp.clip = 1;
+        gp.has_c4 = false;
+        gp.planting = false;
+        gp.pin_pulled = true;
     }
     if (radar || radar_fixed) {
         WorldEsp smoke{};

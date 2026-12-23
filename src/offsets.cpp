@@ -197,6 +197,11 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     const bool haveObserverTargetField =
         pullFieldOptional(fields, "CPlayer_ObserverServices.m_hObserverTarget", observerTarget);
     haveObserverTarget = haveObserverServices && haveObserverTargetField;
+    // 1.13.0: optional fields for the silent reload and grenade pin chips.
+    haveWeaponStealthReload =
+        pullFieldOptional(fields, "C_CSWeaponBase.m_bIsInStealthReload", weaponStealthReload);
+    haveWeaponPinPulled =
+        pullFieldOptional(fields, "C_BaseCSGrenade.m_bPinPulled", weaponPinPulled);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

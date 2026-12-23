@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-22T23:36:50Z",
+  "generated_utc": "2026-12-23T08:59:12Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -43,6 +43,7 @@
     "C_CSPlayerPawn.m_iShotsFired": 7912,
     "C_CSPlayerPawn.m_angEyeAngles": 13872,
     "C_CSWeaponBase.m_bInReload": 6780,
+    "C_CSWeaponBase.m_bIsInStealthReload": 6808,
     "C_PlantedC4.m_flDefuseLength": 4820,
     "C_PlantedC4.m_flTimerLength": 4800,
     "C_PlantedC4.m_bBombDefused": 4828,
@@ -62,7 +63,8 @@
     "C_Inferno.m_nFireEffectTickBegin": 6748,
     "C_Inferno.m_bFireIsBurning": 5896,
     "C_BasePlayerPawn.m_pObserverServices": 4872,
-    "CPlayer_ObserverServices.m_hObserverTarget": 76
+    "CPlayer_ObserverServices.m_hObserverTarget": 76,
+    "C_BaseCSGrenade.m_bPinPulled": 8035
   },
   "relative": {
     "model_state_bones": 128,
