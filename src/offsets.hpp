@@ -171,6 +171,16 @@ struct Offsets {
     uint32_t matchDamage = 0;
     bool haveMatchHeadshots = false;
     uint32_t matchHeadshots = 0;
+    // 1.35.0: optional fields — round damage, round kills and loss bonus.
+    bool haveRoundDamage = false;
+    uint32_t roundDamageDealt = 0;
+    bool haveRoundKills = false;
+    uint32_t roundKills = 0;
+    bool haveRoundKillsHeadshots = false;
+    uint32_t roundKillsHeadshots = 0;
+    bool haveLossBonus = false;
+    uint32_t lossBonusCT = 0;
+    uint32_t lossBonusT = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

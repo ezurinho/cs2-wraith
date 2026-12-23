@@ -269,6 +269,13 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveRoundResults = pullFieldOptional(fields, "C_CSGameRules.m_iMatchStats_RoundResults", roundResults);
     haveMatchDamage = pullFieldOptional(fields, "CSPerRoundStats_t.m_iDamage", matchDamage);
     haveMatchHeadshots = pullFieldOptional(fields, "CSPerRoundStats_t.m_iHeadShotKills", matchHeadshots);
+    // 1.35.0: optional fields — round damage, round kills and loss bonus.
+    haveRoundDamage = pullFieldOptional(fields, "CCSPlayerController_ActionTrackingServices.m_flTotalRoundDamageDealt", roundDamageDealt);
+    haveRoundKills = pullFieldOptional(fields, "CCSPlayerController_ActionTrackingServices.m_iNumRoundKills", roundKills);
+    haveRoundKillsHeadshots = pullFieldOptional(fields, "CCSPlayerController_ActionTrackingServices.m_iNumRoundKillsHeadshots", roundKillsHeadshots);
+    const bool haveLossCT = pullFieldOptional(fields, "C_CSGameRules.m_iNumConsecutiveCTLoses", lossBonusCT);
+    const bool haveLossT = pullFieldOptional(fields, "C_CSGameRules.m_iNumConsecutiveTerroristLoses", lossBonusT);
+    haveLossBonus = haveLossCT && haveLossT;
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

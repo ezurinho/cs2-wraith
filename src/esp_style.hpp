@@ -79,6 +79,8 @@ inline Config effective_config(const Config& cfg) {
     out.round_end = false;         // 1.34.0
     out.round_history = false;     // 1.34.0
     out.table_stats = false;       // 1.34.0
+    out.team_utility = false;      // 1.35.0
+    out.round_damage = false;      // 1.35.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -673,6 +675,20 @@ inline Rgba equipment_color(EquipKind kind) {
         case EquipKind::C4: return Rgba{255, 120, 90, 255};
     }
     return Rgba{255, 255, 255, 255};
+}
+
+// 1.35.0: world icon for an equipment kind.
+inline WorldKind equip_world_kind(EquipKind kind) {
+    switch (kind) {
+        case EquipKind::He: return WorldKind::HE;
+        case EquipKind::Flash: return WorldKind::Flash;
+        case EquipKind::Smoke: return WorldKind::Smoke;
+        case EquipKind::Molotov: return WorldKind::Molotov;
+        case EquipKind::Decoy: return WorldKind::Decoy;
+        case EquipKind::Kit: return WorldKind::DefuseKit;
+        case EquipKind::C4: return WorldKind::DroppedC4;
+    }
+    return WorldKind::HE;
 }
 
 inline std::wstring player_stats_text(int kills, int deaths, int assists) {
@@ -1380,6 +1396,75 @@ inline EnemyBuy enemy_buy(int money, int alive) {
     return EnemyBuy{true, L"SAVE", Rgba{169, 199, 232, 255}};
 }
 
+// 1.35.0: enemy utility summary: grenades held by the enemies still alive.
+struct TeamUtility {
+    int alive = 0;
+    int he = 0;
+    int flash = 0;
+    int smoke = 0;
+    int molotov = 0;
+    int decoy = 0;
+    int total = 0;
+};
+
+inline TeamUtility team_utility(const Snapshot& snap) {
+    TeamUtility out{};
+    for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
+        const PlayerEsp& p = snap.players[i];
+        if (p.teammate) continue;
+        if (p.health <= 0) continue;
+        ++out.alive;
+        if (p.utility & kUtilHe) ++out.he;
+        if (p.utility & kUtilFlash) ++out.flash;
+        if (p.utility & kUtilSmoke) ++out.smoke;
+        if (p.utility & kUtilMolotov) ++out.molotov;
+        if (p.utility & kUtilDecoy) ++out.decoy;
+    }
+    out.total = out.he + out.flash + out.smoke + out.molotov + out.decoy;
+    return out;
+}
+
+inline bool team_utility_visible(const Snapshot& snap) {
+    return team_utility(snap).alive > 0;
+}
+
+// 1.35.0: kinds with a count above zero, in the equipment row order.
+inline int team_utility_items(const TeamUtility& u, EquipKind out[5], int counts[5]) {
+    int n = 0;
+    if (u.he > 0) { out[n] = EquipKind::He; counts[n++] = u.he; }
+    if (u.flash > 0) { out[n] = EquipKind::Flash; counts[n++] = u.flash; }
+    if (u.smoke > 0) { out[n] = EquipKind::Smoke; counts[n++] = u.smoke; }
+    if (u.molotov > 0) { out[n] = EquipKind::Molotov; counts[n++] = u.molotov; }
+    if (u.decoy > 0) { out[n] = EquipKind::Decoy; counts[n++] = u.decoy; }
+    return n;
+}
+
+inline std::wstring team_utility_count_text(int count) {
+    if (count <= 0) return L"";
+    return L"x" + std::to_wstring(count);
+}
+
+// 1.35.0: loss bonus for the next lost round. Competitive config: 1400 base
+// plus 500 per loss counter step, capped at 4 steps (3400). The counter
+// starts at 1 each half, so the pistol round loss pays 1900.
+inline int loss_bonus_money(int losses) {
+    if (losses < 0) return -1;
+    return 1400 + 500 * std::min(losses, 4);
+}
+
+inline std::wstring loss_bonus_text(int losses) {
+    const int money = loss_bonus_money(losses);
+    if (money < 0) return L"";
+    return L"LOSS " + money_text(money);
+}
+
+inline int enemy_loss_counter(const Snapshot& snap) {
+    if (!snap.match.valid || snap.match.warmup) return -1;
+    if (snap.local_team == 2) return snap.match.ct_losses;
+    if (snap.local_team == 3) return snap.match.t_losses;
+    return -1;
+}
+
 // 1.23.0: the spectator card moves down when the economy pill is shown.
 inline float spectators_card_top(bool economy_pill) { return economy_pill ? 88.0f : 52.0f; }
 
@@ -1782,6 +1867,41 @@ inline Rgba round_history_color(int winner) {
     return Rgba{170, 180, 196, 255};
 }
 
+// 1.35.0: round damage for the local player: pill and round end banner line.
+inline std::wstring round_damage_value_text(float damage) {
+    if (!(damage > 0.0f) || !std::isfinite(damage)) damage = 0.0f;
+    const int v = std::clamp(static_cast<int>(std::lround(damage)), 0, 9999);
+    return std::to_wstring(v);
+}
+
+inline std::wstring round_damage_kills_text(int kills) {
+    if (kills <= 0) return L"";
+    return std::to_wstring(std::min(kills, 99)) + L"K";
+}
+
+inline std::wstring round_damage_hs_text(int kills, int headshots) {
+    if (kills <= 0 || headshots <= 0) return L"";
+    return std::to_wstring(std::min(headshots, kills)) + L" HS";
+}
+
+inline std::wstring round_damage_text(float damage, int kills, int headshots) {
+    std::wstring out = round_damage_value_text(damage) + L" DMG";
+    const std::wstring k = round_damage_kills_text(kills);
+    if (!k.empty()) out += L" \u00B7 " + k;
+    const std::wstring h = round_damage_hs_text(kills, headshots);
+    if (!h.empty()) out += L" \u00B7 " + h;
+    return out;
+}
+
+inline std::wstring round_damage_banner_text(float damage, int kills, int headshots) {
+    return L"YOU " + round_damage_text(damage, kills, headshots);
+}
+
+inline bool round_damage_visible(const Snapshot& snap) {
+    return snap.has_local && snap.local_round_damage >= 0.0f && !snap.match.freeze &&
+           !snap.match.warmup;
+}
+
 // 1.31.0: clutch ESP. True when the local player is alive and is the last
 // alive player on their team, with at least one enemy alive.
 inline bool is_clutch(const Snapshot& snap) {
@@ -1992,6 +2112,9 @@ struct EspAnimator {
     int round_end_key = 0;
     bool round_end_active = false;
     float history_alpha = 0.0f;
+    // 1.35.0: enemy utility pill and round damage pill.
+    float utility_alpha = 0.0f;
+    float round_damage_alpha = 0.0f;
     // 1.29.0: event log card and transition state.
     std::array<LogEvent, kEventLogMax> events{};
     int event_count = 0;
@@ -2098,6 +2221,13 @@ struct EspAnimator {
             draw_enabled && cfg.round_history && !round_history_items(snap.match).empty();
         history_alpha = animate ? exp_approach(history_alpha, history_on ? 1.0f : 0.0f, dt, 0.10f)
                                 : (history_on ? 1.0f : 0.0f);
+        const bool utility_on = draw_enabled && cfg.team_utility && team_utility_visible(snap);
+        utility_alpha = animate ? exp_approach(utility_alpha, utility_on ? 1.0f : 0.0f, dt, 0.10f)
+                                : (utility_on ? 1.0f : 0.0f);
+        const bool round_damage_on = draw_enabled && cfg.round_damage && round_damage_visible(snap);
+        round_damage_alpha = animate
+                                 ? exp_approach(round_damage_alpha, round_damage_on ? 1.0f : 0.0f, dt, 0.10f)
+                                 : (round_damage_on ? 1.0f : 0.0f);
         const bool speed_on = draw_enabled && cfg.movement_hud && snap.has_local;
         speed_hud_alpha = animate ? exp_approach(speed_hud_alpha, speed_on ? 1.0f : 0.0f, dt, 0.10f)
                                   : (speed_on ? 1.0f : 0.0f);

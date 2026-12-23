@@ -327,6 +327,12 @@ int main(int argc, char** argv) {
     bool round_end = false;
     bool round_history = false;
     bool table_stats = false;
+    bool team_utility = false;
+    bool team_utility_none = false;
+    bool round_damage = false;
+    bool round_damage_speed = false;
+    bool round_end_damage = false;
+    bool utility_stack = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -441,6 +447,12 @@ int main(int argc, char** argv) {
         else if (a == "--round-end") round_end = true;
         else if (a == "--round-history") round_history = true;
         else if (a == "--table-stats") table_stats = true;
+        else if (a == "--team-utility") team_utility = true;
+        else if (a == "--team-utility-none") team_utility_none = true;
+        else if (a == "--round-damage") round_damage = true;
+        else if (a == "--round-damage-speed") round_damage_speed = true;
+        else if (a == "--round-end-damage") round_end_damage = true;
+        else if (a == "--utility-stack") utility_stack = true;
         else out_path = a;
     }
 
@@ -469,7 +481,9 @@ int main(int argc, char** argv) {
         sound_arrows || legit_mode || heard_list || arrow_info || round_hud || round_freeze ||
         radar_sites || callout || air || plant_timer || radar_fov || event_log || reserve_ammo ||
         equipment || dropped_ammo || death_weapon || radar_enemy_fov || jump || clutch || stats ||
-        table || nade_predict || last_seen_screen || round_end || round_history || table_stats) {
+        table || nade_predict || last_seen_screen || round_end || round_history || table_stats ||
+        team_utility || team_utility_none || round_damage || round_damage_speed ||
+        round_end_damage || utility_stack) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -490,7 +504,7 @@ int main(int argc, char** argv) {
     if (radar_names) cfg.radar_names = true;
     if (radar_health) cfg.radar_health = true;
     if (radar_height) cfg.radar_height = true;
-    if (speed || jump) {
+    if (speed || jump || round_damage_speed) {
         cfg.movement_hud = true;
         cfg.player_speed = true;
     }
@@ -546,6 +560,13 @@ int main(int argc, char** argv) {
         cfg.table_stats = true;
         cfg.player_table = true;
         cfg.show_team = true;
+    }
+    if (team_utility || team_utility_none || utility_stack) cfg.team_utility = true;
+    if (utility_stack) cfg.enemy_economy = true;
+    if (round_damage || round_damage_speed || round_end_damage) cfg.round_damage = true;
+    if (round_end_damage) {
+        cfg.round_end = true;
+        cfg.round_hud = true;
     }
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
@@ -740,6 +761,45 @@ int main(int argc, char** argv) {
     if (table || table_stats) {
         const int money[6] = {4750, 5200, 3900, 2100, 800, 4300};
         for (int i = 0; i < 6 && i < snap.player_count; ++i) snap.players[i].money = money[i];
+    }
+    if (team_utility || utility_stack) {
+        // 1.35.0: one decoy so the pill shows all five utility kinds.
+        snap.players[3].utility |= kUtilDecoy;
+    }
+    if (team_utility_none) {
+        for (int i = 0; i < snap.player_count; ++i) snap.players[i].utility = 0;
+    }
+    if (round_damage || round_damage_speed || round_end_damage) {
+        snap.local_round_damage = 145.0f;
+        snap.local_round_kills = 2;
+        snap.local_round_hs = 1;
+    }
+    if (round_end_damage) {
+        // 1.35.0: round end banner with the round damage line.
+        snap.match.valid = true;
+        snap.match.round_number = 5;
+        snap.match.score_t = 2;
+        snap.match.score_ct = 4;
+        snap.match.have_scores = true;
+        snap.match.round_time = 99;
+        snap.match.round_start = 1.0f;
+        snap.match.win_status = 3;
+        snap.match.win_reason = 7;
+        snap.match.winner_team = 3;
+        snap.match.end_reason = 7;
+        snap.match.have_round_end = true;
+    }
+    if (economy || utility_stack) {
+        // 1.35.0: loss counters for the loss bonus segment.
+        snap.match.valid = true;
+        snap.match.round_number = 5;
+        snap.match.score_t = 2;
+        snap.match.score_ct = 3;
+        snap.match.have_scores = true;
+        snap.match.round_time = 115;
+        snap.match.round_start = snap.curtime - 33.0f;
+        snap.match.ct_losses = 3;
+        snap.match.t_losses = 1;
     }
     if (table_stats) {
         // 1.34.0: damage and headshot kills for the ADR and HS% columns.
@@ -1109,7 +1169,7 @@ int main(int argc, char** argv) {
         snap.players[0].firing = true;
         anim.update(snap, cfg, kW, kH, 0.016f);
     }
-    if (speed || jump) {
+    if (speed || jump || round_damage_speed) {
         // 1.25.0: a 3 s speed graph and a few player speeds for the preview.
         anim.local_speed = jump ? 263.0f : 247.0f;
         anim.speed_graph_count = kSpeedSamples;

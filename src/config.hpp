@@ -92,6 +92,8 @@ struct Config {
     bool round_end = false;        // 1.34.0: round end banner with winner and reason (Advanced)
     bool round_history = false;    // 1.34.0: last rounds strip under the round HUD (Advanced)
     bool table_stats = false;      // 1.34.0: ADR and HS% columns in the player table (Advanced)
+    bool team_utility = false;     // 1.35.0: enemy utility pill (Advanced)
+    bool round_damage = false;     // 1.35.0: round damage pill and banner line (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

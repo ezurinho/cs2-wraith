@@ -28,6 +28,8 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Last seen marker: with `last_seen` on (default false, Advanced) an enemy hidden by `spotted_only` or `legit_mode` keeps a fading dashed box at the last spot the game marked as spotted, with the name and seconds ago (`s1mple · 2.1s`). It stays for 5 seconds and fades out in the last 1.5 seconds.
 - Round end banner: with `round_end` on (default false, Advanced) a big glass banner at the top middle shows `ROUND N`, the winner (`T WIN`, `CT WIN` or `DRAW`) and why (`BOMB EXPLODED`, `BOMB DEFUSED`, `T ELIMINATED`, `CT ELIMINATED`, `TIME RAN OUT`, `T SURRENDERED`, `CT SURRENDERED`, `HOSTAGES RESCUED`, `HOSTAGE REACHED`, `ROUND DRAW` or `ROUND OVER`). It stays 5 seconds and hides when the next freeze time starts.
 - Round history strip: with `round_history` on (default false, Advanced) a thin glass strip under the round HUD shows the last 10 rounds as small pills: orange `T` for a T win, blue `CT` for a CT win, gray `-` for a draw or an unknown code. The newest round has a brighter pill. The bomb card moves down when the strip is on.
+- Enemy utility pill: with `team_utility` on (default false, Advanced) a small glass pill under the header counts the grenades held by the enemies still alive: HE, flash, smoke, molotov and decoy, each with its icon and count, e.g. `ENEMY UTIL [HE] x2 [flash] x3`. Dead enemies and teammates are skipped. With no enemy utility the pill shows `NONE`; with no enemy alive the pill hides. It sits under the economy pill when both are on.
+- Round damage: with `round_damage` on (default false, Advanced) a small glass pill at the bottom center (above the movement HUD when it is on) shows your damage, kills and headshot kills this round, e.g. `ROUND DMG 145 · 2K · 1 HS`. It hides during freeze time and warmup. With `round_end` on, the round end banner also shows `YOU 145 DMG · 2K · 1 HS` and grows to fit the line.
 - Optional spotted color (yellow when the game's own spotted flag is set), blended smoothly
 - Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / SILENT / C4 / PLANTING / KIT / AIMING / PIN / WALK / LOW / SMOKE / REFIRE / AIR (config: `status_flags`). FLASH shows the blind time left (`FLASH 2.4s`) when the game gives it. RELOAD shows while the enemy's active weapon is reloading; SILENT replaces it during a silent reload. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed (shows the seconds left, e.g. `PLANTING 1.2s`, with a progress ring around its icon), DEFUSING shows a progress ring around its clock icon while the bomb is being defused, KIT when the player carries a defuse kit, AIMING when an enemy's view points at you (config: `aim_warning`), PIN when a held grenade has the pin pulled, WALK when the enemy is shift-walking, LOW when the player has 25 health or less (red chip with a heart icon; dead players get no chip), SMOKE when an active smoke is on the enemy or between you and the enemy (cloud icon), REFIRE when an enemy just fired an AWP, SSG 08, Deagle, R8 or shotgun (bullet icon, shows the seconds until the gun can shoot again, e.g. `REFIRE 1.5s`), AIR when the player is off the ground (cyan chip with an up arrow), and NO ARMOR when the player is alive with 0 armor (light blue chip with a shield and a slash icon).
 - Callout chip: a light blue map pin chip shows the player's map place in uppercase, e.g. `BOMBSITE A`, `MID` or `CT SPAWN`. Long names are cut to 13 letters plus an ellipsis (config: `callout`, default false, Advanced)
@@ -64,10 +66,10 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Movement HUD: a small glass card at the bottom center shows your horizontal speed in big digits (`247 u/s`) and a 3-second speed graph. Speed comes from the local player's position changes over a short 0.10-second window, so 64 Hz game updates do not make it jump; a teleport counts as 0 and the graph fills at 20 samples per second. While you jump it also shows your take-off speed (`TAKEOFF 247`) and the air gain (`GAIN +16`, green for gain and red for loss); the row stays for 3 seconds after landing and the card grows to fit it (config: `movement_hud`, default false, Advanced)
 - Player speed: the horizontal speed in u/s of each player goes into the info pill (`247 u/s`), worked out from their position changes the same way as the movement HUD (config: `player_speed`, default false, Advanced)
 - Spectator list: a small card under the header shows the players watching you, with an eye icon and the count. Each name shows the camera mode too: `eye`, `chase`, `free` or `fixed` (config: `spectators`; mode text: `spectator_mode`, default true, Advanced)
-- Enemy economy pill: a small pill under the header shows the enemy team's total money and how many enemies are alive, e.g. `ENEMY $10500 · 5 alive`. Dead enemies and teammates are skipped. The alive count is the whole enemy team, not only the players on screen. The pill also shows the likely next buy from the money per alive enemy: `FULL` (green, 4000 or more each), `FORCE` (amber, 2000 or more), `ECO` (orange, 1000 or more) or `SAVE` (light blue, less). With no enemies alive no buy call shows. The spectator card moves down when both are on (config: `enemy_economy`, default false, Advanced)
+- Enemy economy pill: a small pill under the header shows the enemy team's total money and how many enemies are alive, e.g. `ENEMY $10500 · 5 alive`. Dead enemies and teammates are skipped. The alive count is the whole enemy team, not only the players on screen. The pill also shows the likely next buy from the money per alive enemy: `FULL` (green, 4000 or more each), `FORCE` (amber, 2000 or more), `ECO` (orange, 1000 or more) or `SAVE` (light blue, less). With no enemies alive no buy call shows. The pill also shows the loss bonus the enemy team gets if they lose this round, e.g. `LOSS $2900` (1400 base plus 500 per loss counter step, capped at 3400; the counter starts at 1 each half). The spectator card moves down when both are on (config: `enemy_economy`, default false, Advanced)
 - Dropped defuse kit marker: a `KIT` marker with distance on a dropped defuse kit (config: `kits`)
 - Dropped weapon markers: a small weapon group icon, the weapon name and the distance on dropped guns and utility (AK-47, M4A4, M4A1-S, AWP, pistols, grenades and more) (config: `weapons`). With `dropped_ammo` on (default false, Advanced) dropped guns also show clip / reserve ammo, e.g. `AK-47 30/90` or `USP-S EMPTY`.
-- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, nade warning, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers, ghost trails, focus target, distance fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers, hitmarker, movement hud, player speed, radar height, head dot, velocity vectors, sound arrows, heard list, arrow info, round hud, radar sites, callout, radar fov, event log, reserve ammo, equipment, dropped ammo, radar enemy fov, clutch esp, player stats, player table, nade predict, last seen, round end, round history, table stats). Advanced shows everything as configured. Legit mode and spotted-only are filters and work in both modes. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
+- Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, nade warning, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers, ghost trails, focus target, distance fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers, hitmarker, movement hud, player speed, radar height, head dot, velocity vectors, sound arrows, heard list, arrow info, round hud, radar sites, callout, radar fov, event log, reserve ammo, equipment, dropped ammo, radar enemy fov, clutch esp, player stats, player table, nade predict, last seen, round end, round history, table stats, team utility, round damage). Advanced shows everything as configured. Legit mode and spotted-only are filters and work in both modes. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
 - Paused pill: when `F8` turns the overlay off in a match, a small pill at the top center says `paused` with the toggle key and `to resume`. It fades in and out.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
@@ -149,8 +151,13 @@ on the radar), `--jump` (movement HUD with take-off speed and air gain),
 and a smoke grenade), `--radar-nade-predict` (radar with the landing dots) and
 `--last-seen-screen` (dashed last seen boxes for two hidden enemies),
 `--round-end` (round end banner with the round HUD at 0:00), `--round-history`
-(round HUD with the last 10 rounds strip) and `--table-stats` (player table
-with the ADR and HS% columns)
+(round HUD with the last 10 rounds strip), `--table-stats` (player table
+with the ADR and HS% columns), `--team-utility` (enemy utility pill with
+all five kinds), `--team-utility-none` (enemy utility pill with `NONE`),
+`--round-damage` (round damage pill at the bottom center), `--round-damage-speed`
+(round damage pill above the movement HUD), `--round-end-damage` (round end
+banner with the damage line) and `--utility-stack` (economy pill and
+utility pill stacked)
 and `--no-bg` (transparent PNG). `--world` shows off-screen
 grenade arrows and an aiming arrow; `--radar` shows the rim arrowhead on a
 far enemy. `--spectators` shows the camera mode next to each name.
@@ -177,7 +184,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.34.0 ready` and the
+- When an update is ready the header shows `update 1.35.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -237,7 +244,10 @@ The 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`), the
 `m_iAssists`), the 1.33.0 field (`m_vecAbsVelocity`) and the 1.34.0 fields
 (`m_iRoundWinStatus`, `m_eRoundWinReason`, `m_iRoundEndWinnerTeam`,
 `m_eRoundEndReason`, `m_iMatchStats_RoundResults`, `m_iDamage` and
-`m_iHeadShotKills`) are optional on load: a stale dump without them turns
+`m_iHeadShotKills`), the 1.35.0 fields (`m_flTotalRoundDamageDealt`,
+`m_iNumRoundKills`, `m_iNumRoundKillsHeadshots`,
+`m_iNumConsecutiveCTLoses` and `m_iNumConsecutiveTerroristLoses`) are
+optional on load: a stale dump without them turns
 those features off instead of refusing to start. The generator follows the same
 rule and prints a warning for each skipped optional field.
 
@@ -324,6 +334,8 @@ Ranges are checked on load.
   "round_end": false,
   "round_history": false,
   "table_stats": false,
+  "team_utility": false,
+  "round_damage": false,
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
@@ -350,7 +362,7 @@ Ranges are checked on load.
 elements (money, ping, armor bar, snaplines, firing dot, off-screen arrows,
 grenades, nade warning, area effects, radar, kit markers, look lines, aim
 warning, spectators, dropped weapons, ghost trails, focus target, distance
-fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers, hitmarker, movement hud, player speed, radar height, head dot, velocity vectors, sound arrows, heard list, arrow info, round hud, radar sites, callout, radar fov, event log, reserve ammo, equipment, dropped ammo, radar enemy fov, clutch esp, player stats, player table); Advanced shows everything as configured. Legit mode and spotted-only are filters and work in both modes.
+fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers, hitmarker, movement hud, player speed, radar height, head dot, velocity vectors, sound arrows, heard list, arrow info, round hud, radar sites, callout, radar fov, event log, reserve ammo, equipment, dropped ammo, radar enemy fov, clutch esp, player stats, player table, round end, round history, table stats, team utility, round damage); Advanced shows everything as configured. Legit mode and spotted-only are filters and work in both modes.
 `mode_key` (default `F7`)
 switches the mode and saves it to `config.json`; the header shows the current
 mode. `bomb_marker`, `grenades`, `offscreen_arrows`, `radar`, `kits`,
@@ -462,7 +474,16 @@ freeze time starts. `round_history` (default `false`, Advanced) shows a thin
 strip under the round HUD with the last 10 rounds as small pills: orange `T`
 for a T win, blue `CT` for a CT win, gray `-` for a draw or an unknown code;
 the newest round has a brighter pill. `table_stats` (default `false`,
-Advanced) adds `ADR` and `HS%` columns to the player table. The
+Advanced) adds `ADR` and `HS%` columns to the player table.
+`team_utility` (default `false`, Advanced) shows the enemy utility pill
+under the header: counts of HE, flash, smoke, molotov and decoy grenades
+held by the enemies still alive, or `NONE` when they have none. It sits
+under the economy pill when both are on. `round_damage` (default `false`,
+Advanced) shows your damage, kills and headshot kills this round in a pill
+at the bottom center (`ROUND DMG 145 · 2K · 1 HS`), above the movement HUD
+when it is on, and adds a `YOU 145 DMG · 2K · 1 HS` line to the round end
+banner. The enemy economy pill also shows the enemy loss bonus
+(`LOSS $2900`) when the game rules give the loss counters. The
 `AIR` chip and the `PLANTING` timer and ring are part of
 `status_flags` and work in both modes.
 `trails` (default `false`)
@@ -552,6 +573,15 @@ view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
   `m_eRoundEndReason` and `m_iMatchStats_RoundResults` (30 ints: 1 CT
   elimination, 3 bomb defused, 4 time ran out for CT, 5 T elimination,
   6 bomb exploded). Values outside the known ranges are ignored.
+- Enemy utility: the same weapon inventory bits as the equipment row
+  (`m_hMyWeapons`), counted for the enemies still alive. No new offsets.
+- Round damage: `CCSPlayerController_ActionTrackingServices` (the same
+  pointer as match K/D/A) with `m_flTotalRoundDamageDealt` (0..9999),
+  `m_iNumRoundKills` and `m_iNumRoundKillsHeadshots` (0..99) for the local
+  player.
+- Loss bonus: `C_CSGameRules::m_iNumConsecutiveCTLoses` and
+  `m_iNumConsecutiveTerroristLoses` (0..20). The enemy team's counter gives
+  the loss bonus: 1400 + 500 per step, capped at 4 steps (3400).
 - Callout, air and plant timer: `C_CSPlayerPawn::m_szLastPlaceName`,
   `C_CSPlayerPawn::m_bOnGroundLastTick` and `C_C4::m_fArmedTime`.
 - Reserve ammo: `C_BasePlayerWeapon::m_pReserveAmmo` on the active weapon
@@ -622,7 +652,7 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **1493 checks, 0 failures** at 1.34.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **1546 checks, 0 failures** at 1.35.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -642,7 +672,10 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   the bomb distance text, the round end winner, titles and reason text, the
   round result codes and last 10 history cap, the round end and history
   animator, the ADR and HS% text, rounding and caps, the table rows with
-  damage, headshots and rounds, the flash timer label, the re-fire timer label and delays, the smoke between
+  damage, headshots and rounds, the enemy utility counts, order, empty
+  state, icon map and fade, the round damage text, rounding, caps, banner
+  line, visibility and fade, the loss bonus ladder, cap, text and enemy
+  counter, the flash timer label, the re-fire timer label and delays, the smoke between
   rule, the distance fade rule, the crosshair fade rule, the far dot height,
   the radar timer label boxes, the damage number label, fade, rise and
   color by hit size, the projectile trail rule and points, the defusing

@@ -268,6 +268,12 @@ bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& of
             m.have_round_results = any;
         }
     }
+    if (off.haveLossBonus) {
+        int ctl = -1;
+        int tl = -1;
+        if (proc.read(rules + off.lossBonusCT, ctl) && ctl >= 0 && ctl <= 20) m.ct_losses = ctl;
+        if (proc.read(rules + off.lossBonusT, tl) && tl >= 0 && tl <= 20) m.t_losses = tl;
+    }
     m.have_round_end = off.haveRoundWinStatus || off.haveRoundEndWinner;
     out = m;
     return true;
@@ -504,6 +510,28 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         out.local_assists = local_assists;
         out.local_damage = local_damage;
         out.local_headshots = local_headshots;
+    }
+    if (off.haveActionTracking && off.haveRoundDamage) {
+        uintptr_t tracking = 0;
+        if (proc.read(local_controller + off.actionTracking, tracking) && tracking != 0) {
+            float rdmg = -1.0f;
+            if (proc.read(tracking + off.roundDamageDealt, rdmg) && std::isfinite(rdmg) &&
+                rdmg >= 0.0f && rdmg <= 9999.0f) {
+                out.local_round_damage = rdmg;
+            }
+            if (off.haveRoundKills) {
+                int rk = -1;
+                if (proc.read(tracking + off.roundKills, rk) && rk >= 0 && rk <= 99) {
+                    out.local_round_kills = rk;
+                }
+            }
+            if (off.haveRoundKillsHeadshots) {
+                int rhs = -1;
+                if (proc.read(tracking + off.roundKillsHeadshots, rhs) && rhs >= 0 && rhs <= 99) {
+                    out.local_round_hs = rhs;
+                }
+            }
+        }
     }
     read_active_weapon_name(proc, entity_list, off, local_pawn, out.local_weapon,
                             sizeof(out.local_weapon));

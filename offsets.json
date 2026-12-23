@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-23T19:57:35Z",
+  "generated_utc": "2026-12-23T20:30:05Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -63,6 +63,9 @@
     "CCSPlayerController.m_bPawnHasHelmet": 2369,
     "CCSPlayerController.m_pActionTrackingServices": 2088,
     "CCSPlayerController_ActionTrackingServices.m_matchStats": 168,
+    "CCSPlayerController_ActionTrackingServices.m_flTotalRoundDamageDealt": 304,
+    "CCSPlayerController_ActionTrackingServices.m_iNumRoundKills": 296,
+    "CCSPlayerController_ActionTrackingServices.m_iNumRoundKillsHeadshots": 300,
     "CSPerRoundStats_t.m_iKills": 48,
     "CSPerRoundStats_t.m_iDeaths": 52,
     "CSPerRoundStats_t.m_iAssists": 56,
@@ -99,6 +102,8 @@
     "C_CSGameRules.m_iRoundEndWinnerTeam": 3856,
     "C_CSGameRules.m_eRoundEndReason": 3860,
     "C_CSGameRules.m_iMatchStats_RoundResults": 2488,
+    "C_CSGameRules.m_iNumConsecutiveCTLoses": 3260,
+    "C_CSGameRules.m_iNumConsecutiveTerroristLoses": 3264,
     "C_CSPlayerResource.m_bombsiteCenterA": 1608,
     "C_CSPlayerResource.m_bombsiteCenterB": 1620,
     "C_Team.m_iScore": 1584,

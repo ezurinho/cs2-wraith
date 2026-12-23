@@ -163,6 +163,9 @@ struct MatchInfo {
     bool have_round_end = false;
     int round_results[30]{};   // m_iMatchStats_RoundResults
     bool have_round_results = false;
+    // 1.35.0: loss counter per team for the loss bonus (-1 unknown).
+    int ct_losses = -1;
+    int t_losses = -1;
 };
 
 struct MapSites {
@@ -194,6 +197,9 @@ struct Snapshot {
     int local_assists = -1;
     int local_damage = -1;    // 1.34.0: match damage dealt for ADR
     int local_headshots = -1; // 1.34.0: match headshot kills for HS%
+    float local_round_damage = -1.0f;  // 1.35.0: damage dealt this round
+    int local_round_kills = -1;        // 1.35.0: kills this round
+    int local_round_hs = -1;           // 1.35.0: headshot kills this round
     char local_weapon[28]{};
     int local_team = 0;
     MatchInfo match{};            // 1.28.0: round HUD state

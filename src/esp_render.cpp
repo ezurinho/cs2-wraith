@@ -1268,17 +1268,8 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
                 const Rgba ec = equipment_color(eq[i]);
                 const EspRect br{ex, ey, badge, badge};
                 draw_pill(g, br, 5.0f, alpha, ec, 0.45f);
-                WorldKind wk = WorldKind::HE;
-                switch (eq[i]) {
-                    case EquipKind::He: wk = WorldKind::HE; break;
-                    case EquipKind::Flash: wk = WorldKind::Flash; break;
-                    case EquipKind::Smoke: wk = WorldKind::Smoke; break;
-                    case EquipKind::Molotov: wk = WorldKind::Molotov; break;
-                    case EquipKind::Decoy: wk = WorldKind::Decoy; break;
-                    case EquipKind::Kit: wk = WorldKind::DefuseKit; break;
-                    case EquipKind::C4: wk = WorldKind::DroppedC4; break;
-                }
-                draw_world_icon(g, wk, ex + badge * 0.5f, ey + badge * 0.5f, 5.2f, ec, alpha);
+                draw_world_icon(g, equip_world_kind(eq[i]), ex + badge * 0.5f,
+                                ey + badge * 0.5f, 5.2f, ec, alpha);
                 ex += badge + gap;
             }
         }
@@ -1431,8 +1422,9 @@ void draw_round_history(Graphics& g, const Snapshot& snap, const RenderFonts& fo
 
 // 1.34.0: big banner at the top middle when the round ends: winner, reason
 // and round number. Fades in fast and fades out when the next round starts.
-void draw_round_end_banner(Graphics& g, const Snapshot& snap, const RenderFonts& fonts, float W,
-                           float H, float alpha, float time, bool animate) {
+void draw_round_end_banner(Graphics& g, const Snapshot& snap, const Config& cfg,
+                           const RenderFonts& fonts, float W, float H, float alpha, float time,
+                           bool animate) {
     if (alpha <= 0.01f) return;
     const MatchInfo& m = snap.match;
     const int winner = round_end_winner(m);
@@ -1441,8 +1433,9 @@ void draw_round_end_banner(Graphics& g, const Snapshot& snap, const RenderFonts&
                                     : (winner == 3 ? Rgba{111, 211, 255, 255}
                                                    : Rgba{200, 206, 216, 255});
     const Rgba muted{170, 180, 196, 255};
+    const bool show_dmg = cfg.round_damage && snap.has_local && snap.local_round_damage >= 0.0f;
     const float card_w = 340.0f;
-    const float card_h = 96.0f;
+    const float card_h = show_dmg ? 114.0f : 96.0f;
     const float x = W * 0.5f - card_w * 0.5f;
     const float y = H * 0.30f - card_h * 0.5f;
     const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 4.0f) : 0.5f;
@@ -1468,6 +1461,14 @@ void draw_round_end_banner(Graphics& g, const Snapshot& snap, const RenderFonts&
               rgba(Rgba{245, 247, 250, 255}, alpha),
               EspRect{x + 12.0f, y + 64.0f, card_w - 24.0f, 18.0f}, StringAlignmentCenter,
               StringAlignmentCenter);
+    if (show_dmg) {
+        // 1.35.0: your damage and kills for the round that just ended.
+        draw_text(g, round_damage_banner_text(snap.local_round_damage, snap.local_round_kills,
+                                              snap.local_round_hs),
+                  fonts.small_font, rgba(Rgba{255, 205, 74, 255}, alpha),
+                  EspRect{x + 12.0f, y + 84.0f, card_w - 24.0f, 18.0f}, StringAlignmentCenter,
+                  StringAlignmentCenter);
+    }
 }
 
 void draw_bomb_card(Graphics& g, const BombEsp& bomb, float curtime, float alpha, float time,
@@ -2415,6 +2416,9 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
     const SizeF sep_sz = measure_text(g, sep, fonts.chip);
     const SizeF alive_sz = measure_text(g, alive, fonts.small_font);
     const SizeF buy_sz = buy.show ? measure_text(g, buy.label, fonts.chip) : SizeF(0.0f, 0.0f);
+    // 1.35.0: loss bonus the enemy team gets if they lose this round.
+    const std::wstring loss = loss_bonus_text(enemy_loss_counter(snap));
+    const SizeF loss_sz = loss.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, loss, fonts.chip);
     const float pad_x = 11.0f;
     const float h = 28.0f;
     const float r = h * 0.5f;
@@ -2422,7 +2426,7 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
     const float gap = 7.0f;
     const float w = pad_x + dot + gap + title_sz.Width + gap + money_sz.Width + gap + sep_sz.Width +
                     gap + alive_sz.Width + (buy.show ? gap + sep_sz.Width + gap + buy_sz.Width : 0.0f) +
-                    pad_x;
+                    (loss.empty() ? 0.0f : gap + sep_sz.Width + gap + loss_sz.Width) + pad_x;
     const EspRect pill{14.0f, player_table_bottom(snap, cfg.player_table), w, h};
     const Rgba amber{255, 205, 74, 255};
     const Rgba muted = muted_text(cfg);
@@ -2452,8 +2456,9 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
     draw_text(g, alive, fonts.small_font, rgba(cfg.text_color, alpha),
               EspRect{cx, pill.y, alive_sz.Width + 2.0f, h}, StringAlignmentNear,
               StringAlignmentCenter);
+    cx += alive_sz.Width;
     if (buy.show) {
-        cx += alive_sz.Width + gap;
+        cx += gap;
         draw_text(g, sep, fonts.chip, rgba(muted, alpha),
                   EspRect{cx, pill.y, sep_sz.Width + 2.0f, h}, StringAlignmentNear,
                   StringAlignmentCenter, false);
@@ -2462,6 +2467,163 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
         draw_text(g, buy.label, fonts.chip, rgba(buy.color, alpha),
                   EspRect{cx, pill.y, buy_sz.Width + 2.0f, h}, StringAlignmentNear,
                   StringAlignmentCenter, false);
+        cx += buy_sz.Width;
+    }
+    if (!loss.empty()) {
+        cx += gap;
+        draw_text(g, sep, fonts.chip, rgba(muted, alpha),
+                  EspRect{cx, pill.y, sep_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        cx += sep_sz.Width + gap;
+        draw_text(g, loss, fonts.chip, rgba(Rgba{169, 199, 232, 255}, alpha),
+                  EspRect{cx, pill.y, loss_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+    }
+}
+
+// 1.35.0: enemy utility pill under the economy pill. Counts the grenades
+// held by the enemies still alive: HE, flash, smoke, molotov and decoy.
+void draw_team_utility_pill(Graphics& g, const Snapshot& snap, const Config& cfg,
+                            const RenderFonts& fonts, float alpha) {
+    if (alpha <= 0.01f) return;
+    const TeamUtility util = team_utility(snap);
+    if (util.alive <= 0) return;
+    EquipKind kinds[5];
+    int counts[5]{};
+    const int n = team_utility_items(util, kinds, counts);
+    const std::wstring title = L"ENEMY UTIL";
+    const std::wstring none = L"NONE";
+    const SizeF title_sz = measure_text(g, title, fonts.chip);
+    const SizeF none_sz = n == 0 ? measure_text(g, none, fonts.small_font) : SizeF(0.0f, 0.0f);
+    const float pad_x = 11.0f;
+    const float h = 28.0f;
+    const float r = h * 0.5f;
+    const float dot = 6.0f;
+    const float gap = 7.0f;
+    const float icon_r = 5.2f;
+    const float icon_d = icon_r * 2.0f;
+    const float icon_gap = 5.0f;
+    const float item_gap = 9.0f;
+    std::wstring count_text[5];
+    SizeF count_sz[5]{};
+    float items_w = 0.0f;
+    if (n == 0) {
+        items_w = none_sz.Width;
+    } else {
+        for (int i = 0; i < n; ++i) {
+            count_text[i] = team_utility_count_text(counts[i]);
+            count_sz[i] = measure_text(g, count_text[i], fonts.small_font);
+            items_w += icon_d + icon_gap + count_sz[i].Width;
+            if (i + 1 < n) items_w += item_gap;
+        }
+    }
+    const float w = pad_x + dot + gap + title_sz.Width + gap + items_w + pad_x;
+    const float y = player_table_bottom(snap, cfg.player_table) +
+                    (cfg.enemy_economy ? 34.0f : 0.0f);
+    const EspRect pill{14.0f, y, w, h};
+    const Rgba accent{150, 220, 255, 255};
+    const Rgba muted = muted_text(cfg);
+
+    draw_shadow(g, pill, r, alpha * 0.85f);
+    draw_glass(g, pill, r, alpha, 190.0f);
+    Pen border(Color(alpha_byte((56.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+    stroke_round(g, border, EspRect{pill.x + 0.5f, pill.y + 0.5f, pill.w - 1.0f, pill.h - 1.0f}, r);
+
+    const float cy = pill.y + h * 0.5f;
+    float cx = pill.x + pad_x;
+    SolidBrush dotb(rgba(accent, alpha));
+    g.FillEllipse(&dotb, cx, cy - dot * 0.5f, dot, dot);
+    cx += dot + gap;
+    draw_text(g, title, fonts.chip, rgba(muted, alpha),
+              EspRect{cx, pill.y, title_sz.Width + 2.0f, h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    cx += title_sz.Width + gap;
+    if (n == 0) {
+        draw_text(g, none, fonts.small_font, rgba(muted, alpha * 0.9f),
+                  EspRect{cx, pill.y, none_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter);
+        return;
+    }
+    for (int i = 0; i < n; ++i) {
+        const Rgba c = equipment_color(kinds[i]);
+        draw_world_icon(g, equip_world_kind(kinds[i]), cx + icon_r, cy, icon_r, c, alpha);
+        cx += icon_d + icon_gap;
+        draw_text(g, count_text[i], fonts.small_font, rgba(cfg.text_color, alpha),
+                  EspRect{cx, pill.y, count_sz[i].Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter);
+        cx += count_sz[i].Width + item_gap;
+    }
+}
+
+// 1.35.0: round damage pill at the bottom center, above the movement HUD
+// when it is on. Shows the damage, kills and headshot kills of this round.
+void draw_round_damage_pill(Graphics& g, const Snapshot& snap, const Config& cfg,
+                            const EspAnimator& anim, const RenderFonts& fonts, float W, float H,
+                            float alpha) {
+    if (alpha <= 0.01f) return;
+    if (!snap.has_local || snap.local_round_damage < 0.0f) return;
+    const std::wstring title = L"ROUND DMG";
+    const std::wstring value = round_damage_value_text(snap.local_round_damage);
+    const std::wstring kills = round_damage_kills_text(snap.local_round_kills);
+    const std::wstring hs = round_damage_hs_text(snap.local_round_kills, snap.local_round_hs);
+    const std::wstring sep = L"\u00B7";
+    const SizeF title_sz = measure_text(g, title, fonts.chip);
+    const SizeF value_sz = measure_text(g, value, fonts.chip);
+    const SizeF kills_sz = kills.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, kills, fonts.small_font);
+    const SizeF hs_sz = hs.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, hs, fonts.small_font);
+    const SizeF sep_sz = measure_text(g, sep, fonts.chip);
+    const float pad_x = 11.0f;
+    const float h = 28.0f;
+    const float r = h * 0.5f;
+    const float dot = 6.0f;
+    const float gap = 7.0f;
+    float w = pad_x + dot + gap + title_sz.Width + gap + value_sz.Width;
+    if (!kills.empty()) w += gap + sep_sz.Width + gap + kills_sz.Width;
+    if (!hs.empty()) w += gap + sep_sz.Width + gap + hs_sz.Width;
+    w += pad_x;
+    const float speed_h = jump_stats_show(anim.jump_airborne, anim.jump_hold) ? 114.0f : 96.0f;
+    const float y = H - 22.0f - (cfg.movement_hud ? speed_h + 8.0f : 0.0f) - h;
+    const EspRect pill{W * 0.5f - w * 0.5f, y, w, h};
+    const Rgba accent{255, 166, 96, 255};
+    const Rgba amber{255, 205, 74, 255};
+    const Rgba muted = muted_text(cfg);
+
+    draw_shadow(g, pill, r, alpha * 0.85f);
+    draw_glass(g, pill, r, alpha, 190.0f);
+    Pen border(Color(alpha_byte((56.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+    stroke_round(g, border, EspRect{pill.x + 0.5f, pill.y + 0.5f, pill.w - 1.0f, pill.h - 1.0f}, r);
+
+    const float cy = pill.y + h * 0.5f;
+    float cx = pill.x + pad_x;
+    SolidBrush dotb(rgba(accent, alpha));
+    g.FillEllipse(&dotb, cx, cy - dot * 0.5f, dot, dot);
+    cx += dot + gap;
+    draw_text(g, title, fonts.chip, rgba(muted, alpha),
+              EspRect{cx, pill.y, title_sz.Width + 2.0f, h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    cx += title_sz.Width + gap;
+    draw_text(g, value, fonts.chip, rgba(cfg.text_color, alpha),
+              EspRect{cx, pill.y, value_sz.Width + 2.0f, h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    cx += value_sz.Width + gap;
+    if (!kills.empty()) {
+        draw_text(g, sep, fonts.chip, rgba(muted, alpha),
+                  EspRect{cx, pill.y, sep_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        cx += sep_sz.Width + gap;
+        draw_text(g, kills, fonts.small_font, rgba(amber, alpha),
+                  EspRect{cx, pill.y, kills_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter);
+        cx += kills_sz.Width + gap;
+    }
+    if (!hs.empty()) {
+        draw_text(g, sep, fonts.chip, rgba(muted, alpha),
+                  EspRect{cx, pill.y, sep_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        cx += sep_sz.Width + gap;
+        draw_text(g, hs, fonts.small_font, rgba(muted, alpha),
+                  EspRect{cx, pill.y, hs_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter);
     }
 }
 
@@ -3259,6 +3421,10 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         draw_economy_pill(g, snap, cfg, fonts, anim.economy_alpha);
     }
 
+    if (anim.utility_alpha > 0.01f) {
+        draw_team_utility_pill(g, snap, cfg, fonts, anim.utility_alpha);
+    }
+
     if (anim.heard_alpha > 0.01f) {
         draw_heard_list(g, anim, cfg, fonts, H, anim.heard_alpha);
     }
@@ -3286,13 +3452,18 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     }
 
     if (anim.round_end_alpha > 0.01f) {
-        draw_round_end_banner(g, snap, fonts, W, H, anim.round_end_alpha, anim.time,
+        draw_round_end_banner(g, snap, cfg, fonts, W, H, anim.round_end_alpha, anim.time,
                               cfg.animations);
     }
 
     // 1.25.0: movement HUD at the bottom center.
     if (anim.speed_hud_alpha > 0.01f) {
         draw_speed_hud(g, anim, cfg, fonts, W, H, anim.speed_hud_alpha);
+    }
+
+    // 1.35.0: round damage pill above the movement HUD.
+    if (anim.round_damage_alpha > 0.01f) {
+        draw_round_damage_pill(g, snap, cfg, anim, fonts, W, H, anim.round_damage_alpha);
     }
 
     if (anim.paused_alpha > 0.01f) {

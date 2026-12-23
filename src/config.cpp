@@ -280,6 +280,8 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "round_end", next.round_end) &&                  // 1.34.0
         read_bool(j, "round_history", next.round_history) &&          // 1.34.0
         read_bool(j, "table_stats", next.table_stats) &&              // 1.34.0
+        read_bool(j, "team_utility", next.team_utility) &&            // 1.35.0
+        read_bool(j, "round_damage", next.round_damage) &&            // 1.35.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -423,6 +425,8 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"round_end", round_end},                // 1.34.0
         {"round_history", round_history},        // 1.34.0
         {"table_stats", table_stats},            // 1.34.0
+        {"team_utility", team_utility},          // 1.35.0
+        {"round_damage", round_damage},          // 1.35.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0
