@@ -237,6 +237,17 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
         if (e.kind == WorldKind::Weapon) {
             copy_text(e.label, w.label, sizeof(w.label));
             w.cls = e.cls;
+            int clip = -1;
+            if (proc.read(e.addr + off.weaponClip, clip) && clip >= 0 && clip <= 999) {
+                w.clip = clip;
+            }
+            if (off.haveWeaponReserve) {
+                int reserve = 0;
+                if (proc.read(e.addr + off.weaponReserve, reserve) && reserve >= 0 &&
+                    reserve <= 999) {
+                    w.reserve = reserve;
+                }
+            }
         }
         switch (e.kind) {
             case WorldKind::Smoke:
@@ -432,6 +443,15 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                             uint8_t hs = 0;
                             if (proc.read(pawn + off.killedByHeadshot, hs)) d.headshot = hs != 0;
                         }
+                        if (off.haveRagdollWeapon) {
+                            char raw_weapon[64]{};
+                            if (proc.read_raw(pawn + off.ragdollWeapon, raw_weapon,
+                                              sizeof(raw_weapon) - 1)) {
+                                raw_weapon[sizeof(raw_weapon) - 1] = '\0';
+                                const char* wl = weapon_label_from_raw(raw_weapon);
+                                if (wl != nullptr) copy_text(wl, d.weapon, sizeof(d.weapon));
+                            }
+                        }
                         char raw_name[33]{};
                         proc.read_raw(controller + off.controllerSanitizedName, raw_name, 32);
                         if (raw_name[0] == '\0') {
@@ -538,6 +558,7 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             uint8_t kit = 0;
             if (proc.read(controller + off.controllerDefuser, kit)) p.has_kit = kit != 0;
         }
+        if (p.has_kit) p.utility |= kUtilKit;
         if (off.haveControllerHelmet) {
             uint8_t helmet = 0;
             if (proc.read(controller + off.controllerHelmet, helmet)) p.has_helmet = helmet != 0;
@@ -565,6 +586,7 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                     }
                     if (p.weapon_id == kC4ItemIndex) {
                         p.has_c4 = true;
+                        p.utility |= kUtilC4;
                         p.clip = -1;  // the C4 has no clip
                         if (off.haveC4Arming) {
                             uint8_t arming = 0;
@@ -602,6 +624,38 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                     }
                     const char* wn = weapon_name(p.weapon_id);
                     copy_text(wn, p.weapon, sizeof(p.weapon));
+                }
+            }
+            if (off.haveWeaponList) {
+                int32_t wcount = 0;
+                uintptr_t wdata = 0;
+                if (proc.read(weapons + off.weaponList, wcount) && wcount > 0 && wcount <= 32 &&
+                    proc.read(weapons + off.weaponList + 8, wdata) && wdata != 0) {
+                    uint32_t handles[32]{};
+                    const int n = static_cast<int>(wcount);
+                    if (proc.read_raw(wdata, handles, static_cast<size_t>(n) * sizeof(uint32_t))) {
+                        for (int k = 0; k < n; ++k) {
+                            const uintptr_t w = resolve_handle(proc, entity_list, off, handles[k]);
+                            if (w == 0) continue;
+                            uint16_t wid = 0;
+                            if (!proc.read(w + off.econAttributeManager + off.attributeItem, wid)) {
+                                continue;
+                            }
+                            switch (wid) {
+                                case 43: p.utility |= kUtilFlash; break;
+                                case 44: p.utility |= kUtilHe; break;
+                                case 45: p.utility |= kUtilSmoke; break;
+                                case 46:
+                                case 48: p.utility |= kUtilMolotov; break;
+                                case 47: p.utility |= kUtilDecoy; break;
+                                case 49:
+                                    p.utility |= kUtilC4;
+                                    p.has_c4 = true;
+                                    break;
+                                default: break;
+                            }
+                        }
+                    }
                 }
             }
         }

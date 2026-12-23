@@ -137,6 +137,11 @@ struct Offsets {
     // 1.29.0: optional field — reserve ammo for the info pill.
     bool haveWeaponReserve = false;
     uint32_t weaponReserve = 0;
+    // 1.30.0: optional fields — weapon inventory and death weapon name.
+    bool haveWeaponList = false;
+    uint32_t weaponList = 0;
+    bool haveRagdollWeapon = false;
+    uint32_t ragdollWeapon = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

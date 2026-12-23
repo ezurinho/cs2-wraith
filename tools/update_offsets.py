@@ -88,10 +88,13 @@ OPTIONAL_FIELDS = {
         "m_bKilledByHeadshot",
         "m_szLastPlaceName",
         "m_bOnGroundLastTick",
+        "m_szRagdollDamageWeaponName",
     ),
     "C_CSWeaponBase": ("m_bInReload", "m_bIsInStealthReload"),
     # 1.29.0: reserve ammo for the info pill.
     "C_BasePlayerWeapon": ("m_pReserveAmmo",),
+    # 1.30.0: weapon inventory for equipment icons.
+    "CPlayer_WeaponServices": ("m_hMyWeapons",),
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
     "CCSPlayerController": ("m_bPawnHasDefuser", "m_bPawnHasHelmet"),
     "C_C4": ("m_bStartedArming", "m_fArmedTime"),

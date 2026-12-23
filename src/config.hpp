@@ -81,6 +81,9 @@ struct Config {
     bool radar_fov = false;      // 1.29.0: local view cone on the radar (Advanced)
     bool event_log = false;      // 1.29.0: bottom-right card with round, bomb and death events (Advanced)
     bool reserve_ammo = false;   // 1.29.0: show clip / reserve ammo in the info pill (Advanced)
+    bool equipment = false;      // 1.30.0: equipment icon row under the box (Advanced)
+    bool dropped_ammo = false;   // 1.30.0: clip / reserve ammo on dropped weapon markers (Advanced)
+    bool radar_enemy_fov = false;  // 1.30.0: enemy view cones on the radar (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

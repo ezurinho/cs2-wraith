@@ -67,6 +67,9 @@ inline Config effective_config(const Config& cfg) {
     out.radar_fov = false;         // 1.29.0
     out.event_log = false;         // 1.29.0
     out.reserve_ammo = false;      // 1.29.0
+    out.equipment = false;         // 1.30.0
+    out.dropped_ammo = false;      // 1.30.0
+    out.radar_enemy_fov = false;   // 1.30.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -609,6 +612,34 @@ struct InfoSegment {
     WeaponClass icon = WeaponClass::None;  // 1.12.0: icon drawn before the text
 };
 
+// 1.30.0: equipment icon row under the box.
+enum class EquipKind : uint8_t { He, Flash, Smoke, Molotov, Decoy, Kit, C4 };
+
+inline int equipment_list(uint8_t mask, EquipKind out[7]) {
+    int n = 0;
+    if (mask & kUtilHe) out[n++] = EquipKind::He;
+    if (mask & kUtilFlash) out[n++] = EquipKind::Flash;
+    if (mask & kUtilSmoke) out[n++] = EquipKind::Smoke;
+    if (mask & kUtilMolotov) out[n++] = EquipKind::Molotov;
+    if (mask & kUtilDecoy) out[n++] = EquipKind::Decoy;
+    if (mask & kUtilKit) out[n++] = EquipKind::Kit;
+    if (mask & kUtilC4) out[n++] = EquipKind::C4;
+    return n;
+}
+
+inline Rgba equipment_color(EquipKind kind) {
+    switch (kind) {
+        case EquipKind::He: return Rgba{255, 140, 80, 255};
+        case EquipKind::Flash: return Rgba{255, 220, 120, 255};
+        case EquipKind::Smoke: return Rgba{196, 208, 224, 255};
+        case EquipKind::Molotov: return Rgba{255, 150, 70, 255};
+        case EquipKind::Decoy: return Rgba{186, 170, 255, 255};
+        case EquipKind::Kit: return Rgba{86, 224, 200, 255};
+        case EquipKind::C4: return Rgba{255, 120, 90, 255};
+    }
+    return Rgba{255, 255, 255, 255};
+}
+
 inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& cfg, float dist) {
     std::vector<InfoSegment> out;
     if (cfg.weapon && p.weapon[0] != '\0') {
@@ -863,6 +894,24 @@ inline const wchar_t* world_label(WorldKind kind) {
         case WorldKind::Weapon: return L"WEAPON";
     }
     return L"";
+}
+
+// 1.30.0: dropped weapon marker label with clip / reserve ammo.
+inline std::wstring dropped_weapon_label(const WorldEsp& w, bool show_ammo) {
+    std::wstring out = widen_ascii(w.label);
+    if (!show_ammo) return out;
+    const bool gun = w.cls == WeaponClass::Rifle || w.cls == WeaponClass::Sniper ||
+                     w.cls == WeaponClass::SMG || w.cls == WeaponClass::Shotgun ||
+                     w.cls == WeaponClass::MG || w.cls == WeaponClass::Pistol;
+    if (!gun || w.clip < 0) return out;
+    if (w.clip == 0 && w.reserve == 0) {
+        out += L" EMPTY";
+    } else if (w.reserve > 0) {
+        out += L" " + std::to_wstring(w.clip) + L"/" + std::to_wstring(w.reserve);
+    } else {
+        out += L" " + std::to_wstring(w.clip);
+    }
+    return out;
 }
 
 inline Rgba world_color(WorldKind kind) {
@@ -1205,6 +1254,13 @@ inline float radar_fov_start_deg(float yaw_deg, bool rotate) {
     return radar_fov_center_deg(yaw_deg, rotate) - kRadarFovHalfDeg;
 }
 
+// 1.30.0: enemy view cone on the radar. yaw_used is the radar world yaw
+// (local yaw when rotating, 90 when north-up).
+inline constexpr float kRadarEnemyFovHalfDeg = 30.0f;
+inline float radar_cone_center_deg(float yaw_used, float player_yaw) {
+    return (yaw_used - player_yaw) - 90.0f;
+}
+
 // 1.11.0: radar markers follow the same config gates as the world markers.
 inline bool radar_world_visible(const WorldEsp& w, const Config& cfg, bool bomb_planted) {
     switch (w.kind) {
@@ -1349,7 +1405,7 @@ inline std::wstring bomb_planted_text(int site) {
     return site == 1 ? L"C4 PLANTED B" : L"C4 PLANTED A";
 }
 
-inline std::wstring death_event_text(const char* name, bool headshot) {
+inline std::wstring death_event_text(const char* name, bool headshot, const char* weapon = nullptr) {
     std::wstring out;
     if (name != nullptr && name[0] != '\0') {
         out = widen_ascii(name);
@@ -1359,7 +1415,25 @@ inline std::wstring death_event_text(const char* name, bool headshot) {
     }
     out += L" DIED";
     if (headshot) out += L" HS";
+    if (weapon != nullptr && weapon[0] != '\0') {
+        out += L" ";
+        out += widen_ascii(weapon);
+    }
     return out;
+}
+
+inline std::wstring death_marker_text(const DeadEsp& d, float dist) {
+    std::wstring label = widen_ascii(d.name);
+    if (d.headshot) label += label.empty() ? L"HS" : L" HS";
+    if (d.weapon[0] != '\0') {
+        if (!label.empty()) label += L" ";
+        label += widen_ascii(d.weapon);
+    }
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"%.0fm", dist);
+    if (!label.empty()) label += L" ";
+    label += buf;
+    return label;
 }
 
 // 1.12.0: radar name label side. The label goes toward the center so it
@@ -1648,7 +1722,7 @@ struct EspAnimator {
                 if (d.death_time > last_death_time[d.index] + 0.01f &&
                     snap.curtime - d.death_time <= 1.5f) {
                     last_death_time[d.index] = d.death_time;
-                    add_event(death_event_text(d.name, d.headshot),
+                    add_event(death_event_text(d.name, d.headshot, d.weapon),
                               d.teammate ? Rgba{111, 211, 255, 255} : Rgba{255, 90, 90, 255});
                 }
             }

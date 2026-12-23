@@ -129,28 +129,33 @@ Snapshot make_scene(bool alt) {
     p1.reserve_ammo = 90;
     p1.has_kit = true;
     p1.has_helmet = true;
+    p1.utility = kUtilHe | kUtilFlash | kUtilSmoke | kUtilKit;
     add(p1);
     PlayerEsp p2 = make_player(1, "s1mple", "AWP", 5, 60, 80, 3, false, 760.0f, 330.0f, 600.0f, 41.0f);
     p2.weapon_id = 9;
     p2.reserve_ammo = 30;
     p2.spotted = true;
     p2.scoped = true;
+    p2.utility = kUtilFlash | kUtilSmoke;
     add(p2);
     PlayerEsp p3 = make_player(2, "device", "M4A1-S", 20, 64, 100, 3, false, 1180.0f, 300.0f, 700.0f, 12.0f);
     p3.weapon_id = 60;
     p3.reserve_ammo = 80;
     p3.defusing = true;
     p3.has_kit = true;
+    p3.utility = kUtilSmoke | kUtilMolotov | kUtilKit;
     add(p3);
     PlayerEsp p4 = make_player(3, "NiKo", "DEAGLE", 7, 45, 0, 3, false, 1620.0f, 420.0f, 620.0f, 33.0f);
     p4.weapon_id = 1;
     p4.reserve_ammo = 35;
     p4.flashed = true;
+    p4.utility = kUtilHe | kUtilFlash;
     add(p4);
     PlayerEsp p5 = make_player(4, "ropz", "C4", -1, 100, 0, 3, false, 980.0f, 520.0f, 590.0f, 52.0f);
     p5.weapon_id = 49;
     p5.has_c4 = true;
     p5.planting = true;
+    p5.utility = kUtilC4 | kUtilSmoke;
     add(p5);
 
     if (alt) {
@@ -158,6 +163,7 @@ Snapshot make_scene(bool alt) {
         tm.weapon_id = 16;
         tm.reserve_ammo = 100;
         tm.has_kit = true;
+        tm.utility = kUtilFlash | kUtilSmoke | kUtilKit;
         add(tm);
     }
 
@@ -280,6 +286,10 @@ int main(int argc, char** argv) {
     bool radar_fov = false;
     bool event_log = false;
     bool reserve_ammo = false;
+    bool equipment = false;
+    bool dropped_ammo = false;
+    bool death_weapon = false;
+    bool radar_enemy_fov = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -366,6 +376,21 @@ int main(int argc, char** argv) {
         }
         else if (a == "--event-log") event_log = true;
         else if (a == "--reserve-ammo") reserve_ammo = true;
+        else if (a == "--equipment") equipment = true;
+        else if (a == "--dropped-ammo") {
+            weapons = true;
+            dropped_ammo = true;
+        }
+        else if (a == "--death-weapon") {
+            death = true;
+            event_log = true;
+            death_weapon = true;
+        }
+        else if (a == "--radar-enemy-fov") {
+            radar = true;
+            radar_fixed = true;
+            radar_enemy_fov = true;
+        }
         else out_path = a;
     }
 
@@ -392,7 +417,8 @@ int main(int argc, char** argv) {
         distance_fade || crosshair_fade || far_dot || damage_numbers || projectile_trails || economy ||
         bomb_arrow || bullet_tracers || speed || hitmarker || radar_height || head_dot || velocity ||
         sound_arrows || legit_mode || heard_list || arrow_info || round_hud || round_freeze ||
-        radar_sites || callout || air || plant_timer || radar_fov || event_log || reserve_ammo) {
+        radar_sites || callout || air || plant_timer || radar_fov || event_log || reserve_ammo ||
+        equipment || dropped_ammo || death_weapon || radar_enemy_fov) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -436,6 +462,9 @@ int main(int argc, char** argv) {
     if (radar_fov) cfg.radar_fov = true;
     if (event_log) cfg.event_log = true;
     if (reserve_ammo) cfg.reserve_ammo = true;
+    if (equipment) cfg.equipment = true;
+    if (dropped_ammo) cfg.dropped_ammo = true;
+    if (radar_enemy_fov) cfg.radar_enemy_fov = true;
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
     if (nade_warning) cfg.nade_warning = true;
@@ -599,12 +628,16 @@ int main(int argc, char** argv) {
         ak.cls = WeaponClass::Rifle;
         ak.origin = world_at(560.0f, 780.0f, 20.0f);
         std::snprintf(ak.label, sizeof(ak.label), "AK-47");
+        ak.clip = 30;
+        ak.reserve = 90;
         snap.world[snap.world_count++] = ak;
         WorldEsp awp{};
         awp.kind = WorldKind::Weapon;
         awp.cls = WeaponClass::Sniper;
         awp.origin = world_at(1380.0f, 800.0f, 20.0f);
         std::snprintf(awp.label, sizeof(awp.label), "AWP");
+        awp.clip = 5;
+        awp.reserve = 30;
         snap.world[snap.world_count++] = awp;
         WorldEsp he{};
         he.kind = WorldKind::Weapon;
@@ -617,6 +650,8 @@ int main(int argc, char** argv) {
         usp.cls = WeaponClass::Pistol;
         usp.origin = world_at(1250.0f, 470.0f, 20.0f);
         std::snprintf(usp.label, sizeof(usp.label), "USP-S");
+        usp.clip = 0;
+        usp.reserve = 0;
         snap.world[snap.world_count++] = usp;
     }
     if (ammo) {
@@ -699,11 +734,13 @@ int main(int argc, char** argv) {
         d1.death_time = snap.curtime - 2.5f;
         d1.headshot = true;
         set_text(d1.name, sizeof(d1.name), "s1mple");
+        if (death_weapon) set_text(d1.weapon, sizeof(d1.weapon), "AWP");
         snap.dead[snap.dead_count++] = d1;
         DeadEsp d2{};
         d2.origin = world_at(1450.0f, 640.0f, 20.0f);
         d2.death_time = snap.curtime - 6.0f;
         set_text(d2.name, sizeof(d2.name), "NiKo");
+        if (death_weapon) set_text(d2.weapon, sizeof(d2.weapon), "AK-47");
         snap.dead[snap.dead_count++] = d2;
     }
     if (nade_warning) {
@@ -940,10 +977,12 @@ int main(int argc, char** argv) {
     if (event_log) {
         anim.event_count = 5;
         anim.events[0] = LogEvent{L"C4 PLANTED A", Rgba{255, 150, 70, 255}, 0.4f};
-        anim.events[1] = LogEvent{L"s1mple DIED HS", Rgba{255, 90, 90, 255}, 1.2f};
+        anim.events[1] = LogEvent{death_weapon ? L"s1mple DIED HS AWP" : L"s1mple DIED HS",
+                                  Rgba{255, 90, 90, 255}, 1.2f};
         anim.events[2] = LogEvent{L"C4 DEFUSED", Rgba{86, 224, 122, 255}, 2.0f};
         anim.events[3] = LogEvent{L"ROUND 5", Rgba{245, 247, 250, 255}, 3.0f};
-        anim.events[4] = LogEvent{L"YOU DIED", Rgba{255, 90, 90, 255}, 4.0f};
+        anim.events[4] = LogEvent{death_weapon ? L"NiKo DIED AK-47" : L"YOU DIED",
+                                  Rgba{255, 90, 90, 255}, 4.0f};
         anim.event_alpha = 1.0f;
     }
     if (velocity) {

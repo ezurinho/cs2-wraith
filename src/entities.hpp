@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #include "math.hpp"
@@ -16,6 +17,14 @@ constexpr int kBoneCount = 24;
 constexpr int kMaxWorldEsp = 32;
 constexpr int kMaxSpectators = 8;
 constexpr uint16_t kC4ItemIndex = 49;
+// 1.30.0: equipment bits for the icon row under the box.
+constexpr uint8_t kUtilHe = 1u << 0;
+constexpr uint8_t kUtilFlash = 1u << 1;
+constexpr uint8_t kUtilSmoke = 1u << 2;
+constexpr uint8_t kUtilMolotov = 1u << 3;
+constexpr uint8_t kUtilDecoy = 1u << 4;
+constexpr uint8_t kUtilKit = 1u << 5;
+constexpr uint8_t kUtilC4 = 1u << 6;
 constexpr float kDeathMarkerSeconds = 10.0f;  // 1.15.0: how long a death marker stays
 constexpr int kMaxFireCells = 16;             // 1.16.0: fire cells read from m_firePositions
 constexpr float kSmokeRadius = 144.0f;        // 1.16.0: smoke sphere radius in game units
@@ -46,7 +55,7 @@ struct PlayerEsp {
     bool pin_pulled = false;      // 1.13.0: held grenade m_bPinPulled
     bool has_kit = false;   // 1.6.0: controller m_bPawnHasDefuser
     bool has_helmet = false;  // 1.9.0: controller m_bPawnHasHelmet
-    bool has_c4 = false;    // 1.6.0: active weapon is the C4
+    bool has_c4 = false;    // 1.6.0: holds the C4 (active weapon or inventory)
     bool planting = false;  // 1.6.0: C4 m_bStartedArming
     bool has_angles = false;  // 1.10.0: pawn m_angEyeAngles read ok
     bool aiming_at_you = false;  // 1.10.0: enemy eye angles point at the local player
@@ -59,6 +68,7 @@ struct PlayerEsp {
     float plant_remaining = 0.0f;   // 1.28.0: seconds left to finish planting
     char place[20]{};               // 1.28.0: m_szLastPlaceName map callout
     int reserve_ammo = 0;           // 1.29.0: m_pReserveAmmo[0] for the info pill
+    uint8_t utility = 0;            // 1.30.0: kUtil* bits from the weapon inventory
 
     bool has_bones = false;
     int health = 0;
@@ -111,6 +121,8 @@ struct WorldEsp {
     int fire_type = 0;               // 1.16.0: m_nInfernoType, 0 molotov, 1 incendiary
     char label[20]{};            // 1.11.0: dropped weapon short name
     WeaponClass cls = WeaponClass::None;  // 1.12.0: dropped weapon group
+    int clip = -1;               // 1.30.0: dropped weapon clip ammo
+    int reserve = 0;             // 1.30.0: dropped weapon reserve ammo
 };
 
 // 1.15.0: a dead player marker at the spot where they died.
@@ -121,6 +133,7 @@ struct DeadEsp {
     bool teammate = false;
     int index = 0;  // 1.29.0: player slot for the event log
     char name[48]{};
+    char weapon[20]{};  // 1.30.0: m_szRagdollDamageWeaponName mapped to a short name
 };
 
 // 1.28.0: match state from the game rules, team managers and player manager.
@@ -292,6 +305,17 @@ inline const char* weapon_display_name(const char* name) {
 inline WeaponClass weapon_display_class(const char* name) {
     const DroppedWeapon* w = find_dropped_weapon(name);
     return w != nullptr ? w->cls : WeaponClass::None;
+}
+
+// 1.30.0: the game may store "weapon_awp" or just "awp" in the ragdoll
+// weapon name. Try both and return the short label.
+inline const char* weapon_label_from_raw(const char* raw) {
+    if (raw == nullptr || raw[0] == '\0') return nullptr;
+    if (const DroppedWeapon* w = find_dropped_weapon(raw)) return w->label;
+    char prefixed[48]{};
+    std::snprintf(prefixed, sizeof(prefixed), "weapon_%s", raw);
+    if (const DroppedWeapon* w = find_dropped_weapon(prefixed)) return w->label;
+    return nullptr;
 }
 
 // One pass over the entity list. Returns false when the player is not in a

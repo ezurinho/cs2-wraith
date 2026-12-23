@@ -248,6 +248,10 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveEntityTeam = pullFieldOptional(fields, "C_BaseEntity.m_iTeamNum", entityTeam);
     // 1.29.0: optional field for reserve ammo in the info pill.
     haveWeaponReserve = pullFieldOptional(fields, "C_BasePlayerWeapon.m_pReserveAmmo", weaponReserve);
+    // 1.30.0: optional fields for equipment icons and the death weapon name.
+    haveWeaponList = pullFieldOptional(fields, "CPlayer_WeaponServices.m_hMyWeapons", weaponList);
+    haveRagdollWeapon =
+        pullFieldOptional(fields, "C_CSPlayerPawn.m_szRagdollDamageWeaponName", ragdollWeapon);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

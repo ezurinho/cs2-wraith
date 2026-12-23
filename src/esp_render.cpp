@@ -663,12 +663,7 @@ void draw_death_marker(Graphics& g, const RenderFonts& fonts, float x, float y, 
     g.DrawLine(&xp, x - r * 0.45f, y - r * 0.45f, x + r * 0.45f, y + r * 0.45f);
     g.DrawLine(&xp, x + r * 0.45f, y - r * 0.45f, x - r * 0.45f, y + r * 0.45f);
 
-    std::wstring label = widen_ascii(d.name);
-    if (d.headshot) label += label.empty() ? L"HS" : L" HS";
-    wchar_t buf[24]{};
-    std::swprintf(buf, 24, L"%.0fm", dist);
-    if (!label.empty()) label += L" ";
-    label += buf;
+    const std::wstring label = death_marker_text(d, dist);
     const SizeF ts = measure_text(g, label, fonts.chip);
     const float pw = ts.Width + 12.0f;
     const float ph = 15.0f;
@@ -1109,6 +1104,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         info_bottom = pill.y + pill.h;
     }
 
+    float chips_bottom = info_bottom;
     if (cfg.status_flags) {
         ChipDef chips[15];
         const int n = player_chips(p, true, chips, cfg.aim_warning, cfg.callout);
@@ -1138,6 +1134,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
             total += chip_gap * static_cast<float>(vis.size() - 1);
             float x = cx - total * 0.5f;
             const float base_y = info_bottom + 5.0f;
+            chips_bottom = base_y + chip_h;
             for (const auto& c : vis) {
                 const float slide = (1.0f - c.slide) * 4.0f;
                 const EspRect pill{x, base_y + slide, c.w, chip_h};
@@ -1179,6 +1176,36 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
                           EspRect{pill.x + chip_pad + icon_r * 2.0f + icon_gap, pill.y, c.w, chip_h},
                           StringAlignmentNear, StringAlignmentCenter);
                 x += c.w + chip_gap;
+            }
+        }
+    }
+
+    // 1.30.0: equipment icon row under the box.
+    if (cfg.equipment) {
+        EquipKind eq[7];
+        const int ne = equipment_list(p.utility, eq);
+        if (ne > 0) {
+            const float badge = 18.0f;
+            const float gap = 4.0f;
+            const float total = badge * static_cast<float>(ne) + gap * static_cast<float>(ne - 1);
+            float ex = cx - total * 0.5f;
+            const float ey = chips_bottom + 5.0f;
+            for (int i = 0; i < ne; ++i) {
+                const Rgba ec = equipment_color(eq[i]);
+                const EspRect br{ex, ey, badge, badge};
+                draw_pill(g, br, 5.0f, alpha, ec, 0.45f);
+                WorldKind wk = WorldKind::HE;
+                switch (eq[i]) {
+                    case EquipKind::He: wk = WorldKind::HE; break;
+                    case EquipKind::Flash: wk = WorldKind::Flash; break;
+                    case EquipKind::Smoke: wk = WorldKind::Smoke; break;
+                    case EquipKind::Molotov: wk = WorldKind::Molotov; break;
+                    case EquipKind::Decoy: wk = WorldKind::Decoy; break;
+                    case EquipKind::Kit: wk = WorldKind::DefuseKit; break;
+                    case EquipKind::C4: wk = WorldKind::DroppedC4; break;
+                }
+                draw_world_icon(g, wk, ex + badge * 0.5f, ey + badge * 0.5f, 5.2f, ec, alpha);
+                ex += badge + gap;
             }
         }
     }
@@ -1909,6 +1936,18 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             }
         }
     }
+    // 1.30.0: enemy view cones on the radar.
+    if (cfg.radar_enemy_fov) {
+        for (const auto& d : dots) {
+            const PlayerEsp& p = *d.p;
+            if (p.teammate || !p.has_angles) continue;
+            const float center = radar_cone_center_deg(yaw_used, p.yaw);
+            const float cr = 16.0f;
+            SolidBrush cone(rgba(d.color, alpha * 0.20f));
+            g.FillPie(&cone, d.rp.x - cr, d.rp.y - cr, cr * 2.0f, cr * 2.0f,
+                      center - kRadarEnemyFovHalfDeg, kRadarEnemyFovHalfDeg * 2.0f);
+        }
+    }
     for (const auto& d : dots) {
         const PlayerEsp& p = *d.p;
         const RadarPoint& rp = d.rp;
@@ -2577,7 +2616,8 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
                 }
                 wchar_t buf[32]{};
                 std::swprintf(buf, 32, L"%.0fm", units_to_meters(dist));
-                const std::wstring label = is_c4 ? L"C4" : (is_kit ? L"KIT" : widen_ascii(w.label));
+                const std::wstring label =
+                    is_c4 ? L"C4" : (is_kit ? L"KIT" : dropped_weapon_label(w, cfg.dropped_ammo));
                 draw_world_marker(g, fonts, pos.x, pos.y, w.kind, world_color(w.kind), 1.0f, label,
                                   buf, anim.time, cfg.animations, w.cls);
                 continue;
