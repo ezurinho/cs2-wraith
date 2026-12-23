@@ -249,6 +249,8 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "distance_fade", next.distance_fade) &&        // 1.20.0
         read_bool(j, "crosshair_fade", next.crosshair_fade) &&      // 1.21.0
         read_bool(j, "far_dot", next.far_dot) &&                    // 1.21.0
+        read_bool(j, "damage_numbers", next.damage_numbers) &&      // 1.22.0
+        read_bool(j, "projectile_trails", next.projectile_trails) &&  // 1.22.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -361,6 +363,8 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"distance_fade", distance_fade},        // 1.20.0
         {"crosshair_fade", crosshair_fade},      // 1.21.0
         {"far_dot", far_dot},                    // 1.21.0
+        {"damage_numbers", damage_numbers},      // 1.22.0
+        {"projectile_trails", projectile_trails},  // 1.22.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0

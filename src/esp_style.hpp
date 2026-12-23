@@ -65,6 +65,8 @@ inline Config effective_config(const Config& cfg) {
     out.distance_fade = false;
     out.crosshair_fade = false;
     out.far_dot = false;
+    out.damage_numbers = false;
+    out.projectile_trails = false;
     return out;
 }
 
@@ -102,6 +104,57 @@ inline float crosshair_fade_alpha(float dist, float radius = kCrosshairFadeRadiu
 
 // 1.21.0: very small boxes draw as a dot and the name.
 inline constexpr float kFarDotHeight = 24.0f;
+
+// 1.22.0: floating damage numbers when an enemy loses health. The number
+// holds for a moment, then fades out while it floats up.
+inline constexpr float kDamagePopupSeconds = 0.9f;
+inline constexpr float kDamagePopupRise = 16.0f;
+
+inline float damage_popup_alpha(float age) {
+    if (!(age >= 0.0f) || age >= kDamagePopupSeconds) return 0.0f;
+    const float hold = kDamagePopupSeconds * 0.35f;
+    if (age <= hold) return 1.0f;
+    return 1.0f - (age - hold) / (kDamagePopupSeconds - hold);
+}
+
+inline float damage_popup_rise(float age) {
+    if (!(age > 0.0f)) return 0.0f;
+    const float t = std::min(age / kDamagePopupSeconds, 1.0f);
+    return kDamagePopupRise * (1.0f - (1.0f - t) * (1.0f - t));
+}
+
+inline std::wstring damage_popup_label(int amount) {
+    if (amount <= 0) return L"";
+    return L"-" + std::to_wstring(amount);
+}
+
+// 1.22.0: projectile trails. A grenade in the air leaves a short fading line.
+inline constexpr int kMaxWorldTrails = 12;
+inline constexpr int kMaxWorldTrailPoints = 8;
+inline constexpr float kWorldTrailInterval = 0.06f;
+inline constexpr float kWorldTrailMinMove = 8.0f;
+inline constexpr float kWorldTrailHoldSeconds = 0.5f;
+
+inline bool world_trail_kind(WorldKind kind, bool active_effect) {
+    switch (kind) {
+        case WorldKind::Flash:
+        case WorldKind::HE:
+        case WorldKind::Molotov:
+        case WorldKind::Decoy: return true;
+        case WorldKind::Smoke: return !active_effect;
+        default: return false;
+    }
+}
+
+struct WorldTrail {
+    uintptr_t id = 0;
+    WorldKind kind = WorldKind::HE;
+    Vec3 pts[kMaxWorldTrailPoints]{};
+    int count = 0;
+    float timer = 0.0f;
+    float hold = 0.0f;
+    bool seen = false;
+};
 
 inline Rgba blend_color(const Rgba& a, const Rgba& b, float t) {
     t = clamp01(t);
@@ -339,6 +392,14 @@ inline float bomb_progress(const BombEsp& b, float curtime) {
         return clamp01(defuse_remaining(b, curtime) / bomb_defuse_length(b));
     }
     return clamp01(bomb_remaining(b, curtime) / bomb_timer_length(b));
+}
+
+// 1.22.0: elapsed defuse part (0..1) for the ring around the DEFUSING chip
+// icon. -1 when nobody is defusing the bomb.
+inline float defuse_ring_progress(const BombEsp& b, float curtime) {
+    if (!b.valid || !b.being_defused || b.defused) return -1.0f;
+    if (!(bomb_defuse_length(b) > 0.0f)) return -1.0f;
+    return clamp01(1.0f - defuse_remaining(b, curtime) / bomb_defuse_length(b));
 }
 
 inline std::wstring bomb_title(const BombEsp& b) {
@@ -802,6 +863,11 @@ struct PlayerAnim {
     Vec3 trail[kMaxTrailPoints]{};  // 1.17.0: recent feet spots, newest first
     int trail_count = 0;
     float trail_timer = 0.0f;
+    int damage_amount = 0;  // 1.22.0: damage number on the last health drop
+    float damage_age = 0.0f;
+    bool damage_show = false;
+    int last_health = 0;
+    bool has_last_health = false;
 };
 
 // 1.18.0: last spotted spot of an enemy, kept for the radar.
@@ -826,6 +892,7 @@ struct EspAnimator {
     float arrow_alpha[kMaxPlayers]{};  // 1.8.0: edge arrow fade for off-screen enemies
     float radar_alpha = 0.0f;  // 1.9.0: radar fade in and out
     float spectator_alpha = 0.0f;  // 1.10.0: spectator card fade in and out
+    std::array<WorldTrail, kMaxWorldTrails> world_trails{};  // 1.22.0: grenade trails
     float time = 0.0f;
 
     void reset() { *this = EspAnimator{}; }
@@ -885,6 +952,19 @@ struct EspAnimator {
             a.active = true;
             a.player = p;
             a.box = box;
+
+            // 1.22.0: floating damage number when an enemy loses health.
+            if (a.has_last_health && p.health < a.last_health) {
+                a.damage_amount = a.last_health - p.health;
+                a.damage_age = 0.0f;
+                a.damage_show = true;
+            }
+            a.last_health = p.health;
+            a.has_last_health = true;
+            if (a.damage_show) {
+                a.damage_age += dt;
+                if (a.damage_age >= kDamagePopupSeconds) a.damage_show = false;
+            }
 
             // 1.20.0: smoke between you and the enemy, and the re-fire timer.
             a.player.behind_smoke = smoke_between(snap, snap.local_origin, p.origin);
@@ -998,11 +1078,64 @@ struct EspAnimator {
             a.alpha = exp_approach(a.alpha, 0.0f, dt, 0.085f);
             a.fire_glow *= std::exp(-dt / 0.16f);
             a.sound_pulse = std::max(0.0f, a.sound_pulse - dt / 0.7f);
+            a.has_last_health = false;
+            a.damage_show = false;
             for (int c = 0; c < 13; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }
             if (a.alpha < 0.02f) a = PlayerAnim{};
+        }
+
+        // 1.22.0: projectile trails follow grenades in the air.
+        for (WorldTrail& wt : world_trails) wt.seen = false;
+        if (draw_enabled && cfg.projectile_trails) {
+            for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
+                const WorldEsp& w = snap.world[i];
+                if (w.id == 0 || !world_trail_kind(w.kind, w.active_effect)) continue;
+                WorldTrail* trail = nullptr;
+                for (WorldTrail& wt : world_trails) {
+                    if (wt.id == w.id) {
+                        trail = &wt;
+                        break;
+                    }
+                }
+                if (trail == nullptr) {
+                    for (WorldTrail& wt : world_trails) {
+                        if (wt.id == 0) {
+                            wt = WorldTrail{};
+                            wt.id = w.id;
+                            wt.kind = w.kind;
+                            trail = &wt;
+                            break;
+                        }
+                    }
+                }
+                if (trail == nullptr) continue;
+                trail->seen = true;
+                trail->hold = 0.0f;
+                trail->kind = w.kind;
+                if (trail->count == 0) {
+                    trail->pts[0] = w.origin;
+                    trail->count = 1;
+                    trail->timer = 0.0f;
+                } else {
+                    trail->timer += dt;
+                    if (trail->timer >= kWorldTrailInterval &&
+                        distance_3d(trail->pts[0], w.origin) > kWorldTrailMinMove) {
+                        const int n = std::min(trail->count, kMaxWorldTrailPoints - 1);
+                        for (int p = n; p > 0; --p) trail->pts[p] = trail->pts[p - 1];
+                        trail->pts[0] = w.origin;
+                        if (trail->count < kMaxWorldTrailPoints) ++trail->count;
+                        trail->timer = 0.0f;
+                    }
+                }
+            }
+        }
+        for (WorldTrail& wt : world_trails) {
+            if (wt.id == 0 || wt.seen) continue;
+            wt.hold += dt;
+            if (wt.hold > kWorldTrailHoldSeconds) wt = WorldTrail{};
         }
 
         const bool bomb_on = draw_enabled && cfg.bomb && snap.bomb.valid;

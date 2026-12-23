@@ -1395,7 +1395,7 @@ __declspec(noinline) void test_focus_round() {
           "focus target ignores teammates and far enemies");
 }
 
-// 1.21.0: smoke chip, re-fire timer chip and distance fade.
+// 1.20.0: smoke chip, re-fire timer chip and distance fade.
 __declspec(noinline) void test_smoke_round() {
     using namespace wraith;
     Config defaults;
@@ -1630,6 +1630,172 @@ __declspec(noinline) void test_fade_round() {
     const EspRect other_label{80.0f, 108.0f, 30.0f, 12.0f};
     check(radar_label_overlap(below, other_label), "radar timer below hits a label in the way");
     check(!radar_label_overlap(above, other_label), "radar timer above clears the label in the way");
+}
+
+// 1.22.0: damage numbers, projectile trails and the defusing chip ring.
+__declspec(noinline) void test_feedback_round() {
+    using namespace wraith;
+    Config defaults;
+    check(!defaults.damage_numbers, "damage numbers are off by default");
+    check(!defaults.projectile_trails, "projectile trails are off by default");
+    Config simple;
+    simple.damage_numbers = true;
+    simple.projectile_trails = true;
+    check(!effective_config(simple).damage_numbers && !effective_config(simple).projectile_trails,
+          "simple mode hides damage numbers and projectile trails");
+    simple.advanced_ui = true;
+    check(effective_config(simple).damage_numbers && effective_config(simple).projectile_trails,
+          "advanced mode keeps damage numbers and projectile trails");
+
+    check(damage_popup_alpha(0.0f) == 1.0f, "damage number starts fully visible");
+    check(damage_popup_alpha(0.2f) == 1.0f, "damage number holds for a moment");
+    check(std::fabs(damage_popup_alpha(0.5f) - 0.6838f) < 0.001f,
+          "damage number fades out after the hold");
+    check(damage_popup_alpha(0.9f) == 0.0f, "damage number ends after 0.9 seconds");
+    check(damage_popup_alpha(1.5f) == 0.0f, "damage number stays hidden after it ends");
+    check(damage_popup_alpha(-0.1f) == 0.0f, "negative age hides the damage number");
+    check(damage_popup_rise(0.0f) == 0.0f, "damage number starts at the box");
+    check(std::fabs(damage_popup_rise(0.45f) - 12.0f) < 0.01f,
+          "damage number rises halfway at half time");
+    check(damage_popup_rise(0.9f) == 16.0f, "damage number ends 16 px higher");
+    check(damage_popup_rise(2.0f) == 16.0f, "damage rise clamps at the top");
+    check(damage_popup_label(37) == L"-37", "damage number label");
+    check(damage_popup_label(0).empty(), "zero damage has no label");
+
+    check(world_trail_kind(WorldKind::HE, false), "HE grenade leaves a trail");
+    check(world_trail_kind(WorldKind::Flash, false), "flashbang leaves a trail");
+    check(world_trail_kind(WorldKind::Molotov, false), "molotov leaves a trail");
+    check(world_trail_kind(WorldKind::Decoy, false), "decoy leaves a trail");
+    check(world_trail_kind(WorldKind::Smoke, false), "smoke grenade in the air leaves a trail");
+    check(!world_trail_kind(WorldKind::Smoke, true), "smoke cloud stops the trail");
+    check(!world_trail_kind(WorldKind::Fire, false), "fire has no trail");
+    check(!world_trail_kind(WorldKind::DroppedC4, false), "dropped C4 has no trail");
+    check(!world_trail_kind(WorldKind::DefuseKit, false), "defuse kit has no trail");
+    check(!world_trail_kind(WorldKind::Weapon, false), "dropped weapon has no trail");
+
+    BombEsp bomb{};
+    check(defuse_ring_progress(bomb, 100.0f) < 0.0f, "no defuse ring without a planted bomb");
+    bomb.valid = true;
+    bomb.being_defused = true;
+    bomb.defuse_length = 5.0f;
+    bomb.defuse_countdown = 104.2f;
+    bomb.blow_time = 112.0f;
+    check(std::fabs(defuse_ring_progress(bomb, 100.0f) - 0.16f) < 0.001f,
+          "defuse ring shows the elapsed defuse part");
+    check(defuse_ring_progress(bomb, 104.2f) == 1.0f, "defuse ring is full when the defuse ends");
+    bomb.being_defused = false;
+    check(defuse_ring_progress(bomb, 100.0f) < 0.0f, "no defuse ring when nobody is defusing");
+    bomb.being_defused = true;
+    bomb.defused = true;
+    check(defuse_ring_progress(bomb, 100.0f) < 0.0f, "no defuse ring after the defuse");
+
+    // Animator: damage number starts on a health drop and expires.
+    Snapshot ds;
+    ds.in_game = true;
+    ds.curtime = 100.0f;
+    ds.view.m[0] = ds.view.m[5] = 1.0f / 1500.0f;
+    ds.view.m[10] = ds.view.m[15] = 1.0f;
+    PlayerEsp ep{};
+    ep.index = 0;
+    ep.health = 100;
+    ep.armor = 100;
+    ep.weapon_id = 7;
+    ep.origin = Vec3{0.0f, -750.0f, 0.0f};
+    ep.head = Vec3{0.0f, 300.0f, 0.0f};
+    ds.players[ds.player_count++] = ep;
+    Config dcfg;
+    dcfg.animations = false;
+    dcfg.damage_numbers = true;
+    EspAnimator danim;
+    danim.update(ds, dcfg, 1920.0f, 1080.0f, 0.016f);
+    check(danim.players[0].active && !danim.players[0].damage_show,
+          "no damage number on first sight");
+    ds.players[0].health = 73;
+    danim.update(ds, dcfg, 1920.0f, 1080.0f, 0.016f);
+    check(danim.players[0].damage_show && danim.players[0].damage_amount == 27 &&
+              danim.players[0].damage_age < 0.05f,
+          "damage number starts on a health drop");
+    ds.players[0].health = 30;
+    danim.update(ds, dcfg, 1920.0f, 1080.0f, 0.016f);
+    check(danim.players[0].damage_amount == 43, "a second hit replaces the damage number");
+    for (int i = 0; i < 60; ++i) danim.update(ds, dcfg, 1920.0f, 1080.0f, 0.02f);
+    check(!danim.players[0].damage_show, "damage number expires");
+    ds.players[0].health = 100;
+    danim.update(ds, dcfg, 1920.0f, 1080.0f, 0.016f);
+    check(!danim.players[0].damage_show, "healing shows no damage number");
+
+    // Animator: projectile trail follows the grenade, caps and clears.
+    Snapshot ws;
+    ws.in_game = true;
+    ws.curtime = 100.0f;
+    ws.view.m[0] = ws.view.m[5] = 1.0f / 1500.0f;
+    ws.view.m[10] = ws.view.m[15] = 1.0f;
+    WorldEsp he{};
+    he.kind = WorldKind::HE;
+    he.id = 777;
+    he.origin = Vec3{0.0f, 0.0f, 0.0f};
+    he.detonate_time = 110.0f;
+    ws.world[ws.world_count++] = he;
+    Config wcfg;
+    wcfg.animations = false;
+    wcfg.projectile_trails = true;
+    EspAnimator wanim;
+    wanim.update(ws, wcfg, 1920.0f, 1080.0f, 0.05f);
+    check(wanim.world_trails[0].id == 777 && wanim.world_trails[0].count == 1 &&
+              wanim.world_trails[0].kind == WorldKind::HE,
+          "projectile trail starts at the grenade");
+    ws.world[0].origin = Vec3{50.0f, 0.0f, 0.0f};
+    wanim.update(ws, wcfg, 1920.0f, 1080.0f, 0.03f);
+    check(wanim.world_trails[0].count == 1, "trail waits for the sample interval");
+    wanim.update(ws, wcfg, 1920.0f, 1080.0f, 0.04f);
+    check(wanim.world_trails[0].count == 2 && wanim.world_trails[0].pts[0].x == 50.0f &&
+              wanim.world_trails[0].pts[1].x == 0.0f,
+          "trail adds a point after the interval");
+    float px = 50.0f;
+    for (int i = 0; i < 12; ++i) {
+        px += 50.0f;
+        ws.world[0].origin = Vec3{px, 0.0f, 0.0f};
+        wanim.update(ws, wcfg, 1920.0f, 1080.0f, 0.07f);
+    }
+    check(wanim.world_trails[0].count == kMaxWorldTrailPoints &&
+              wanim.world_trails[0].pts[0].x == px &&
+              wanim.world_trails[0].pts[1].x == px - 50.0f,
+          "trail keeps the last points, newest first");
+    ws.world_count = 0;
+    for (int i = 0; i < 3; ++i) wanim.update(ws, wcfg, 1920.0f, 1080.0f, 0.1f);
+    check(wanim.world_trails[0].id == 777 && wanim.world_trails[0].count == kMaxWorldTrailPoints,
+          "trail stays for a moment after the grenade is gone");
+    for (int i = 0; i < 3; ++i) wanim.update(ws, wcfg, 1920.0f, 1080.0f, 0.1f);
+    check(wanim.world_trails[0].id == 0 && wanim.world_trails[0].count == 0,
+          "trail clears after the hold time");
+
+    // Trails off, missing id and an active smoke cloud give no trail.
+    ws.world_count = 0;
+    ws.world[ws.world_count++] = he;
+    Config offcfg;
+    offcfg.animations = false;
+    offcfg.projectile_trails = false;
+    EspAnimator oanim;
+    oanim.update(ws, offcfg, 1920.0f, 1080.0f, 0.05f);
+    check(oanim.world_trails[0].id == 0, "projectile trails off records nothing");
+    WorldEsp noid = he;
+    noid.id = 0;
+    ws.world[0] = noid;
+    EspAnimator nanim;
+    nanim.update(ws, wcfg, 1920.0f, 1080.0f, 0.05f);
+    check(nanim.world_trails[0].id == 0, "world entity without an id gets no trail");
+    WorldEsp cloud{};
+    cloud.kind = WorldKind::Smoke;
+    cloud.id = 888;
+    cloud.active_effect = true;
+    ws.world[0] = cloud;
+    EspAnimator canim;
+    canim.update(ws, wcfg, 1920.0f, 1080.0f, 0.05f);
+    check(canim.world_trails[0].id == 0, "active smoke cloud gets no trail");
+    ws.world[0].active_effect = false;
+    canim.update(ws, wcfg, 1920.0f, 1080.0f, 0.05f);
+    check(canim.world_trails[0].id == 888 && canim.world_trails[0].kind == WorldKind::Smoke,
+          "smoke grenade in the air gets a trail");
 }
 
 }  // namespace
@@ -2441,6 +2607,7 @@ int main(int argc, char** argv) {
     test_focus_round();
     test_smoke_round();
     test_fade_round();
+    test_feedback_round();
 
     // ---- world to screen ----
     {
@@ -2521,6 +2688,8 @@ int main(int argc, char** argv) {
         cfg.distance_fade = true;
         cfg.crosshair_fade = true;
         cfg.far_dot = true;
+        cfg.damage_numbers = true;
+        cfg.projectile_trails = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -2560,8 +2729,9 @@ int main(int argc, char** argv) {
               "1.17.0 flags round-trip");
         check(!loaded.radar_last_seen && !loaded.spectator_mode, "1.18.0 flags round-trip");
         check(loaded.radar_square && loaded.focus_target, "1.19.0 flags round-trip");
-        check(loaded.distance_fade, "1.21.0 flags round-trip");
+        check(loaded.distance_fade, "1.20.0 flags round-trip");
         check(loaded.crosshair_fade && loaded.far_dot, "1.21.0 flags round-trip");
+        check(loaded.damage_numbers && loaded.projectile_trails, "1.22.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -2580,8 +2750,9 @@ int main(int argc, char** argv) {
               "1.17.0 flags default on");
         check(defaults2.radar_last_seen && defaults2.spectator_mode, "1.18.0 flags default on");
         check(!defaults2.radar_square && !defaults2.focus_target, "1.19.0 flags default off");
-        check(!defaults2.distance_fade, "1.21.0 flags default off");
+        check(!defaults2.distance_fade, "1.20.0 flags default off");
         check(!defaults2.crosshair_fade && !defaults2.far_dot, "1.21.0 flags default off");
+        check(!defaults2.damage_numbers && !defaults2.projectile_trails, "1.22.0 flags default off");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -2652,6 +2823,12 @@ int main(int argc, char** argv) {
               "non-bool crosshair_fade rejected");
         std::ofstream(tmp_dir / "bad-far-dot.json") << "{\"far_dot\": \"yes\"}";
         check(!refused.load(tmp_dir / "bad-far-dot.json", cerr), "non-bool far_dot rejected");
+        std::ofstream(tmp_dir / "bad-damage-numbers.json") << "{\"damage_numbers\": 1}";
+        check(!refused.load(tmp_dir / "bad-damage-numbers.json", cerr),
+              "non-bool damage_numbers rejected");
+        std::ofstream(tmp_dir / "bad-projectile-trails.json") << "{\"projectile_trails\": \"yes\"}";
+        check(!refused.load(tmp_dir / "bad-projectile-trails.json", cerr),
+              "non-bool projectile_trails rejected");
         std::ofstream(tmp_dir / "bad-config5.json") << "[1, 2, 3]";
         check(!refused.load(tmp_dir / "bad-config5.json", cerr), "non-object config root rejected");
         std::ofstream(tmp_dir / "bad-config6.json") << "{\"render_fps\": 29}";
@@ -2815,7 +2992,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.21.0"},
+            {"tag_name", "v1.22.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -2827,7 +3004,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.21.0" && info.tag == "v1.21.0", "release version from tag");
+        check(info.version == "1.22.0" && info.tag == "v1.22.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -2905,16 +3082,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.21.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.22.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.21.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.22.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.21.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.22.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -2947,13 +3124,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.21.0",
-                  ("check_and_stage stages 1.21.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.22.0",
+                  ("check_and_stage stages 1.22.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.21.0", "staged_update_version reads 1.21.0");
+            check(staged_update_version(stage_dir) == "1.22.0", "staged_update_version reads 1.22.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.21.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.22.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -3107,7 +3284,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.21.0";
+            uopt.current_version = "1.22.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -3119,7 +3296,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.22.0";
+            uopt.current_version = "1.23.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -3136,13 +3313,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.21.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.22.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.21.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.22.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -3151,39 +3328,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.21.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.22.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.21.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.22.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.21.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.22.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.22.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.23.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.21.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.22.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.21.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.22.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.21.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.22.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

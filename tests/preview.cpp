@@ -248,6 +248,8 @@ int main(int argc, char** argv) {
     bool distance_fade = false;
     bool crosshair_fade = false;
     bool far_dot = false;
+    bool damage_numbers = false;
+    bool projectile_trails = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -304,6 +306,8 @@ int main(int argc, char** argv) {
         else if (a == "--distance-fade") distance_fade = true;
         else if (a == "--crosshair-fade") crosshair_fade = true;
         else if (a == "--far-dot") far_dot = true;
+        else if (a == "--damage-numbers") damage_numbers = true;
+        else if (a == "--projectile-trails") projectile_trails = true;
         else out_path = a;
     }
 
@@ -327,7 +331,7 @@ int main(int argc, char** argv) {
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
         ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health ||
         trails || nade_warning || last_seen || radar_square || focus_target || smoke_chip || refire ||
-        distance_fade || crosshair_fade || far_dot) {
+        distance_fade || crosshair_fade || far_dot || damage_numbers || projectile_trails) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -363,6 +367,8 @@ int main(int argc, char** argv) {
     }
     if (crosshair_fade) cfg.crosshair_fade = true;
     if (far_dot) cfg.far_dot = true;
+    if (damage_numbers) cfg.damage_numbers = true;
+    if (projectile_trails) cfg.projectile_trails = true;
     if (kit) {
         cfg.grenades = false;
     }
@@ -596,7 +602,22 @@ int main(int argc, char** argv) {
                                            380.0f, 620.0f, 28.0f);
         snap.players[snap.player_count++] = far_player;
     }
-    if (radar || radar_fixed || look || sound || death || areas || smoke_chip) {
+    if (projectile_trails) {
+        // 1.22.0: two grenades in the air, each with an entity id for its trail.
+        WorldEsp he{};
+        he.kind = WorldKind::HE;
+        he.id = 1001;
+        he.origin = world_at(900.0f, 420.0f, 30.0f);
+        he.detonate_time = snap.curtime + 1.4f;
+        snap.world[snap.world_count++] = he;
+        WorldEsp flash{};
+        flash.kind = WorldKind::Flash;
+        flash.id = 1002;
+        flash.origin = world_at(1650.0f, 300.0f, 30.0f);
+        flash.detonate_time = snap.curtime + 0.8f;
+        snap.world[snap.world_count++] = flash;
+    }
+    if (radar || radar_fixed || look || sound || death || areas || smoke_chip || world) {
         scale_scene(snap, 1500.0f);
         snap.local_yaw = 35.0f;
     }
@@ -676,6 +697,35 @@ int main(int argc, char** argv) {
     // 1.19.0: s1mple has 23 health, so show the low HP chip fully faded in.
     anim.players[1].chip_alpha[9] = 1.0f;
     anim.players[1].chip_slide[9] = 1.0f;
+    if (damage_numbers) {
+        // 1.22.0: s1mple just took 37 damage; freeze the number mid-float.
+        anim.players[1].damage_age = 0.4f;
+    }
+    if (projectile_trails) {
+        // 1.22.0: trails behind the two grenades, newest point first.
+        WorldTrail& ht = anim.world_trails[0];
+        ht.id = 1001;
+        ht.kind = WorldKind::HE;
+        ht.count = 6;
+        ht.timer = 0.0f;
+        for (int t = 0; t < 6; ++t) {
+            const float s = static_cast<float>(t) / 5.0f;
+            const float px = 560.0f + 340.0f * s;
+            const float py = 580.0f - 160.0f * s - 120.0f * std::sin(3.14159265f * s);
+            ht.pts[t] = world_at(px, py, 20.0f);
+        }
+        WorldTrail& ft = anim.world_trails[1];
+        ft.id = 1002;
+        ft.kind = WorldKind::Flash;
+        ft.count = 5;
+        ft.timer = 0.0f;
+        for (int t = 0; t < 5; ++t) {
+            const float s = static_cast<float>(t) / 4.0f;
+            const float px = 1440.0f + 210.0f * s;
+            const float py = 460.0f - 160.0f * s - 80.0f * std::sin(3.14159265f * s);
+            ft.pts[t] = world_at(px, py, 20.0f);
+        }
+    }
     if (last_seen) {
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
             const PlayerEsp& p = snap.players[i];

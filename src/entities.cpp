@@ -104,6 +104,7 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
         if (!proc.read(scene + off.sceneOrigin, origin) || !sane_vec(origin)) continue;
         WorldEsp w{};
         w.kind = e.kind;
+        w.id = e.addr;
         w.origin = origin;
         if (e.kind == WorldKind::Weapon) {
             copy_text(e.label, w.label, sizeof(w.label));

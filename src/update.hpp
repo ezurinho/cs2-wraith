@@ -10,7 +10,7 @@
 namespace wraith {
 
 #ifndef CS2_WRAITH_VERSION
-#define CS2_WRAITH_VERSION "1.21.0"
+#define CS2_WRAITH_VERSION "1.22.0"
 #endif
 
 // 1.3.0: auto-update. The app checks the latest GitHub release, downloads the

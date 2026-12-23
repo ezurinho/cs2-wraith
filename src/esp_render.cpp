@@ -980,6 +980,20 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
 
     if (cfg.name) draw_name_pill(g, fonts, p.name, accent, text, alpha, cx, top - 8.0f);
 
+    // 1.22.0: floating damage number when this enemy lost health.
+    if (cfg.damage_numbers && a.damage_show && a.damage_amount > 0) {
+        const float da = damage_popup_alpha(a.damage_age);
+        if (da > 0.01f) {
+            const float rise = damage_popup_rise(a.damage_age);
+            const float py = top - (cfg.name ? 36.0f : 18.0f) - rise;
+            const std::wstring dl = damage_popup_label(a.damage_amount);
+            const SizeF ds = measure_text(g, dl, fonts.name);
+            const EspRect dr{cx - ds.Width * 0.5f - 4.0f, py - 9.0f, ds.Width + 8.0f, 18.0f};
+            draw_text(g, dl, fonts.name, rgba(Rgba{255, 128, 96, 255}, alpha * da), dr,
+                      StringAlignmentCenter, StringAlignmentCenter);
+        }
+    }
+
     float info_bottom = top + height + (ammo_on ? 5.0f : 0.0f);
     const std::vector<InfoSegment> segs = info_segments(p, cfg, units_to_meters(dist));
     if (!segs.empty()) {
@@ -1069,6 +1083,23 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
                 stroke_round(g, pen, EspRect{pill.x + 0.5f, pill.y + 0.5f, pill.w - 1.0f, pill.h - 1.0f},
                              chip_h * 0.5f);
                 draw_chip_icon(g, c.def->icon, pill.x + chip_pad + icon_r, pill.y + chip_h * 0.5f, icon_r, cc, ca);
+                // 1.22.0: defuse progress ring around the DEFUSING chip icon.
+                if (c.def->slot == 2) {
+                    const float dp = defuse_ring_progress(snap.bomb, snap.curtime);
+                    if (dp >= 0.0f) {
+                        const float ix = pill.x + chip_pad + icon_r;
+                        const float iy = pill.y + chip_h * 0.5f;
+                        const float rr = icon_r + 2.2f;
+                        Pen track(rgba(cc, ca * 0.25f), 1.4f);
+                        g.DrawEllipse(&track, ix - rr, iy - rr, rr * 2.0f, rr * 2.0f);
+                        if (dp > 0.005f) {
+                            Pen arc(rgba(cc, ca * 0.95f), 1.8f);
+                            arc.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                            g.DrawArc(&arc, ix - rr, iy - rr, rr * 2.0f, rr * 2.0f, -90.0f,
+                                      360.0f * dp);
+                        }
+                    }
+                }
                 draw_text(g, c.def->label, fonts.chip, rgba(cc, ca),
                           EspRect{pill.x + chip_pad + icon_r * 2.0f + icon_gap, pill.y, c.w, chip_h},
                           StringAlignmentNear, StringAlignmentCenter);
@@ -1892,6 +1923,38 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
                 g.FillEllipse(&dot, sp.x - rpx, sp.y - rpx, rpx * 2.0f, rpx * 2.0f);
                 Pen dp(rgba(fc, 0.55f), 1.2f);
                 g.DrawEllipse(&dp, sp.x - rpx, sp.y - rpx, rpx * 2.0f, rpx * 2.0f);
+            }
+        }
+    }
+
+    // 1.22.0: fading trail behind each grenade in the air.
+    if (cfg.projectile_trails) {
+        for (const WorldTrail& wt : anim.world_trails) {
+            if (wt.id == 0 || wt.count < 2) continue;
+            const float base_alpha = clamp01(1.0f - wt.hold / kWorldTrailHoldSeconds);
+            if (base_alpha <= 0.01f) continue;
+            const Rgba c = world_color(wt.kind);
+            PointF pts[kMaxWorldTrailPoints];
+            bool ok[kMaxWorldTrailPoints]{};
+            const int n = std::min(wt.count, kMaxWorldTrailPoints);
+            for (int p = 0; p < n; ++p) {
+                Vec2 sp{};
+                ok[p] = snap.view.world_to_screen(wt.pts[p], W, H, sp);
+                pts[p] = PointF(sp.x, sp.y);
+            }
+            for (int p = 0; p + 1 < n; ++p) {
+                if (!ok[p] || !ok[p + 1]) continue;
+                const float fade = 1.0f - static_cast<float>(p) / static_cast<float>(kMaxWorldTrailPoints);
+                Pen seg(rgba(c, base_alpha * (0.10f + 0.45f * fade)), 1.8f);
+                seg.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+                g.DrawLine(&seg, pts[p].X, pts[p].Y, pts[p + 1].X, pts[p + 1].Y);
+            }
+            for (int p = 0; p < n; ++p) {
+                if (!ok[p]) continue;
+                const float fade = 1.0f - static_cast<float>(p) / static_cast<float>(kMaxWorldTrailPoints);
+                const float r = 1.5f + 1.3f * fade;
+                SolidBrush dot(rgba(c, base_alpha * (0.15f + 0.55f * fade)));
+                g.FillEllipse(&dot, pts[p].X - r, pts[p].Y - r, r * 2.0f, r * 2.0f);
             }
         }
     }

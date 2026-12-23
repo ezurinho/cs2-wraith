@@ -93,6 +93,7 @@ enum class WorldKind : uint8_t {
 
 struct WorldEsp {
     WorldKind kind = WorldKind::Smoke;
+    uintptr_t id = 0;  // 1.22.0: entity address, used to follow a grenade trail
     Vec3 origin{};
     float detonate_time = 0.0f;  // projectile: game time when it pops
     int effect_tick = 0;         // smoke / fire tick begin
