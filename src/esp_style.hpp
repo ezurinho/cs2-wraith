@@ -63,6 +63,8 @@ inline Config effective_config(const Config& cfg) {
     out.radar_square = false;
     out.focus_target = false;
     out.distance_fade = false;
+    out.crosshair_fade = false;
+    out.far_dot = false;
     return out;
 }
 
@@ -85,6 +87,21 @@ inline float distance_fade_alpha(float dist, float max_dist) {
     const float t = (dist - start) / (max_dist - start);
     return 1.0f + (kFadeMinAlpha - 1.0f) * t;
 }
+
+// 1.21.0: fade a player's ESP near the crosshair so it does not cover your aim.
+inline constexpr float kCrosshairFadeRadius = 90.0f;
+inline constexpr float kCrosshairMinAlpha = 0.22f;
+
+inline float crosshair_fade_alpha(float dist, float radius = kCrosshairFadeRadius) {
+    if (!(radius > 0.0f)) return 1.0f;
+    if (!(dist < radius)) return 1.0f;
+    if (!(dist > 0.0f)) return kCrosshairMinAlpha;
+    const float t = dist / radius;
+    return kCrosshairMinAlpha + (1.0f - kCrosshairMinAlpha) * t;
+}
+
+// 1.21.0: very small boxes draw as a dot and the name.
+inline constexpr float kFarDotHeight = 24.0f;
 
 inline Rgba blend_color(const Rgba& a, const Rgba& b, float t) {
     t = clamp01(t);
@@ -206,14 +223,14 @@ inline std::wstring edge_arrow_label(const char* name, float dist) {
 struct ChipDef {
     std::wstring label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash
 };
 
 // 1.19.0: a player at or under this health gets the LOW chip.
 inline constexpr int kLowHealth = 25;
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[12], bool aim_enabled = true) {
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[13], bool aim_enabled = true) {
     if (!enabled) return 0;
     int n = 0;
     if (p.flashed) out[n++] = ChipDef{flash_chip_label(p.flash_remaining), Rgba{255, 190, 74, 255}, 0, 0};
@@ -239,6 +256,9 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[12], bool 
     if (p.behind_smoke) out[n++] = ChipDef{L"SMOKE", Rgba{196, 210, 228, 255}, 10, 11};
     if (p.refire_remaining > 0.05f) {
         out[n++] = ChipDef{refire_chip_label(p.refire_remaining), Rgba{255, 196, 110, 255}, 11, 12};
+    }
+    if (p.armor <= 0 && p.health > 0) {
+        out[n++] = ChipDef{L"NO ARMOR", Rgba{169, 199, 232, 255}, 12, 13};
     }
     return n;
 }
@@ -735,6 +755,14 @@ inline bool radar_label_overlap(const EspRect& a, const EspRect& b) {
            a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
 }
 
+// 1.21.0: radar timer text box under the icon, or above it when it would
+// overlap another label.
+inline EspRect radar_timer_rect(float dot_x, float dot_y, float icon_r, float text_w,
+                                bool above) {
+    const float y = above ? dot_y - icon_r - 13.0f : dot_y + icon_r + 1.0f;
+    return EspRect{dot_x - text_w * 0.5f, y, text_w, 12.0f};
+}
+
 // 1.12.0: tip of the short look tick on the radar. The tick points the way
 // the player faces, using the same rotation as radar_point.
 inline RadarPoint radar_look_tip(const RadarPoint& dot, float yaw_used, float player_yaw,
@@ -763,8 +791,8 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[12] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    float chip_slide[12] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_alpha[13] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    float chip_slide[13] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     float refire_until = -1000.0f;  // 1.20.0: game time when the gun can shoot again
     float sound_pulse = 0.0f;  // 1.14.0: footstep ring, 1 -> 0
     float last_emit_sound = 0.0f;
@@ -933,12 +961,13 @@ struct EspAnimator {
                 a.trail_timer = 0.0f;
             }
 
-            const bool flags[12] = {p.flashed, p.scoped, p.defusing,
+            const bool flags[13] = {p.flashed, p.scoped, p.defusing,
                                     p.reloading || p.stealth_reload, p.has_c4 || p.planting,
                                     p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking,
                                     p.health > 0 && p.health <= kLowHealth,
-                                    a.player.behind_smoke, a.player.refire_remaining > 0.05f};
-            for (int c = 0; c < 12; ++c) {
+                                    a.player.behind_smoke, a.player.refire_remaining > 0.05f,
+                                    p.armor <= 0 && p.health > 0};
+            for (int c = 0; c < 13; ++c) {
                 const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
                                        : (cfg.status_flags && flags[c]);
                 const float target = on ? 1.0f : 0.0f;
@@ -969,7 +998,7 @@ struct EspAnimator {
             a.alpha = exp_approach(a.alpha, 0.0f, dt, 0.085f);
             a.fire_glow *= std::exp(-dt / 0.16f);
             a.sound_pulse = std::max(0.0f, a.sound_pulse - dt / 0.7f);
-            for (int c = 0; c < 12; ++c) {
+            for (int c = 0; c < 13; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }

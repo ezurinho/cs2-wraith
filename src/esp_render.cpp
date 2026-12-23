@@ -336,6 +336,16 @@ void draw_chip_icon(Graphics& g, int icon, float cx, float cy, float r, const Rg
             g.FillPolygon(&br, tip, 3);
             break;
         }
+        case 13: {  // no armor: shield with a slash
+            const float s = r * 0.82f;
+            PointF shield[5] = {PointF(cx - s, cy - s * 0.78f), PointF(cx + s, cy - s * 0.78f),
+                                PointF(cx + s * 0.86f, cy + s * 0.12f), PointF(cx, cy + s),
+                                PointF(cx - s * 0.86f, cy + s * 0.12f)};
+            pen.SetLineJoin(LineJoinRound);
+            g.DrawPolygon(&pen, shield, 5);
+            g.DrawLine(&pen, cx - s * 0.86f, cy - s * 0.92f, cx + s * 0.86f, cy + s * 0.92f);
+            break;
+        }
         default: {
             g.FillEllipse(&br, cx - r * 0.5f, cy - r * 0.5f, r, r);
             break;
@@ -735,16 +745,39 @@ void draw_corners(Graphics& g, const Pen& pen, float left, float top, float widt
     g.DrawLine(&pen, left + width, top + height - arm, left + width, top + height);
 }
 
+// 1.21.0: name pill with a small team dot and the player name.
+void draw_name_pill(Graphics& g, const RenderFonts& fonts, const char* name, const Rgba& accent,
+                    const Rgba& text, float alpha, float cx, float bottom_y) {
+    if (!name || name[0] == '\0') return;
+    const std::wstring wname = widen_ascii(name);
+    const SizeF ts = measure_text(g, wname, fonts.name);
+    const float dot = 4.0f;
+    const float pill_w = std::min(ts.Width + 14.0f + dot + 6.0f, 250.0f);
+    const EspRect pill{cx - pill_w * 0.5f, bottom_y - 20.0f, pill_w, 20.0f};
+    draw_pill(g, pill, 6.0f, alpha, accent, 0.35f);
+    SolidBrush db(rgba(accent, alpha));
+    g.FillEllipse(&db, pill.x + 7.0f, pill.y + (pill.h - dot) * 0.5f, dot, dot);
+    draw_text(g, wname, fonts.name, rgba(text, alpha),
+              EspRect{pill.x + 7.0f + dot + 6.0f, pill.y, pill.w - (7.0f + dot + 6.0f) - 7.0f, pill.h},
+              StringAlignmentCenter, StringAlignmentCenter, true, true);
+}
+
 void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, const PlayerAnim& a,
                         const RenderFonts& fonts, float W, float H, float time, bool animate) {
     const PlayerEsp& p = a.player;
+    const BoxGeometry& b = a.box;
     const float dist = distance_3d(p.origin, snap.local_origin);
     // 1.20.0: fade far players down to 40% near the max distance.
     const float fade = cfg.distance_fade ? distance_fade_alpha(dist, cfg.max_distance) : 1.0f;
-    const float alpha = a.alpha * fade;
+    // 1.21.0: fade a player's ESP near the crosshair.
+    const float cross_fade =
+        cfg.crosshair_fade
+            ? crosshair_fade_alpha(std::hypot(b.left + b.width * 0.5f - W * 0.5f,
+                                              b.top + b.height * 0.5f - H * 0.5f))
+            : 1.0f;
+    const float alpha = a.alpha * fade * cross_fade;
     if (alpha <= 0.01f) return;
 
-    const BoxGeometry& b = a.box;
     const float left = b.left;
     const float top = b.top;
     const float width = b.width;
@@ -755,6 +788,19 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     const Rgba accent = blend_color(base, cfg.visible_color, a.spotted_mix);
     const Rgba text = cfg.text_color;
     const Rgba muted = muted_text(cfg);
+
+    // 1.21.0: very far players draw as a small dot and the name only.
+    if (cfg.far_dot && height < kFarDotHeight) {
+        const float cy = top + height * 0.5f;
+        SolidBrush halo(rgba(accent, alpha * 0.22f));
+        g.FillEllipse(&halo, cx - 8.0f, cy - 8.0f, 16.0f, 16.0f);
+        SolidBrush dot(rgba(accent, alpha));
+        g.FillEllipse(&dot, cx - 4.0f, cy - 4.0f, 8.0f, 8.0f);
+        Pen ring(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 1.2f);
+        g.DrawEllipse(&ring, cx - 4.0f, cy - 4.0f, 8.0f, 8.0f);
+        if (cfg.name) draw_name_pill(g, fonts, p.name, accent, text, alpha, cx, cy - 10.0f);
+        return;
+    }
 
     // 1.10.0: short line from the player's eyes showing where they look.
     if (cfg.look_lines && p.has_angles) {
@@ -932,19 +978,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         draw_ammo_bar(g, track, ammo_frac(p.clip, max_clip), ammo_color(p.clip, max_clip), alpha);
     }
 
-    if (cfg.name && p.name[0] != '\0') {
-        const std::wstring wname = widen_ascii(p.name);
-        const SizeF ts = measure_text(g, wname, fonts.name);
-        const float dot = 4.0f;
-        const float pill_w = std::min(ts.Width + 14.0f + dot + 6.0f, 250.0f);
-        const EspRect pill{cx - pill_w * 0.5f, top - 8.0f - 20.0f, pill_w, 20.0f};
-        draw_pill(g, pill, 6.0f, alpha, accent, 0.35f);
-        SolidBrush db(rgba(accent, alpha));
-        g.FillEllipse(&db, pill.x + 7.0f, pill.y + (pill.h - dot) * 0.5f, dot, dot);
-        draw_text(g, wname, fonts.name, rgba(text, alpha),
-                  EspRect{pill.x + 7.0f + dot + 6.0f, pill.y, pill.w - (7.0f + dot + 6.0f) - 7.0f, pill.h},
-                  StringAlignmentCenter, StringAlignmentCenter, true, true);
-    }
+    if (cfg.name) draw_name_pill(g, fonts, p.name, accent, text, alpha, cx, top - 8.0f);
 
     float info_bottom = top + height + (ammo_on ? 5.0f : 0.0f);
     const std::vector<InfoSegment> segs = info_segments(p, cfg, units_to_meters(dist));
@@ -991,7 +1025,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     }
 
     if (cfg.status_flags) {
-        ChipDef chips[12];
+        ChipDef chips[13];
         const int n = player_chips(p, true, chips, cfg.aim_warning);
         struct ChipLayout {
             const ChipDef* def;
@@ -1478,6 +1512,13 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     // 1.12.0: radar names skip the local arrow, the dots and the bomb.
     std::vector<EspRect> taken;
     taken.push_back(EspRect{cx - 8.0f, cy - 8.0f, 16.0f, 16.0f});
+    // 1.21.0: timer labels skip other labels and move above the icon.
+    auto label_free = [&](const EspRect& box) {
+        for (const EspRect& t : taken) {
+            if (radar_label_overlap(box, t)) return false;
+        }
+        return true;
+    };
 
     // World entities: smokes and fires as soft circles, the rest as dots.
     for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
@@ -1510,16 +1551,20 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             Pen wp(rgba(Rgba{255, 70, 60, 255}, alpha * (0.55f + 0.45f * pulse)), 1.4f);
             g.DrawEllipse(&wp, rp.x - rr, rp.y - rr, rr * 2.0f, rr * 2.0f);
         }
-        // 1.17.0: seconds left under smoke and fire icons.
+        // 1.17.0: seconds left under smoke and fire icons. 1.21.0: move the
+        // text above the icon when it would overlap another label.
         if (cfg.radar_timers && (w.kind == WorldKind::Smoke || w.kind == WorldKind::Fire)) {
             const float left = world_time_left(w, snap.curtime);
             if (left > 0.0f) {
                 const std::wstring tt = radar_timer_text(left);
                 const SizeF ts = measure_text(g, tt, fonts.chip);
-                const EspRect tr{rp.x - ts.Width * 0.5f, rp.y + icon_r + 1.0f, ts.Width, 12.0f};
-                draw_text(g, tt, fonts.chip, rgba(lighten(c, 0.35f), alpha * 0.95f), tr,
-                          StringAlignmentCenter, StringAlignmentCenter);
-                taken.push_back(tr);
+                EspRect tr = radar_timer_rect(rp.x, rp.y, icon_r, ts.Width, false);
+                if (!label_free(tr)) tr = radar_timer_rect(rp.x, rp.y, icon_r, ts.Width, true);
+                if (label_free(tr)) {
+                    draw_text(g, tt, fonts.chip, rgba(lighten(c, 0.35f), alpha * 0.95f), tr,
+                              StringAlignmentCenter, StringAlignmentCenter);
+                    taken.push_back(tr);
+                }
             }
         }
     }
@@ -1542,12 +1587,17 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             Pen pen(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 1.2f);
             g.DrawEllipse(&pen, rp.x - 4.0f, rp.y - 4.0f, 8.0f, 8.0f);
             taken.push_back(EspRect{rp.x - 8.0f, rp.y - 8.0f, 16.0f, 16.0f});
-            // 1.17.0: seconds left under the bomb dot.
+            // 1.17.0: seconds left under the bomb dot. 1.21.0: move the text
+            // above the dot when it would overlap another label.
             if (cfg.radar_timers && !defused) {
                 const float left = std::max(0.0f, snap.bomb.blow_time - snap.curtime);
                 const std::wstring tt = radar_timer_text(left);
                 const SizeF ts = measure_text(g, tt, fonts.chip);
-                const EspRect tr{rp.x - ts.Width * 0.5f, rp.y + 8.0f, ts.Width, 12.0f};
+                EspRect tr = radar_timer_rect(rp.x, rp.y, 8.0f, ts.Width, false);
+                if (!label_free(tr)) {
+                    const EspRect up = radar_timer_rect(rp.x, rp.y, 8.0f, ts.Width, true);
+                    if (label_free(up)) tr = up;
+                }
                 draw_text(g, tt, fonts.chip, rgba(lighten(bc, 0.35f), alpha * 0.95f), tr,
                           StringAlignmentCenter, StringAlignmentCenter);
                 taken.push_back(tr);

@@ -246,6 +246,8 @@ int main(int argc, char** argv) {
     bool smoke_chip = false;
     bool refire = false;
     bool distance_fade = false;
+    bool crosshair_fade = false;
+    bool far_dot = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -300,6 +302,8 @@ int main(int argc, char** argv) {
         else if (a == "--smoke") smoke_chip = true;
         else if (a == "--refire") refire = true;
         else if (a == "--distance-fade") distance_fade = true;
+        else if (a == "--crosshair-fade") crosshair_fade = true;
+        else if (a == "--far-dot") far_dot = true;
         else out_path = a;
     }
 
@@ -323,7 +327,7 @@ int main(int argc, char** argv) {
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
         ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health ||
         trails || nade_warning || last_seen || radar_square || focus_target || smoke_chip || refire ||
-        distance_fade) {
+        distance_fade || crosshair_fade || far_dot) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -357,6 +361,8 @@ int main(int argc, char** argv) {
         cfg.distance = false;
         cfg.area_effects = false;
     }
+    if (crosshair_fade) cfg.crosshair_fade = true;
+    if (far_dot) cfg.far_dot = true;
     if (kit) {
         cfg.grenades = false;
     }
@@ -634,6 +640,12 @@ int main(int argc, char** argv) {
         snap.world[snap.world_count++] = s;
     }
     if (refire) snap.players[1].firing = true;
+    if (far_dot) {
+        // 1.21.0: a far player with a tiny box draws as a dot and the name.
+        PlayerEsp tiny_player = make_player(8, "far-away", "AK-47", 30, 100, 100, 3, false,
+                                            1420.0f, 470.0f, 490.0f, 70.0f);
+        snap.players[snap.player_count++] = tiny_player;
+    }
     EspAnimator anim;
     if (idle) {
         for (int i = 0; i < 20; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
