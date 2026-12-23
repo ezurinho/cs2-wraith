@@ -366,6 +366,12 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
     if (proc.read(local_pawn + off.pawnDefusing, local_defusing)) {
         out.local_defusing = local_defusing != 0;
     }
+    if (off.havePawnOnGround) {
+        uint8_t local_ground = 1;
+        if (proc.read(local_pawn + off.pawnOnGround, local_ground)) {
+            out.local_on_ground = local_ground != 0;
+        }
+    }
     uintptr_t local_scene = 0;
     if (proc.read(local_pawn + off.pawnSceneNode, local_scene) && local_scene != 0) {
         proc.read(local_scene + off.sceneOrigin, out.local_origin);
@@ -566,6 +572,25 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         uintptr_t money_services = 0;
         if (proc.read(controller + off.controllerMoneyServices, money_services) && money_services != 0) {
             proc.read(money_services + off.moneyAccount, p.money);
+        }
+        if (off.haveActionTracking && off.haveMatchStats && off.haveMatchKills &&
+            off.haveMatchDeaths && off.haveMatchAssists) {
+            uintptr_t tracking = 0;
+            if (proc.read(controller + off.actionTracking, tracking) && tracking != 0) {
+                const uintptr_t stats = tracking + off.matchStats;
+                int kills = -1;
+                int deaths = -1;
+                int assists = -1;
+                if (proc.read(stats + off.matchKills, kills) &&
+                    proc.read(stats + off.matchDeaths, deaths) &&
+                    proc.read(stats + off.matchAssists, assists) &&
+                    kills >= 0 && kills <= 9999 && deaths >= 0 && deaths <= 9999 &&
+                    assists >= 0 && assists <= 9999) {
+                    p.kills = kills;
+                    p.deaths = deaths;
+                    p.assists = assists;
+                }
+            }
         }
 
         uintptr_t weapons = 0;

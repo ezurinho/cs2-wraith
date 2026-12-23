@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-23T17:38:28Z",
+  "generated_utc": "2026-12-23T18:20:05Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -61,6 +61,11 @@
     "C_PlantedC4.m_bCannotBeDefused": 4796,
     "CCSPlayerController.m_bPawnHasDefuser": 2368,
     "CCSPlayerController.m_bPawnHasHelmet": 2369,
+    "CCSPlayerController.m_pActionTrackingServices": 2088,
+    "CCSPlayerController_ActionTrackingServices.m_matchStats": 168,
+    "CSPerRoundStats_t.m_iKills": 48,
+    "CSPerRoundStats_t.m_iDeaths": 52,
+    "CSPerRoundStats_t.m_iAssists": 56,
     "C_C4.m_bStartedArming": 8040,
     "C_C4.m_fArmedTime": 8044,
     "CEntityInstance.m_pEntity": 16,

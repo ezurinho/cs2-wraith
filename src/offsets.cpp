@@ -252,6 +252,13 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveWeaponList = pullFieldOptional(fields, "CPlayer_WeaponServices.m_hMyWeapons", weaponList);
     haveRagdollWeapon =
         pullFieldOptional(fields, "C_CSPlayerPawn.m_szRagdollDamageWeaponName", ragdollWeapon);
+    // 1.31.0: optional fields for match K/D/A in the info pill.
+    haveActionTracking =
+        pullFieldOptional(fields, "CCSPlayerController.m_pActionTrackingServices", actionTracking);
+    haveMatchStats = pullFieldOptional(fields, "CCSPlayerController_ActionTrackingServices.m_matchStats", matchStats);
+    haveMatchKills = pullFieldOptional(fields, "CSPerRoundStats_t.m_iKills", matchKills);
+    haveMatchDeaths = pullFieldOptional(fields, "CSPerRoundStats_t.m_iDeaths", matchDeaths);
+    haveMatchAssists = pullFieldOptional(fields, "CSPerRoundStats_t.m_iAssists", matchAssists);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

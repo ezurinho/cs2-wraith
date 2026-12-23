@@ -70,6 +70,8 @@ inline Config effective_config(const Config& cfg) {
     out.equipment = false;         // 1.30.0
     out.dropped_ammo = false;      // 1.30.0
     out.radar_enemy_fov = false;   // 1.30.0
+    out.clutch_esp = false;        // 1.31.0
+    out.player_stats = false;      // 1.31.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -378,6 +380,32 @@ inline float speed_graph_top(const float* samples, int count) {
     return std::ceil(wanted / 50.0f) * 50.0f;
 }
 
+// 1.31.0: jump stats for the movement HUD. Take-off speed and air gain stay
+// for 3 seconds after landing. Green for gain, red for loss.
+inline constexpr float kJumpHoldSeconds = 3.0f;
+
+inline bool jump_stats_show(bool airborne, float hold) {
+    return airborne || hold > 0.0f;
+}
+
+inline std::wstring jump_takeoff_text(float speed) {
+    if (!(speed > 0.0f) || !std::isfinite(speed)) speed = 0.0f;
+    return L"TAKEOFF " + speed_digits(speed);
+}
+
+inline std::wstring jump_gain_text(float gain) {
+    if (!std::isfinite(gain)) gain = 0.0f;
+    const int g = static_cast<int>(gain >= 0.0f ? gain + 0.5f : gain - 0.5f);
+    if (g > 0) return L"+" + std::to_wstring(g);
+    return std::to_wstring(g);
+}
+
+inline Rgba jump_gain_color(float gain) {
+    if (gain > 0.5f) return Rgba{86, 224, 122, 255};
+    if (gain < -0.5f) return Rgba{255, 90, 90, 255};
+    return Rgba{170, 180, 196, 255};
+}
+
 // 1.22.0: projectile trails. A grenade in the air leaves a short fading line.
 inline constexpr int kMaxWorldTrails = 12;
 inline constexpr int kMaxWorldTrailPoints = 8;
@@ -640,6 +668,12 @@ inline Rgba equipment_color(EquipKind kind) {
     return Rgba{255, 255, 255, 255};
 }
 
+inline std::wstring player_stats_text(int kills, int deaths, int assists) {
+    if (kills < 0 || deaths < 0 || assists < 0) return L"";
+    return L"K " + std::to_wstring(kills) + L" D " + std::to_wstring(deaths) + L" A " +
+           std::to_wstring(assists);
+}
+
 inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& cfg, float dist) {
     std::vector<InfoSegment> out;
     if (cfg.weapon && p.weapon[0] != '\0') {
@@ -675,6 +709,10 @@ inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& 
         wchar_t buf[32]{};
         std::swprintf(buf, 32, L"%dms", p.ping);
         out.push_back({buf, InfoRole::Muted});
+    }
+    if (cfg.player_stats) {
+        const std::wstring stats = player_stats_text(p.kills, p.deaths, p.assists);
+        if (!stats.empty()) out.push_back({stats, InfoRole::Accent});
     }
     return out;
 }
@@ -1373,6 +1411,18 @@ inline void match_alive_counts(const Snapshot& snap, int& t, int& ct) {
     }
 }
 
+// 1.31.0: clutch ESP. True when the local player is alive and is the last
+// alive player on their team, with at least one enemy alive.
+inline bool is_clutch(const Snapshot& snap) {
+    if (!snap.local_alive) return false;
+    int t = 0;
+    int ct = 0;
+    match_alive_counts(snap, t, ct);
+    if (snap.local_team == 2) return t == 1 && ct >= 1;
+    if (snap.local_team == 3) return ct == 1 && t >= 1;
+    return false;
+}
+
 // 1.29.0: event log card. Keeps the last 6 seconds of round, bomb and death
 // events, newest first, up to 5 rows.
 inline constexpr int kEventLogMax = 5;
@@ -1581,6 +1631,12 @@ struct EspAnimator {
     float speed_graph[kSpeedSamples]{};
     int speed_graph_count = 0;
     float speed_sample_timer = 0.0f;
+    // 1.31.0: jump stats for the movement HUD.
+    bool jump_airborne = false;
+    bool jump_initialized = false;
+    float jump_takeoff_speed = 0.0f;
+    float jump_gain = 0.0f;
+    float jump_hold = 0.0f;
     // 1.25.0: crosshair hitmarker for the last hit on an enemy.
     bool hitmarker_show = false;
     float hitmarker_age = 0.0f;
@@ -1621,6 +1677,7 @@ struct EspAnimator {
         time += dt;
         std::array<bool, kMaxPlayers> seen{};
         const bool draw_enabled = snap.in_game && cfg.enabled;
+        const bool clutch = cfg.clutch_esp && is_clutch(snap);
         const bool paused = snap.in_game && !cfg.enabled;
         paused_alpha = animate ? exp_approach(paused_alpha, paused ? 1.0f : 0.0f, dt, 0.08f)
                                : (paused ? 1.0f : 0.0f);
@@ -1801,9 +1858,10 @@ struct EspAnimator {
                                    snap.view.world_to_screen(p.head, W, H, eye);
             const BoxGeometry box = projected ? compute_box(feet, eye, W, H) : BoxGeometry{};
             const bool heard = cfg.sound_arrows && sound_pulse[idx] > 0.01f;
-            const bool known = legit_known(p, sound_pulse[idx], cfg.legit_mode);
+            const bool known = legit_known(p, sound_pulse[idx], cfg.legit_mode && !clutch);
             const bool arrow_wanted = draw_enabled && in_range && !p.teammate && cfg.show_enemies &&
-                                      known && (!cfg.spotted_only || p.spotted || heard) && !box.visible;
+                                      known && (!cfg.spotted_only || clutch || p.spotted || heard) &&
+                                      !box.visible;
             arrow_seen[p.index] = true;
             if (!animate) {
                 arrow_alpha[p.index] = arrow_wanted ? 1.0f : 0.0f;
@@ -1815,7 +1873,7 @@ struct EspAnimator {
             if (p.teammate && !cfg.show_team) continue;
             if (!p.teammate && !cfg.show_enemies) continue;
             if (!in_range) continue;
-            if (cfg.spotted_only && !p.teammate && !p.spotted) continue;
+            if (cfg.spotted_only && !p.teammate && !p.spotted && !clutch) continue;
             if (!known) continue;
             if (!projected || !box.visible) continue;
 
@@ -2010,6 +2068,7 @@ struct EspAnimator {
         }
 
         // 1.25.0: local player speed and the 3 s graph for the movement HUD.
+        // 1.31.0: jump take-off speed, air gain and the 3 s hold after landing.
         if (draw_enabled && snap.has_local) {
             const float raw_speed = local_speed_tracker.push(snap.local_origin, snap.curtime);
             local_speed = animate ? exp_approach(local_speed, raw_speed, dt, 0.05f) : raw_speed;
@@ -2023,11 +2082,42 @@ struct EspAnimator {
                     speed_graph[kSpeedSamples - 1] = local_speed;
                 }
             }
+            if (!snap.local_alive) {
+                jump_airborne = false;
+                jump_initialized = false;
+                jump_takeoff_speed = 0.0f;
+                jump_gain = 0.0f;
+                jump_hold = 0.0f;
+            } else if (!jump_initialized) {
+                jump_initialized = true;
+                jump_airborne = !snap.local_on_ground;
+                if (jump_airborne) jump_takeoff_speed = local_speed;
+                jump_gain = 0.0f;
+                jump_hold = 0.0f;
+            } else if (jump_airborne && snap.local_on_ground) {
+                jump_airborne = false;
+                jump_hold = kJumpHoldSeconds;
+            } else if (!jump_airborne && !snap.local_on_ground) {
+                jump_airborne = true;
+                jump_takeoff_speed = local_speed;
+                jump_gain = 0.0f;
+                jump_hold = 0.0f;
+            }
+            if (jump_airborne) {
+                jump_gain = local_speed - jump_takeoff_speed;
+            } else if (jump_hold > 0.0f) {
+                jump_hold = std::max(0.0f, jump_hold - dt);
+            }
         } else {
             local_speed_tracker.reset();
             local_speed = 0.0f;
             speed_graph_count = 0;
             speed_sample_timer = 0.0f;
+            jump_airborne = false;
+            jump_initialized = false;
+            jump_takeoff_speed = 0.0f;
+            jump_gain = 0.0f;
+            jump_hold = 0.0f;
         }
 
         // 1.22.0: projectile trails follow grenades in the air.

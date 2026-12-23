@@ -96,7 +96,10 @@ OPTIONAL_FIELDS = {
     # 1.30.0: weapon inventory for equipment icons.
     "CPlayer_WeaponServices": ("m_hMyWeapons",),
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
-    "CCSPlayerController": ("m_bPawnHasDefuser", "m_bPawnHasHelmet"),
+    "CCSPlayerController": ("m_bPawnHasDefuser", "m_bPawnHasHelmet", "m_pActionTrackingServices"),
+    # 1.31.0: match K/D/A for the info pill.
+    "CCSPlayerController_ActionTrackingServices": ("m_matchStats",),
+    "CSPerRoundStats_t": ("m_iKills", "m_iDeaths", "m_iAssists"),
     "C_C4": ("m_bStartedArming", "m_fArmedTime"),
     # 1.8.0: world entities (grenades, fire, dropped C4) and the entity name.
     "CEntityInstance": ("m_pEntity",),

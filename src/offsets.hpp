@@ -142,6 +142,17 @@ struct Offsets {
     uint32_t weaponList = 0;
     bool haveRagdollWeapon = false;
     uint32_t ragdollWeapon = 0;
+    // 1.31.0: optional fields — match K/D/A for the info pill.
+    bool haveActionTracking = false;
+    uint32_t actionTracking = 0;
+    bool haveMatchStats = false;
+    uint32_t matchStats = 0;
+    bool haveMatchKills = false;
+    uint32_t matchKills = 0;
+    bool haveMatchDeaths = false;
+    uint32_t matchDeaths = 0;
+    bool haveMatchAssists = false;
+    uint32_t matchAssists = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

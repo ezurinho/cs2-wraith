@@ -130,6 +130,9 @@ Snapshot make_scene(bool alt) {
     p1.has_kit = true;
     p1.has_helmet = true;
     p1.utility = kUtilHe | kUtilFlash | kUtilSmoke | kUtilKit;
+    p1.kills = 12;
+    p1.deaths = 8;
+    p1.assists = 3;
     add(p1);
     PlayerEsp p2 = make_player(1, "s1mple", "AWP", 5, 60, 80, 3, false, 760.0f, 330.0f, 600.0f, 41.0f);
     p2.weapon_id = 9;
@@ -137,6 +140,9 @@ Snapshot make_scene(bool alt) {
     p2.spotted = true;
     p2.scoped = true;
     p2.utility = kUtilFlash | kUtilSmoke;
+    p2.kills = 9;
+    p2.deaths = 5;
+    p2.assists = 2;
     add(p2);
     PlayerEsp p3 = make_player(2, "device", "M4A1-S", 20, 64, 100, 3, false, 1180.0f, 300.0f, 700.0f, 12.0f);
     p3.weapon_id = 60;
@@ -144,18 +150,27 @@ Snapshot make_scene(bool alt) {
     p3.defusing = true;
     p3.has_kit = true;
     p3.utility = kUtilSmoke | kUtilMolotov | kUtilKit;
+    p3.kills = 7;
+    p3.deaths = 6;
+    p3.assists = 4;
     add(p3);
     PlayerEsp p4 = make_player(3, "NiKo", "DEAGLE", 7, 45, 0, 3, false, 1620.0f, 420.0f, 620.0f, 33.0f);
     p4.weapon_id = 1;
     p4.reserve_ammo = 35;
     p4.flashed = true;
     p4.utility = kUtilHe | kUtilFlash;
+    p4.kills = 4;
+    p4.deaths = 9;
+    p4.assists = 1;
     add(p4);
     PlayerEsp p5 = make_player(4, "ropz", "C4", -1, 100, 0, 3, false, 980.0f, 520.0f, 590.0f, 52.0f);
     p5.weapon_id = 49;
     p5.has_c4 = true;
     p5.planting = true;
     p5.utility = kUtilC4 | kUtilSmoke;
+    p5.kills = 2;
+    p5.deaths = 7;
+    p5.assists = 0;
     add(p5);
 
     if (alt) {
@@ -164,6 +179,9 @@ Snapshot make_scene(bool alt) {
         tm.reserve_ammo = 100;
         tm.has_kit = true;
         tm.utility = kUtilFlash | kUtilSmoke | kUtilKit;
+        tm.kills = 6;
+        tm.deaths = 6;
+        tm.assists = 5;
         add(tm);
     }
 
@@ -290,6 +308,9 @@ int main(int argc, char** argv) {
     bool dropped_ammo = false;
     bool death_weapon = false;
     bool radar_enemy_fov = false;
+    bool jump = false;
+    bool clutch = false;
+    bool stats = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -391,6 +412,9 @@ int main(int argc, char** argv) {
             radar_fixed = true;
             radar_enemy_fov = true;
         }
+        else if (a == "--jump") jump = true;
+        else if (a == "--clutch") clutch = true;
+        else if (a == "--stats") stats = true;
         else out_path = a;
     }
 
@@ -418,7 +442,7 @@ int main(int argc, char** argv) {
         bomb_arrow || bullet_tracers || speed || hitmarker || radar_height || head_dot || velocity ||
         sound_arrows || legit_mode || heard_list || arrow_info || round_hud || round_freeze ||
         radar_sites || callout || air || plant_timer || radar_fov || event_log || reserve_ammo ||
-        equipment || dropped_ammo || death_weapon || radar_enemy_fov) {
+        equipment || dropped_ammo || death_weapon || radar_enemy_fov || jump || clutch || stats) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -439,7 +463,7 @@ int main(int argc, char** argv) {
     if (radar_names) cfg.radar_names = true;
     if (radar_health) cfg.radar_health = true;
     if (radar_height) cfg.radar_height = true;
-    if (speed) {
+    if (speed || jump) {
         cfg.movement_hud = true;
         cfg.player_speed = true;
     }
@@ -465,6 +489,12 @@ int main(int argc, char** argv) {
     if (equipment) cfg.equipment = true;
     if (dropped_ammo) cfg.dropped_ammo = true;
     if (radar_enemy_fov) cfg.radar_enemy_fov = true;
+    if (clutch) {
+        cfg.clutch_esp = true;
+        cfg.legit_mode = true;
+        cfg.spotted_only = true;
+    }
+    if (stats) cfg.player_stats = true;
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
     if (nade_warning) cfg.nade_warning = true;
@@ -957,9 +987,9 @@ int main(int argc, char** argv) {
         snap.players[0].firing = true;
         anim.update(snap, cfg, kW, kH, 0.016f);
     }
-    if (speed) {
+    if (speed || jump) {
         // 1.25.0: a 3 s speed graph and a few player speeds for the preview.
-        anim.local_speed = 247.0f;
+        anim.local_speed = jump ? 263.0f : 247.0f;
         anim.speed_graph_count = kSpeedSamples;
         for (int i = 0; i < kSpeedSamples; ++i) {
             const float t = static_cast<float>(i) / static_cast<float>(kSpeedSamples - 1);
@@ -972,6 +1002,13 @@ int main(int argc, char** argv) {
             PlayerAnim& a = anim.players[snap.players[i].index];
             a.speed = player_speeds[i];
             a.player.speed = player_speeds[i];
+        }
+        if (jump) {
+            anim.jump_initialized = true;
+            anim.jump_airborne = false;
+            anim.jump_takeoff_speed = 247.0f;
+            anim.jump_gain = 16.0f;
+            anim.jump_hold = 2.0f;
         }
     }
     if (event_log) {

@@ -1682,6 +1682,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     const float radius = r.w * 0.5f - 6.0f;
     const float range = std::max(1.0f, cfg.radar_range);
     const float yaw_used = radar_yaw(snap.local_yaw, cfg.radar_rotate);
+    const bool clutch = cfg.clutch_esp && is_clutch(snap);
     const bool square = cfg.radar_square;  // 1.19.0: square radar frame
     const float corner = square ? std::min(14.0f, r.w * 0.08f) : r.w * 0.5f;
 
@@ -1876,7 +1877,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     if (cfg.radar_last_seen && cfg.spotted_only && cfg.show_enemies) {
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
             const PlayerEsp& p = snap.players[i];
-            if (p.teammate || p.spotted) continue;
+            if (p.teammate || p.spotted || clutch) continue;
             if (p.index < 0 || p.index >= kMaxPlayers) continue;
             const LastSeen& ls = anim.last_seen[p.index];
             if (!ls.valid) continue;
@@ -1909,8 +1910,8 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         if (p.teammate && !cfg.show_team) continue;
         if (!p.teammate && !cfg.show_enemies) continue;
         const float pulse = (p.index >= 0 && p.index < kMaxPlayers) ? anim.sound_pulse[p.index] : 0.0f;
-        if (!legit_known(p, pulse, cfg.legit_mode)) continue;
-        if (cfg.spotted_only && !p.teammate && !p.spotted) continue;
+        if (!legit_known(p, pulse, cfg.legit_mode && !clutch)) continue;
+        if (cfg.spotted_only && !p.teammate && !p.spotted && !clutch) continue;
         const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, p.origin, range, square);
         if (!rp.show) continue;
         Rgba c = p.teammate ? cfg.team_color : cfg.enemy_color;
@@ -2240,7 +2241,8 @@ void draw_speed_hud(Graphics& g, const EspAnimator& anim, const Config& cfg,
                     const RenderFonts& fonts, float W, float H, float alpha) {
     if (alpha <= 0.01f) return;
     const float card_w = 252.0f;
-    const float card_h = 96.0f;
+    const bool show_jump = jump_stats_show(anim.jump_airborne, anim.jump_hold);
+    const float card_h = show_jump ? 114.0f : 96.0f;
     const float x = W * 0.5f - card_w * 0.5f;
     const float y = H - 22.0f - card_h;
     const EspRect card{x, y, card_w, card_h};
@@ -2273,10 +2275,22 @@ void draw_speed_hud(Graphics& g, const EspAnimator& anim, const Config& cfg,
               EspRect{right - ws.Width - 8.0f - ts.Width - 2.0f, y + 10.0f, ts.Width + 2.0f, 16.0f},
               StringAlignmentFar, StringAlignmentCenter, false);
 
+    if (show_jump) {
+        const std::wstring takeoff = jump_takeoff_text(anim.jump_takeoff_speed);
+        const std::wstring gain = L"GAIN " + jump_gain_text(anim.jump_gain);
+        const Rgba gain_color = jump_gain_color(anim.jump_gain);
+        draw_text(g, takeoff, fonts.chip, rgba(muted, alpha * 0.95f),
+                  EspRect{x + 14.0f, y + 38.0f, 120.0f, 16.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        draw_text(g, gain, fonts.chip, rgba(gain_color, alpha),
+                  EspRect{right - 100.0f, y + 38.0f, 100.0f, 16.0f}, StringAlignmentFar,
+                  StringAlignmentCenter, false);
+    }
+
     const float gx = x + 14.0f;
-    const float gy = y + 44.0f;
+    const float gy = show_jump ? y + 58.0f : y + 44.0f;
     const float gw = card_w - 28.0f;
-    const float gh = card_h - 44.0f - 12.0f;
+    const float gh = card_h - (gy - y) - 12.0f;
     const EspRect graph{gx, gy, gw, gh};
     SolidBrush gbg(Color(alpha_byte(0.30f * alpha), 8, 10, 16));
     fill_round(g, gbg, graph, 7.0f);

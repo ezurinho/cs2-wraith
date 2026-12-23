@@ -84,6 +84,8 @@ struct Config {
     bool equipment = false;      // 1.30.0: equipment icon row under the box (Advanced)
     bool dropped_ammo = false;   // 1.30.0: clip / reserve ammo on dropped weapon markers (Advanced)
     bool radar_enemy_fov = false;  // 1.30.0: enemy view cones on the radar (Advanced)
+    bool clutch_esp = false;       // 1.31.0: show all enemies when last alive on the team (Advanced)
+    bool player_stats = false;     // 1.31.0: K/D/A in the info pill (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

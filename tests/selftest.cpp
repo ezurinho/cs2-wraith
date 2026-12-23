@@ -3376,6 +3376,191 @@ __declspec(noinline) void test_radar_enemy_fov_round() {
           "rotating radar enemy cone turns with the enemy yaw");
 }
 
+// 1.31.0: jump stats, clutch ESP and player K/D/A.
+__declspec(noinline) void test_jump_stats_round() {
+    using namespace wraith;
+    check(kJumpHoldSeconds == 3.0f, "jump stats hold for 3 seconds");
+    check(!jump_stats_show(false, 0.0f) && jump_stats_show(true, 0.0f) &&
+              jump_stats_show(false, 0.1f),
+          "jump stats show in the air and while the hold lasts");
+    check(jump_takeoff_text(247.4f) == L"TAKEOFF 247" &&
+              jump_takeoff_text(0.0f) == L"TAKEOFF 0" &&
+              jump_takeoff_text(NAN) == L"TAKEOFF 0",
+          "jump take-off text");
+    check(jump_gain_text(16.0f) == L"+16" && jump_gain_text(-8.0f) == L"-8" &&
+              jump_gain_text(0.0f) == L"0" && jump_gain_text(0.4f) == L"0" &&
+              jump_gain_text(NAN) == L"0",
+          "jump gain text");
+    check(jump_gain_color(16.0f).g == 224 && jump_gain_color(-8.0f).r == 255 &&
+              jump_gain_color(0.0f).r == 170,
+          "jump gain color is green for gain and red for loss");
+
+    Config cfg;
+    cfg.movement_hud = true;
+    cfg.animations = false;
+    Snapshot snap;
+    snap.in_game = true;
+    snap.has_local = true;
+    snap.local_alive = true;
+    snap.local_team = 2;
+    snap.curtime = 1.0f;
+    snap.local_origin = Vec3{0.0f, 0.0f, 0.0f};
+    snap.local_on_ground = true;
+    EspAnimator anim;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.1f);
+    check(anim.jump_initialized && !anim.jump_airborne &&
+              !jump_stats_show(anim.jump_airborne, anim.jump_hold),
+          "jump stats start hidden on the ground");
+
+    snap.curtime = 1.1f;
+    snap.local_origin = Vec3{10.0f, 0.0f, 0.0f};
+    snap.local_on_ground = false;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.1f);
+    check(anim.jump_airborne && std::fabs(anim.jump_takeoff_speed - 100.0f) < 0.01f &&
+              jump_stats_show(anim.jump_airborne, anim.jump_hold),
+          "takeoff records the speed and shows the jump row");
+
+    snap.curtime = 1.2f;
+    snap.local_origin = Vec3{22.0f, 0.0f, 0.0f};
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.1f);
+    check(anim.jump_airborne && std::fabs(anim.jump_gain - 20.0f) < 0.01f,
+          "air gain is the speed change after takeoff");
+
+    snap.curtime = 1.3f;
+    snap.local_on_ground = true;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.1f);
+    check(!anim.jump_airborne && std::fabs(anim.jump_hold - 2.9f) < 0.01f &&
+              jump_stats_show(anim.jump_airborne, anim.jump_hold),
+          "landing keeps the jump stats for 3 seconds");
+
+    for (int i = 0; i < 30; ++i) {
+        snap.curtime += 0.1f;
+        anim.update(snap, cfg, 1920.0f, 1080.0f, 0.1f);
+    }
+    check(anim.jump_hold == 0.0f && !jump_stats_show(anim.jump_airborne, anim.jump_hold),
+          "jump stats hide after the 3 second hold");
+
+    snap.local_alive = false;
+    anim.update(snap, cfg, 1920.0f, 1080.0f, 0.1f);
+    check(!anim.jump_initialized && !anim.jump_airborne && anim.jump_hold == 0.0f,
+          "death resets the jump stats");
+}
+
+__declspec(noinline) void test_clutch_round() {
+    using namespace wraith;
+    Config defaults;
+    check(!defaults.clutch_esp && !defaults.player_stats, "1.31.0 flags are off by default");
+    Config simple;
+    simple.clutch_esp = true;
+    simple.player_stats = true;
+    const Config simple_eff = effective_config(simple);
+    check(!simple_eff.clutch_esp && !simple_eff.player_stats,
+          "simple mode hides the 1.31.0 extras");
+    simple.advanced_ui = true;
+    const Config adv = effective_config(simple);
+    check(adv.clutch_esp && adv.player_stats, "advanced mode keeps the 1.31.0 extras");
+
+    Snapshot snap;
+    snap.local_alive = true;
+    snap.local_team = 2;
+    snap.player_count = 1;
+    snap.players[0].team = 3;
+    snap.players[0].health = 100;
+    check(is_clutch(snap), "last alive player with an enemy alive is a clutch");
+    snap.players[1].team = 2;
+    snap.players[1].health = 100;
+    snap.player_count = 2;
+    check(!is_clutch(snap), "a living teammate turns the clutch off");
+    snap.player_count = 1;
+    snap.local_alive = false;
+    check(!is_clutch(snap), "a dead local player is not a clutch");
+    snap.local_alive = true;
+    snap.local_team = 3;
+    snap.players[0].team = 2;
+    check(is_clutch(snap), "CT last alive with a T alive is a clutch");
+    snap.local_team = 2;
+    snap.players[0].health = 0;
+    check(!is_clutch(snap), "no living enemy means no clutch");
+    snap.local_team = 0;
+    snap.players[0].health = 100;
+    check(!is_clutch(snap), "unknown local team means no clutch");
+
+    Config cfg;
+    cfg.enabled = true;
+    cfg.animations = false;
+    cfg.show_enemies = true;
+    cfg.legit_mode = true;
+    cfg.spotted_only = true;
+    cfg.clutch_esp = true;
+    cfg.max_distance = 5000.0f;
+    Snapshot scene;
+    scene.in_game = true;
+    scene.has_local = true;
+    scene.local_alive = true;
+    scene.local_team = 2;
+    scene.curtime = 10.0f;
+    scene.view.m[0] = scene.view.m[5] = scene.view.m[10] = scene.view.m[15] = 1.0f;
+    scene.player_count = 1;
+    PlayerEsp p{};
+    p.index = 0;
+    p.team = 3;
+    p.health = 100;
+    p.origin = Vec3{0.0f, 0.0f, 0.0f};
+    p.head = Vec3{0.0f, 0.6f, 0.0f};
+    std::snprintf(p.name, sizeof(p.name), "enemy");
+    scene.players[0] = p;
+    EspAnimator clutch_anim;
+    clutch_anim.update(scene, cfg, 1920.0f, 1080.0f, 0.1f);
+    check(clutch_anim.players[0].active && count_targets(clutch_anim) == 1,
+          "clutch ESP shows an unspotted enemy with legit and spotted-only on");
+    cfg.clutch_esp = false;
+    EspAnimator normal_anim;
+    normal_anim.update(scene, cfg, 1920.0f, 1080.0f, 0.1f);
+    check(!normal_anim.players[0].active && count_targets(normal_anim) == 0,
+          "without clutch ESP the same enemy stays hidden");
+}
+
+__declspec(noinline) void test_player_stats_round() {
+    using namespace wraith;
+    check(player_stats_text(12, 8, 3) == L"K 12 D 8 A 3", "player stats text");
+    check(player_stats_text(-1, 8, 3).empty() && player_stats_text(12, -1, 3).empty() &&
+              player_stats_text(12, 8, -1).empty(),
+          "missing player stats stay hidden");
+
+    PlayerEsp p{};
+    std::snprintf(p.weapon, sizeof(p.weapon), "AK-47");
+    p.weapon_id = 7;
+    p.clip = 30;
+    p.reserve_ammo = 90;
+    p.kills = 12;
+    p.deaths = 8;
+    p.assists = 3;
+    Config cfg;
+    cfg.weapon = true;
+    cfg.distance = true;
+    cfg.player_stats = false;
+    auto segs = info_segments(p, cfg, 24.0f);
+    bool has_stats = false;
+    for (const auto& seg : segs) {
+        if (seg.text == L"K 12 D 8 A 3") has_stats = true;
+    }
+    check(!has_stats, "player stats stay hidden when the flag is off");
+    cfg.player_stats = true;
+    segs = info_segments(p, cfg, 24.0f);
+    has_stats = false;
+    for (const auto& seg : segs) {
+        if (seg.text == L"K 12 D 8 A 3" && seg.role == InfoRole::Accent) has_stats = true;
+    }
+    check(has_stats, "player stats show in the info pill when the flag is on");
+    p.kills = -1;
+    segs = info_segments(p, cfg, 24.0f);
+    has_stats = false;
+    for (const auto& seg : segs) {
+        if (seg.text.find(L"K ") != std::wstring::npos) has_stats = true;
+    }
+    check(!has_stats, "missing K/D/A hides the stats segment");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -3474,6 +3659,12 @@ int main(int argc, char** argv) {
     // 1.30.0: weapon inventory and death weapon name fields.
     check(off.haveWeaponList && off.weaponList > 0, "weapon list offset present");
     check(off.haveRagdollWeapon && off.ragdollWeapon > 0, "ragdoll weapon name offset present");
+    // 1.31.0: match K/D/A fields.
+    check(off.haveActionTracking && off.actionTracking > 0, "action tracking offset present");
+    check(off.haveMatchStats && off.matchStats > 0, "match stats offset present");
+    check(off.haveMatchKills && off.matchKills > 0 && off.haveMatchDeaths && off.matchDeaths > 0 &&
+              off.haveMatchAssists && off.matchAssists > 0,
+          "match K/D/A offsets present");
     // An offsets file without the optional fields still loads, features off.
     {
         std::ifstream src(offsets_path);
@@ -3550,6 +3741,25 @@ int main(int argc, char** argv) {
                       !no_ragdoll_weapon.haveRagdollWeapon && no_ragdoll_weapon.haveRagdollOrigin,
                   "missing ragdoll weapon field loads with death weapon off");
         }
+        {
+            const std::string no_tracking_text =
+                strip_field(original, "CCSPlayerController.m_pActionTrackingServices");
+            const auto no_tracking_path = tmp_dir / "no-action-tracking-offsets.json";
+            std::ofstream(no_tracking_path) << no_tracking_text;
+            Offsets no_tracking;
+            check(no_tracking.load(no_tracking_path, soft_err) &&
+                      !no_tracking.haveActionTracking && no_tracking.haveMatchStats,
+                  "missing action tracking loads with player stats off");
+        }
+        {
+            const std::string no_kills_text = strip_field(original, "CSPerRoundStats_t.m_iKills");
+            const auto no_kills_path = tmp_dir / "no-match-kills-offsets.json";
+            std::ofstream(no_kills_path) << no_kills_text;
+            Offsets no_kills;
+            check(no_kills.load(no_kills_path, soft_err) && !no_kills.haveMatchKills &&
+                      no_kills.haveMatchDeaths && no_kills.haveMatchAssists,
+                  "missing match kills loads with player stats off");
+        }
 
         std::string none_text = original;
         for (const char* key : {"C_CSPlayerPawn.m_flFlashDuration", "C_CSPlayerPawn.m_bIsScoped",
@@ -3583,7 +3793,12 @@ int main(int argc, char** argv) {
                                 "C_BaseEntity.m_iTeamNum",
                                 "C_BasePlayerWeapon.m_pReserveAmmo",
                                 "CPlayer_WeaponServices.m_hMyWeapons",
-                                "C_CSPlayerPawn.m_szRagdollDamageWeaponName"}) {
+                                "C_CSPlayerPawn.m_szRagdollDamageWeaponName",
+                                "CCSPlayerController.m_pActionTrackingServices",
+                                "CCSPlayerController_ActionTrackingServices.m_matchStats",
+                                "CSPerRoundStats_t.m_iKills",
+                                "CSPerRoundStats_t.m_iDeaths",
+                                "CSPerRoundStats_t.m_iAssists"}) {
             none_text = strip_field(none_text, key);
         }
         {
@@ -3606,7 +3821,9 @@ int main(int argc, char** argv) {
                   !none.haveGameRulesProxy && !none.haveMatchRules && !none.havePawnPlace &&
                   !none.havePawnOnGround && !none.haveC4ArmedTime && !none.haveBombsiteA &&
                   !none.haveBombsiteB && !none.haveTeamScore && !none.haveEntityTeam &&
-                  !none.haveWeaponReserve && !none.haveWeaponList && !none.haveRagdollWeapon,
+                  !none.haveWeaponReserve && !none.haveWeaponList && !none.haveRagdollWeapon &&
+                  !none.haveActionTracking && !none.haveMatchStats && !none.haveMatchKills &&
+                  !none.haveMatchDeaths && !none.haveMatchAssists,
               "all optional fields absent loads with features off");
         check(none.pawnHealth == off.pawnHealth && none.entityStride == off.entityStride,
               "core fields still load without optional fields");
@@ -4296,6 +4513,9 @@ int main(int argc, char** argv) {
     test_dropped_ammo_round();
     test_death_weapon_round();
     test_radar_enemy_fov_round();
+    test_jump_stats_round();
+    test_clutch_round();
+    test_player_stats_round();
 
     // ---- world to screen ----
     {
@@ -4399,6 +4619,8 @@ int main(int argc, char** argv) {
         cfg.equipment = true;
         cfg.dropped_ammo = true;
         cfg.radar_enemy_fov = true;
+        cfg.clutch_esp = true;
+        cfg.player_stats = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -4455,6 +4677,7 @@ int main(int argc, char** argv) {
               "1.29.0 flags round-trip");
         check(loaded.equipment && loaded.dropped_ammo && loaded.radar_enemy_fov,
               "1.30.0 flags round-trip");
+        check(loaded.clutch_esp && loaded.player_stats, "1.31.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -4491,6 +4714,7 @@ int main(int argc, char** argv) {
               "1.29.0 flags default off");
         check(!defaults2.equipment && !defaults2.dropped_ammo && !defaults2.radar_enemy_fov,
               "1.30.0 flags default off");
+        check(!defaults2.clutch_esp && !defaults2.player_stats, "1.31.0 flags default off");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -4552,6 +4776,10 @@ int main(int argc, char** argv) {
         std::ofstream(tmp_dir / "bad-radar-enemy-fov.json") << "{\"radar_enemy_fov\": 1}";
         check(!refused.load(tmp_dir / "bad-radar-enemy-fov.json", cerr),
               "non-bool radar_enemy_fov rejected");
+        std::ofstream(tmp_dir / "bad-clutch-esp.json") << "{\"clutch_esp\": 1}";
+        check(!refused.load(tmp_dir / "bad-clutch-esp.json", cerr), "non-bool clutch_esp rejected");
+        std::ofstream(tmp_dir / "bad-player-stats.json") << "{\"player_stats\": \"yes\"}";
+        check(!refused.load(tmp_dir / "bad-player-stats.json", cerr), "non-bool player_stats rejected");
         std::ofstream(tmp_dir / "bad-death-markers.json") << "{\"death_markers\": \"yes\"}";
         check(!refused.load(tmp_dir / "bad-death-markers.json", cerr), "non-bool death_markers rejected");
         std::ofstream(tmp_dir / "bad-spotted-only.json") << "{\"spotted_only\": 1}";
@@ -4761,7 +4989,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.30.0"},
+            {"tag_name", "v1.31.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -4773,7 +5001,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.30.0" && info.tag == "v1.30.0", "release version from tag");
+        check(info.version == "1.31.0" && info.tag == "v1.31.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -4851,16 +5079,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.30.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.31.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.30.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.31.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.30.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.31.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -4893,13 +5121,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.30.0",
-                  ("check_and_stage stages 1.30.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.31.0",
+                  ("check_and_stage stages 1.31.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.30.0", "staged_update_version reads 1.30.0");
+            check(staged_update_version(stage_dir) == "1.31.0", "staged_update_version reads 1.31.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.30.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.31.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -5053,7 +5281,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.30.0";
+            uopt.current_version = "1.31.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -5065,7 +5293,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.31.0";
+            uopt.current_version = "1.32.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -5082,13 +5310,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.30.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.31.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.30.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.31.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -5097,39 +5325,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.30.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.31.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.30.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.31.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.30.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.31.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.31.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.32.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.30.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.31.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.30.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.31.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.30.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.31.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

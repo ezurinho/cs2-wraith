@@ -69,6 +69,9 @@ struct PlayerEsp {
     char place[20]{};               // 1.28.0: m_szLastPlaceName map callout
     int reserve_ammo = 0;           // 1.29.0: m_pReserveAmmo[0] for the info pill
     uint8_t utility = 0;            // 1.30.0: kUtil* bits from the weapon inventory
+    int kills = -1;                 // 1.31.0: match kills from action tracking
+    int deaths = -1;                // 1.31.0: match deaths
+    int assists = -1;               // 1.31.0: match assists
 
     bool has_bones = false;
     int health = 0;
@@ -166,6 +169,7 @@ struct Snapshot {
     bool has_local = false;
     bool local_alive = false;     // 1.28.0: local pawn life state is alive
     bool local_defusing = false;  // 1.6.0: local pawn m_bIsDefusing
+    bool local_on_ground = true;  // 1.31.0: local pawn m_bOnGroundLastTick
     int local_team = 0;
     MatchInfo match{};            // 1.28.0: round HUD state
     MapSites sites{};             // 1.28.0: bombsite centers for the radar
