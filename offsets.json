@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-23T10:01:36Z",
+  "generated_utc": "2026-12-23T10:33:26Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -64,6 +64,7 @@
     "C_SmokeGrenadeProjectile.m_vSmokeDetonationPos": 4984,
     "C_Inferno.m_firePositions": 4360,
     "C_Inferno.m_fireCount": 6728,
+    "C_Inferno.m_nInfernoType": 6732,
     "C_Inferno.m_nFireLifetime": 6736,
     "C_Inferno.m_nFireEffectTickBegin": 6748,
     "C_Inferno.m_bFireIsBurning": 5896,

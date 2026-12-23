@@ -1019,6 +1019,54 @@ __declspec(noinline) void test_death_round() {
     check(snap.dead_count == 1 && snap.dead[0].headshot, "snapshot keeps the death marker");
 }
 
+// 1.16.0: smoke radius, fire shape and radar health numbers.
+__declspec(noinline) void test_area_round() {
+    using namespace wraith;
+    check(kSmokeRadius == 144.0f, "smoke radius is 144 units");
+    check(fire_radius(0) == 150.0f, "molotov radius is 150 units");
+    check(fire_radius(1) == 110.0f, "incendiary radius is 110 units");
+    check(fire_radius(2) == 150.0f, "unknown fire type uses the molotov radius");
+    const Vec3 c{100.0f, 200.0f, 50.0f};
+    const Vec3 p0 = ground_circle_point(c, 144.0f, 0.0f);
+    check(std::fabs(p0.x - 244.0f) < 0.01f && std::fabs(p0.y - 200.0f) < 0.01f &&
+              std::fabs(p0.z - 50.0f) < 0.01f,
+          "ground circle point at angle 0");
+    const Vec3 p90 = ground_circle_point(c, 144.0f, 1.5707963f);
+    check(std::fabs(p90.x - 100.0f) < 0.01f && std::fabs(p90.y - 344.0f) < 0.01f,
+          "ground circle point at angle 90");
+
+    PlayerEsp p{};
+    std::snprintf(p.name, sizeof(p.name), "Vitaliy");
+    p.health = 100;
+    check(radar_label_text(p, true, false) == L"Vitaliy", "radar label with names only");
+    check(radar_label_text(p, false, true) == L"100", "radar label with health only");
+    check(radar_label_text(p, true, true) == L"Vitaliy 100", "radar label with name and health");
+    check(radar_label_text(p, false, false).empty(), "radar label off is empty");
+    PlayerEsp anon{};
+    anon.health = 23;
+    check(radar_label_text(anon, true, true) == L"23", "radar label without a name shows health");
+    check(radar_label_text(anon, true, false).empty(), "radar label without a name is empty");
+
+    Config defaults;
+    check(defaults.area_effects, "area effects are on by default");
+    check(!defaults.radar_health, "radar health is off by default");
+    Config simple;
+    simple.area_effects = true;
+    simple.radar_health = true;
+    const Config eff_simple = effective_config(simple);
+    check(!eff_simple.area_effects, "simple mode hides area effects");
+    check(eff_simple.radar_health, "simple mode keeps the radar health flag");
+    simple.advanced_ui = true;
+    check(effective_config(simple).area_effects, "advanced mode keeps area effects");
+
+    WorldEsp w{};
+    check(w.fire_cells == 0 && w.fire_type == 0, "world entity starts with no fire cells");
+    w.fire_cells = 2;
+    w.fire_pos[0] = Vec3{1.0f, 2.0f, 3.0f};
+    w.fire_pos[1] = Vec3{4.0f, 5.0f, 6.0f};
+    check(w.fire_cells == 2 && w.fire_pos[1].z == 6.0f, "world entity keeps fire cells");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1094,6 +1142,8 @@ int main(int argc, char** argv) {
     check(off.haveRagdollOrigin && off.ragdollOrigin > 0, "ragdoll origin offset present");
     check(off.haveDeathTime && off.deathTime > 0, "death time offset present");
     check(off.haveKilledByHeadshot && off.killedByHeadshot > 0, "headshot flag offset present");
+    // 1.16.0: inferno type field rides offsets.json too.
+    check(off.haveInfernoType && off.infernoType > 0, "inferno type offset present");
     // An offsets file without the optional fields still loads, features off.
     {
         std::ifstream src(offsets_path);
@@ -1132,7 +1182,8 @@ int main(int argc, char** argv) {
                                 "C_CSPlayerPawn.m_flFlashBangTime", "C_CSPlayerPawn.m_flEmitSoundTime",
                                 "C_CSPlayerPawn.m_bIsWalking", "C_CSPlayerPawn.m_vRagdollServerOrigin",
                                 "C_BasePlayerPawn.m_flDeathTime",
-                                "C_CSPlayerPawn.m_bKilledByHeadshot"}) {
+                                "C_CSPlayerPawn.m_bKilledByHeadshot",
+                                "C_Inferno.m_nInfernoType"}) {
             none_text = strip_field(none_text, key);
         }
         const auto none_path = tmp_dir / "no-optional-offsets.json";
@@ -1145,7 +1196,8 @@ int main(int argc, char** argv) {
                   !none.haveControllerHelmet && !none.haveObserverTarget &&
                   !none.haveWeaponStealthReload && !none.haveWeaponPinPulled &&
                   !none.havePawnFlashEnd && !none.havePawnEmitSound && !none.havePawnWalking &&
-                  !none.haveRagdollOrigin && !none.haveDeathTime && !none.haveKilledByHeadshot,
+                  !none.haveRagdollOrigin && !none.haveDeathTime && !none.haveKilledByHeadshot &&
+                  !none.haveInfernoType,
               "all optional fields absent loads with features off");
         check(none.pawnHealth == off.pawnHealth && none.entityStride == off.entityStride,
               "core fields still load without optional fields");
@@ -1815,6 +1867,7 @@ int main(int argc, char** argv) {
     test_ammo_round();
     test_alert_round();
     test_death_round();
+    test_area_round();
 
     // ---- world to screen ----
     {
@@ -1883,6 +1936,8 @@ int main(int argc, char** argv) {
         cfg.sound_esp = false;
         cfg.death_markers = false;
         cfg.spotted_only = true;
+        cfg.area_effects = false;
+        cfg.radar_health = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -1917,6 +1972,7 @@ int main(int argc, char** argv) {
         check(loaded.ammo_bar, "1.13.0 flags round-trip");
         check(!loaded.sound_esp, "1.14.0 flags round-trip");
         check(!loaded.death_markers && loaded.spotted_only, "1.15.0 flags round-trip");
+        check(!loaded.area_effects && loaded.radar_health, "1.16.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -1930,6 +1986,7 @@ int main(int argc, char** argv) {
         check(!defaults2.ammo_bar, "1.13.0 flags default off");
         check(defaults2.sound_esp, "1.14.0 flags default on");
         check(defaults2.death_markers && !defaults2.spotted_only, "1.15.0 flags default on");
+        check(defaults2.area_effects && !defaults2.radar_health, "1.16.0 flags default on");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -1970,6 +2027,10 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-death-markers.json", cerr), "non-bool death_markers rejected");
         std::ofstream(tmp_dir / "bad-spotted-only.json") << "{\"spotted_only\": 1}";
         check(!refused.load(tmp_dir / "bad-spotted-only.json", cerr), "non-bool spotted_only rejected");
+        std::ofstream(tmp_dir / "bad-area-effects.json") << "{\"area_effects\": \"yes\"}";
+        check(!refused.load(tmp_dir / "bad-area-effects.json", cerr), "non-bool area_effects rejected");
+        std::ofstream(tmp_dir / "bad-radar-health.json") << "{\"radar_health\": 1}";
+        check(!refused.load(tmp_dir / "bad-radar-health.json", cerr), "non-bool radar_health rejected");
         std::ofstream(tmp_dir / "bad-config5.json") << "[1, 2, 3]";
         check(!refused.load(tmp_dir / "bad-config5.json", cerr), "non-object config root rejected");
         std::ofstream(tmp_dir / "bad-config6.json") << "{\"render_fps\": 29}";
@@ -2133,7 +2194,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.15.0"},
+            {"tag_name", "v1.16.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -2145,7 +2206,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.15.0" && info.tag == "v1.15.0", "release version from tag");
+        check(info.version == "1.16.0" && info.tag == "v1.16.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -2223,16 +2284,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.15.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.16.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.15.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.16.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.15.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.16.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -2265,13 +2326,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.15.0",
-                  ("check_and_stage stages 1.15.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.16.0",
+                  ("check_and_stage stages 1.16.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.15.0", "staged_update_version reads 1.15.0");
+            check(staged_update_version(stage_dir) == "1.16.0", "staged_update_version reads 1.16.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.15.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.16.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -2425,7 +2486,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.15.0";
+            uopt.current_version = "1.16.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -2437,7 +2498,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.16.0";
+            uopt.current_version = "1.17.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -2454,13 +2515,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.15.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.16.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.15.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.16.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -2469,39 +2530,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.15.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.16.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.15.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.16.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.15.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.16.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.16.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.17.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.15.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.16.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.15.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.16.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.15.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.16.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

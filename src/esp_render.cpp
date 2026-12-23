@@ -674,6 +674,25 @@ void draw_world_marker(Graphics& g, const RenderFonts& fonts, float x, float y, 
               StringAlignmentCenter);
 }
 
+// 1.16.0: soft ground circle for smoke and fire areas.
+void draw_ground_circle(Graphics& g, const ViewMatrix& view, float W, float H, const Vec3& center,
+                        float radius, const Rgba& color, float alpha) {
+    if (alpha <= 0.01f || !(radius > 0.0f)) return;
+    constexpr int kSeg = 24;
+    PointF pts[kSeg];
+    for (int i = 0; i < kSeg; ++i) {
+        const float a = 2.0f * kPi * static_cast<float>(i) / static_cast<float>(kSeg);
+        Vec2 sp{};
+        if (!view.world_to_screen(ground_circle_point(center, radius, a), W, H, sp)) return;
+        pts[i] = PointF(sp.x, sp.y);
+    }
+    SolidBrush fill(rgba(color, alpha * 0.12f));
+    g.FillPolygon(&fill, pts, kSeg);
+    Pen pen(rgba(color, alpha), 1.6f);
+    pen.SetLineJoin(LineJoinRound);
+    g.DrawPolygon(&pen, pts, kSeg);
+}
+
 void draw_corners(Graphics& g, const Pen& pen, float left, float top, float width, float height) {
     const float arm = std::clamp(std::min(width, height) * 0.26f, 7.0f, 22.0f);
     g.DrawLine(&pen, left, top, left + arm, top);
@@ -1418,7 +1437,8 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         if (!rp.show) continue;
         const Rgba c = world_color(w.kind);
         if (w.kind == WorldKind::Smoke || w.kind == WorldKind::Fire) {
-            const float wr = (w.kind == WorldKind::Smoke ? 144.0f : 110.0f) * (radius / range);
+            const float wr = (w.kind == WorldKind::Smoke ? kSmokeRadius : fire_radius(w.fire_type)) *
+                             (radius / range);
             SolidBrush fill(rgba(c, alpha * 0.26f));
             g.FillEllipse(&fill, rp.x - wr, rp.y - wr, wr * 2.0f, wr * 2.0f);
             Pen pen(rgba(c, alpha * 0.70f), 1.0f);
@@ -1533,9 +1553,9 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
                 g.DrawEllipse(&spen, rp.x - pr, rp.y - pr, pr * 2.0f, pr * 2.0f);
             }
         }
-        if (cfg.radar_names && p.name[0] != '\0' && radar_name_visible(r, rp)) {
-            const std::wstring wname = widen_ascii(p.name);
-            const SizeF ts = measure_text(g, wname, fonts.chip);
+        const std::wstring label = radar_label_text(p, cfg.radar_names, cfg.radar_health);
+        if (!label.empty() && radar_name_visible(r, rp)) {
+            const SizeF ts = measure_text(g, label, fonts.chip);
             const int first = radar_name_side(r, rp.x);
             auto collides = [&](const EspRect& box) {
                 for (const EspRect& t : taken) {
@@ -1550,7 +1570,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
                 nr = inside && !collides(other) ? other : EspRect{};
             }
             if (nr.w > 0.0f) {
-                draw_text(g, wname, fonts.chip, rgba(lighten(c, 0.35f), alpha), nr,
+                draw_text(g, label, fonts.chip, rgba(lighten(c, 0.35f), alpha), nr,
                           StringAlignmentNear, StringAlignmentCenter);
                 taken.push_back(nr);
             }
@@ -1665,6 +1685,41 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     // 1.5.0: default compositing is about 10x faster than HighQuality for
     // alpha fills in GDI+; the look is almost the same.
     g.SetCompositingQuality(CompositingQualityDefault);
+
+    // 1.16.0: smoke radius and fire shape on the ground.
+    if (cfg.area_effects && cfg.grenades) {
+        for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
+            const WorldEsp& w = snap.world[i];
+            if (w.kind != WorldKind::Smoke && w.kind != WorldKind::Fire) continue;
+            if (!w.active_effect) continue;
+            const float dist = distance_3d(w.origin, snap.local_origin);
+            if (dist > cfg.max_distance) continue;
+            const Vec3 center{w.origin.x, w.origin.y, w.origin.z + 2.0f};
+            if (w.kind == WorldKind::Smoke) {
+                draw_ground_circle(g, snap.view, W, H, center, kSmokeRadius,
+                                   Rgba{205, 212, 224, 255}, 0.55f);
+                continue;
+            }
+            const Rgba fc{255, 140, 60, 255};
+            draw_ground_circle(g, snap.view, W, H, center, fire_radius(w.fire_type), fc, 0.55f);
+            for (int c = 0; c < w.fire_cells && c < kMaxFireCells; ++c) {
+                const Vec3 cp{w.fire_pos[c].x, w.fire_pos[c].y, w.fire_pos[c].z + 4.0f};
+                Vec2 sp{};
+                if (!snap.view.world_to_screen(cp, W, H, sp)) continue;
+                float rpx = 8.0f;
+                Vec2 edge{};
+                if (snap.view.world_to_screen(Vec3{cp.x + 24.0f, cp.y, cp.z}, W, H, edge)) {
+                    const float dx = edge.x - sp.x;
+                    const float dy = edge.y - sp.y;
+                    rpx = std::clamp(std::sqrt(dx * dx + dy * dy), 3.0f, 60.0f);
+                }
+                SolidBrush dot(rgba(fc, 0.30f));
+                g.FillEllipse(&dot, sp.x - rpx, sp.y - rpx, rpx * 2.0f, rpx * 2.0f);
+                Pen dp(rgba(fc, 0.55f), 1.2f);
+                g.DrawEllipse(&dp, sp.x - rpx, sp.y - rpx, rpx * 2.0f, rpx * 2.0f);
+            }
+        }
+    }
 
     // 1.8.0: world markers for grenades, fire and the dropped C4.
     // 1.9.0: dropped defuse kit marker. 1.11.0: dropped weapons.

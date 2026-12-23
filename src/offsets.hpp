@@ -100,6 +100,9 @@ struct Offsets {
     uint32_t deathTime = 0;
     bool haveKilledByHeadshot = false;
     uint32_t killedByHeadshot = 0;
+    // 1.16.0: optional field — inferno type (0 molotov, 1 incendiary).
+    bool haveInfernoType = false;
+    uint32_t infernoType = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

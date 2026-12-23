@@ -184,7 +184,12 @@ void scale_scene(Snapshot& snap, float k) {
     }
     scale_xy(snap.local_origin);
     scale_xy(snap.bomb.origin);
-    for (int i = 0; i < snap.world_count; ++i) scale_xy(snap.world[i].origin);
+    for (int i = 0; i < snap.world_count; ++i) {
+        scale_xy(snap.world[i].origin);
+        for (int c = 0; c < snap.world[i].fire_cells && c < kMaxFireCells; ++c) {
+            scale_xy(snap.world[i].fire_pos[c]);
+        }
+    }
     for (int i = 0; i < snap.dead_count; ++i) scale_xy(snap.dead[i].origin);
     snap.view.m[0] /= k;
     snap.view.m[5] /= k;
@@ -231,6 +236,8 @@ int main(int argc, char** argv) {
     bool sound = false;
     bool death = false;
     bool spotted = false;
+    bool areas = false;
+    bool radar_health = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -261,6 +268,12 @@ int main(int argc, char** argv) {
         else if (a == "--sound") sound = true;
         else if (a == "--death") death = true;
         else if (a == "--spotted") spotted = true;
+        else if (a == "--areas") areas = true;
+        else if (a == "--radar-health") {
+            radar = true;
+            radar_names = true;
+            radar_health = true;
+        }
         else out_path = a;
     }
 
@@ -282,7 +295,7 @@ int main(int argc, char** argv) {
         cfg.show_team = true;
     }
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
-        ammo || chips || flash_timer || walk || sound || death || spotted) {
+        ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -301,6 +314,8 @@ int main(int argc, char** argv) {
         cfg.kits = kit;
     }
     if (radar_names) cfg.radar_names = true;
+    if (radar_health) cfg.radar_health = true;
+    if (areas) cfg.distance = false;
     if (kit) {
         cfg.grenades = false;
     }
@@ -378,6 +393,29 @@ int main(int argc, char** argv) {
         PlayerEsp off = make_player(6, "off-screen", "AK-47", 30, 80, 100, 3, false, 2100.0f, 380.0f,
                                     620.0f, 28.0f);
         snap.players[snap.player_count++] = off;
+    }
+    if (areas) {
+        WorldEsp smoke{};
+        smoke.kind = WorldKind::Smoke;
+        smoke.origin = world_at(520.0f, 760.0f, 30.0f);
+        smoke.active_effect = true;
+        smoke.effect_tick = static_cast<int>((snap.curtime - 5.0f) * kGameTickRate);
+        snap.world[snap.world_count++] = smoke;
+        WorldEsp fire{};
+        fire.kind = WorldKind::Fire;
+        fire.origin = world_at(1450.0f, 820.0f, 30.0f);
+        fire.effect_tick = static_cast<int>((snap.curtime - 2.0f) * kGameTickRate);
+        fire.fire_lifetime = 7.0f;
+        fire.fire_count = 4;
+        fire.fire_type = 0;
+        fire.active_effect = true;
+        const float dx = 48.0f / 1500.0f;
+        fire.fire_pos[0] = Vec3{fire.origin.x, fire.origin.y, fire.origin.z};
+        fire.fire_pos[1] = Vec3{fire.origin.x + dx, fire.origin.y, fire.origin.z};
+        fire.fire_pos[2] = Vec3{fire.origin.x - dx * 0.5f, fire.origin.y + dx * 0.86f, fire.origin.z};
+        fire.fire_pos[3] = Vec3{fire.origin.x - dx * 0.5f, fire.origin.y - dx * 0.86f, fire.origin.z};
+        fire.fire_cells = 4;
+        snap.world[snap.world_count++] = fire;
     }
     if (dropped) {
         snap.bomb = BombEsp{};
@@ -493,7 +531,7 @@ int main(int argc, char** argv) {
                                            380.0f, 620.0f, 28.0f);
         snap.players[snap.player_count++] = far_player;
     }
-    if (radar || radar_fixed || look || sound || death) {
+    if (radar || radar_fixed || look || sound || death || areas) {
         scale_scene(snap, 1500.0f);
         snap.local_yaw = 35.0f;
     }

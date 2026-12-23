@@ -212,6 +212,8 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveDeathTime = pullFieldOptional(fields, "C_BasePlayerPawn.m_flDeathTime", deathTime);
     haveKilledByHeadshot =
         pullFieldOptional(fields, "C_CSPlayerPawn.m_bKilledByHeadshot", killedByHeadshot);
+    // 1.16.0: optional field for the fire type (molotov or incendiary).
+    haveInfernoType = pullFieldOptional(fields, "C_Inferno.m_nInfernoType", infernoType);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

@@ -1,5 +1,6 @@
 #include "entities.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -138,6 +139,7 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
                     proc.read(e.addr + off.infernoFireLifetime, w.fire_lifetime);
                 }
                 if (off.haveInfernoFireTick) proc.read(e.addr + off.infernoFireTickBegin, w.effect_tick);
+                if (off.haveInfernoType) proc.read(e.addr + off.infernoType, w.fire_type);
                 if (off.haveInfernoFireBurning) {
                     uint8_t burning = 0;
                     if (proc.read(e.addr + off.infernoFireIsBurning, burning)) {
@@ -145,9 +147,14 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
                     }
                 }
                 if (off.haveInfernoFirePositions && w.fire_count > 0) {
-                    Vec3 pos{};
-                    if (proc.read(e.addr + off.infernoFirePositions, pos) && sane_vec(pos)) {
-                        w.origin = pos;
+                    Vec3 raw[kMaxFireCells]{};
+                    if (proc.read_raw(e.addr + off.infernoFirePositions, raw, sizeof(raw))) {
+                        const int n = std::min(w.fire_count, kMaxFireCells);
+                        for (int c = 0; c < n; ++c) {
+                            if (!sane_vec(raw[c])) continue;
+                            if (w.fire_cells == 0) w.origin = raw[c];
+                            w.fire_pos[w.fire_cells++] = raw[c];
+                        }
                     }
                 }
                 break;

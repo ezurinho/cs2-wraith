@@ -57,6 +57,7 @@ inline Config effective_config(const Config& cfg) {
     out.weapons = false;
     out.sound_esp = false;
     out.death_markers = false;
+    out.area_effects = false;
     return out;
 }
 
@@ -538,6 +539,22 @@ inline int radar_player_ring(const PlayerEsp& p) {
     if (p.defusing) return 2;
     if (p.has_c4) return 1;
     return 0;
+}
+
+// 1.16.0: point on a ground circle around center, radius in game units.
+inline Vec3 ground_circle_point(const Vec3& center, float radius, float angle) {
+    return Vec3{center.x + std::cos(angle) * radius, center.y + std::sin(angle) * radius, center.z};
+}
+
+// 1.16.0: radar label text: name, health number or both ("Name 100").
+inline std::wstring radar_label_text(const PlayerEsp& p, bool names, bool health) {
+    std::wstring out;
+    if (names && p.name[0] != '\0') out = widen_ascii(p.name);
+    if (health) {
+        if (!out.empty()) out += L" ";
+        out += std::to_wstring(p.health);
+    }
+    return out;
 }
 
 // 1.12.0: radar name label side. The label goes toward the center so it

@@ -96,6 +96,7 @@ OPTIONAL_FIELDS = {
     "C_Inferno": (
         "m_firePositions",
         "m_fireCount",
+        "m_nInfernoType",
         "m_nFireLifetime",
         "m_nFireEffectTickBegin",
         "m_bFireIsBurning",

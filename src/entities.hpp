@@ -17,6 +17,11 @@ constexpr int kMaxWorldEsp = 32;
 constexpr int kMaxSpectators = 8;
 constexpr uint16_t kC4ItemIndex = 49;
 constexpr float kDeathMarkerSeconds = 10.0f;  // 1.15.0: how long a death marker stays
+constexpr int kMaxFireCells = 16;             // 1.16.0: fire cells read from m_firePositions
+constexpr float kSmokeRadius = 144.0f;        // 1.16.0: smoke sphere radius in game units
+
+// 1.16.0: fire radius in game units. 0 = molotov, 1 = incendiary.
+inline float fire_radius(int type) { return type == 1 ? 110.0f : 150.0f; }
 
 // 1.12.0: weapon group for the small icons in the info pill and on dropped
 // weapon markers.
@@ -92,6 +97,9 @@ struct WorldEsp {
     float fire_lifetime = 0.0f;  // inferno seconds
     bool active_effect = false;  // smoke did effect / fire burning
     int fire_count = 0;
+    Vec3 fire_pos[kMaxFireCells]{};  // 1.16.0: burning cell positions
+    int fire_cells = 0;              // 1.16.0: valid cells in fire_pos
+    int fire_type = 0;               // 1.16.0: m_nInfernoType, 0 molotov, 1 incendiary
     char label[20]{};            // 1.11.0: dropped weapon short name
     WeaponClass cls = WeaponClass::None;  // 1.12.0: dropped weapon group
 };
