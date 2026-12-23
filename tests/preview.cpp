@@ -250,6 +250,8 @@ int main(int argc, char** argv) {
     bool far_dot = false;
     bool damage_numbers = false;
     bool projectile_trails = false;
+    bool economy = false;
+    bool bomb_arrow = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -308,6 +310,8 @@ int main(int argc, char** argv) {
         else if (a == "--far-dot") far_dot = true;
         else if (a == "--damage-numbers") damage_numbers = true;
         else if (a == "--projectile-trails") projectile_trails = true;
+        else if (a == "--economy") economy = true;
+        else if (a == "--bomb-arrow") bomb_arrow = true;
         else out_path = a;
     }
 
@@ -331,7 +335,8 @@ int main(int argc, char** argv) {
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
         ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health ||
         trails || nade_warning || last_seen || radar_square || focus_target || smoke_chip || refire ||
-        distance_fade || crosshair_fade || far_dot || damage_numbers || projectile_trails) {
+        distance_fade || crosshair_fade || far_dot || damage_numbers || projectile_trails || economy ||
+        bomb_arrow) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -369,6 +374,8 @@ int main(int argc, char** argv) {
     if (far_dot) cfg.far_dot = true;
     if (damage_numbers) cfg.damage_numbers = true;
     if (projectile_trails) cfg.projectile_trails = true;
+    if (economy) cfg.enemy_economy = true;
+    if (bomb_arrow) cfg.offscreen_arrows = true;
     if (kit) {
         cfg.grenades = false;
     }
@@ -418,6 +425,10 @@ int main(int argc, char** argv) {
         snap.bomb.defuse_countdown = snap.curtime + 8.0f;
         snap.bomb.blow_time = snap.curtime + 2.1f;
     }
+    if (bomb_arrow) {
+        // 1.23.0: the planted bomb sits off screen to the left.
+        snap.bomb.origin = world_at(-140.0f, 620.0f, 20.0f);
+    }
     if (world) {
         WorldEsp smoke{};
         smoke.kind = WorldKind::Smoke;
@@ -443,6 +454,17 @@ int main(int argc, char** argv) {
         flash.origin = world_at(1700.0f, 300.0f, 30.0f);
         flash.detonate_time = snap.curtime + 0.8f;
         snap.world[snap.world_count++] = flash;
+        // 1.23.0: grenades off screen get edge arrows with their timer.
+        WorldEsp off_he{};
+        off_he.kind = WorldKind::HE;
+        off_he.origin = world_at(-60.0f, 420.0f, 30.0f);
+        off_he.detonate_time = snap.curtime + 1.8f;
+        snap.world[snap.world_count++] = off_he;
+        WorldEsp off_smoke{};
+        off_smoke.kind = WorldKind::Smoke;
+        off_smoke.origin = world_at(700.0f, 1120.0f, 25.0f);
+        off_smoke.detonate_time = snap.curtime + 4.0f;
+        snap.world[snap.world_count++] = off_smoke;
         PlayerEsp off = make_player(6, "off-screen", "AK-47", 30, 80, 100, 3, false, 2100.0f, 380.0f,
                                     620.0f, 28.0f);
         snap.players[snap.player_count++] = off;
@@ -700,6 +722,10 @@ int main(int argc, char** argv) {
     if (damage_numbers) {
         // 1.22.0: s1mple just took 37 damage; freeze the number mid-float.
         anim.players[1].damage_age = 0.4f;
+        // 1.23.0: device took 55; bigger hits use a hotter color.
+        anim.players[2].damage_show = true;
+        anim.players[2].damage_amount = 55;
+        anim.players[2].damage_age = 0.4f;
     }
     if (projectile_trails) {
         // 1.22.0: trails behind the two grenades, newest point first.

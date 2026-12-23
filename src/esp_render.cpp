@@ -989,7 +989,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
             const std::wstring dl = damage_popup_label(a.damage_amount);
             const SizeF ds = measure_text(g, dl, fonts.name);
             const EspRect dr{cx - ds.Width * 0.5f - 4.0f, py - 9.0f, ds.Width + 8.0f, 18.0f};
-            draw_text(g, dl, fonts.name, rgba(Rgba{255, 128, 96, 255}, alpha * da), dr,
+            draw_text(g, dl, fonts.name, rgba(damage_popup_color(a.damage_amount), alpha * da), dr,
                       StringAlignmentCenter, StringAlignmentCenter);
         }
     }
@@ -1794,6 +1794,57 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
 }
 
 // 1.10.0: small card under the header with the players watching you.
+// 1.23.0: enemy team money and alive count pill under the header.
+void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, const RenderFonts& fonts,
+                       float alpha) {
+    if (alpha <= 0.01f) return;
+    const EnemyEconomy eco = enemy_economy(snap);
+    const std::wstring title = L"ENEMY";
+    const std::wstring money = money_text(eco.money);
+    const std::wstring sep = L"\u00B7";
+    const std::wstring alive = std::to_wstring(eco.alive) + L" alive";
+    const SizeF title_sz = measure_text(g, title, fonts.chip);
+    const SizeF money_sz = measure_text(g, money, fonts.chip);
+    const SizeF sep_sz = measure_text(g, sep, fonts.chip);
+    const SizeF alive_sz = measure_text(g, alive, fonts.small_font);
+    const float pad_x = 11.0f;
+    const float h = 28.0f;
+    const float r = h * 0.5f;
+    const float dot = 6.0f;
+    const float gap = 7.0f;
+    const float w = pad_x + dot + gap + title_sz.Width + gap + money_sz.Width + gap + sep_sz.Width +
+                    gap + alive_sz.Width + pad_x;
+    const EspRect pill{14.0f, 52.0f, w, h};
+    const Rgba amber{255, 205, 74, 255};
+    const Rgba muted = muted_text(cfg);
+
+    draw_shadow(g, pill, r, alpha * 0.85f);
+    draw_glass(g, pill, r, alpha, 190.0f);
+    Pen border(Color(alpha_byte((56.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+    stroke_round(g, border, EspRect{pill.x + 0.5f, pill.y + 0.5f, pill.w - 1.0f, pill.h - 1.0f}, r);
+
+    const float cy = pill.y + h * 0.5f;
+    float cx = pill.x + pad_x;
+    SolidBrush dotb(rgba(amber, alpha));
+    g.FillEllipse(&dotb, cx, cy - dot * 0.5f, dot, dot);
+    cx += dot + gap;
+    draw_text(g, title, fonts.chip, rgba(muted, alpha),
+              EspRect{cx, pill.y, title_sz.Width + 2.0f, h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    cx += title_sz.Width + gap;
+    draw_text(g, money, fonts.chip, rgba(amber, alpha),
+              EspRect{cx, pill.y, money_sz.Width + 2.0f, h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    cx += money_sz.Width + gap;
+    draw_text(g, sep, fonts.chip, rgba(muted, alpha),
+              EspRect{cx, pill.y, sep_sz.Width + 2.0f, h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    cx += sep_sz.Width + gap;
+    draw_text(g, alive, fonts.small_font, rgba(cfg.text_color, alpha),
+              EspRect{cx, pill.y, alive_sz.Width + 2.0f, h}, StringAlignmentNear,
+              StringAlignmentCenter);
+}
+
 void draw_spectators(Graphics& g, const Snapshot& snap, const Config& cfg, const RenderFonts& fonts,
                      float alpha, float time, bool animate) {
     if (alpha <= 0.01f || snap.spectator_count <= 0) return;
@@ -1828,7 +1879,7 @@ void draw_spectators(Graphics& g, const Snapshot& snap, const Config& cfg, const
     const float w = inner_w + pad_x * 2.0f;
     const int rows = shown + (extra > 0 ? 1 : 0);
     const float h = pad_y * 2.0f + title_h + static_cast<float>(rows) * row_h;
-    const EspRect card{14.0f, 52.0f, w, h};
+    const EspRect card{14.0f, spectators_card_top(cfg.enemy_economy), w, h};
 
     draw_shadow(g, card, 10.0f, alpha * 0.85f);
     draw_glass(g, card, 10.0f, alpha, 190.0f);
@@ -1989,13 +2040,23 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             const float dist = distance_3d(w.origin, snap.local_origin);
             if (dist > cfg.max_distance) continue;
             if (world_time_left(w, snap.curtime) <= 0.0f) continue;
-            Vec2 pos{};
-            if (!snap.view.world_to_screen(Vec3{w.origin.x, w.origin.y, w.origin.z + 10.0f}, W, H,
-                                           pos)) {
-                continue;
-            }
             const bool danger = cfg.nade_warning && nade_danger(w, snap.local_origin, snap.curtime);
             const Rgba wc = danger ? Rgba{255, 70, 60, 255} : world_color(w.kind);
+            const Vec3 marker_pos{w.origin.x, w.origin.y, w.origin.z + 10.0f};
+            // 1.23.0: a grenade or effect off screen gets an edge arrow with its timer.
+            if (cfg.offscreen_arrows) {
+                const ArrowPos ap = offscreen_arrow(snap.view, W, H, marker_pos, 46.0f);
+                if (ap.show) {
+                    float aa = 1.0f;
+                    if (danger && cfg.animations) {
+                        aa = 0.72f + 0.28f * (0.5f + 0.5f * std::sin(anim.time * 8.0f));
+                    }
+                    draw_edge_arrow(g, fonts, ap, wc, aa, world_arrow_label(w, snap.curtime));
+                    continue;
+                }
+            }
+            Vec2 pos{};
+            if (!snap.view.world_to_screen(marker_pos, W, H, pos)) continue;
             draw_world_marker(g, fonts, pos.x, pos.y, w.kind, wc, 1.0f,
                               world_label(w.kind), world_time_text(w, snap.curtime), anim.time,
                               cfg.animations, WeaponClass::None, danger);
@@ -2108,15 +2169,19 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
                                     : (defusing && !too_late ? Rgba{111, 211, 255, 255}
                                                              : Rgba{255, 90, 90, 255});
         const Vec3 marker_pos{b.origin.x, b.origin.y, b.origin.z + 14.0f};
-        Vec2 pos{};
-        if (snap.view.world_to_screen(marker_pos, W, H, pos)) {
-            std::wstring label = L"C4 \u00B7 ";
-            label += (b.site == 1 ? L"B" : L"A");
-            draw_world_marker(g, fonts, pos.x, pos.y, WorldKind::DroppedC4, accent, anim.bomb_alpha,
-                              label, bomb_time_text(b, anim.last_curtime), anim.time, cfg.animations);
+        const ArrowPos ap = offscreen_arrow(snap.view, W, H, marker_pos, 46.0f);
+        if (ap.show) {
+            // 1.23.0: the arrow also shows when the bomb is off screen.
+            draw_edge_arrow(g, fonts, ap, accent, anim.bomb_alpha,
+                            bomb_arrow_label(b, anim.last_curtime));
         } else {
-            const ArrowPos ap = offscreen_arrow(snap.view, W, H, marker_pos, 46.0f);
-            draw_edge_arrow(g, fonts, ap, accent, anim.bomb_alpha, L"C4");
+            Vec2 pos{};
+            if (snap.view.world_to_screen(marker_pos, W, H, pos)) {
+                std::wstring label = L"C4 \u00B7 ";
+                label += (b.site == 1 ? L"B" : L"A");
+                draw_world_marker(g, fonts, pos.x, pos.y, WorldKind::DroppedC4, accent, anim.bomb_alpha,
+                                  label, bomb_time_text(b, anim.last_curtime), anim.time, cfg.animations);
+            }
         }
     }
 
@@ -2146,6 +2211,10 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
 
     if (anim.spectator_alpha > 0.01f) {
         draw_spectators(g, snap, cfg, fonts, anim.spectator_alpha, anim.time, cfg.animations);
+    }
+
+    if (anim.economy_alpha > 0.01f) {
+        draw_economy_pill(g, snap, cfg, fonts, anim.economy_alpha);
     }
 
     if (anim.bomb_alpha > 0.01f) {

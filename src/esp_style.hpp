@@ -67,6 +67,7 @@ inline Config effective_config(const Config& cfg) {
     out.far_dot = false;
     out.damage_numbers = false;
     out.projectile_trails = false;
+    out.enemy_economy = false;
     return out;
 }
 
@@ -126,6 +127,14 @@ inline float damage_popup_rise(float age) {
 inline std::wstring damage_popup_label(int amount) {
     if (amount <= 0) return L"";
     return L"-" + std::to_wstring(amount);
+}
+
+// 1.23.0: bigger hits get a hotter color. Small hits stay pale gold.
+inline Rgba damage_popup_color(int amount) {
+    if (amount >= 75) return Rgba{255, 74, 74, 255};
+    if (amount >= 50) return Rgba{255, 120, 80, 255};
+    if (amount >= 25) return Rgba{255, 166, 96, 255};
+    return Rgba{255, 214, 150, 255};
 }
 
 // 1.22.0: projectile trails. A grenade in the air leaves a short fading line.
@@ -430,6 +439,12 @@ inline std::wstring bomb_time_text(const BombEsp& b, float curtime) {
     return buf;
 }
 
+// 1.23.0: edge arrow text for the planted C4.
+inline std::wstring bomb_arrow_label(const BombEsp& b, float curtime) {
+    if (b.defused) return L"C4";
+    return L"C4 " + bomb_time_text(b, curtime);
+}
+
 inline bool bomb_urgent(const BombEsp& b, float curtime) {
     if (b.defused) return false;
     if (b.being_defused) return true;
@@ -609,6 +624,17 @@ inline std::wstring world_time_text(const WorldEsp& w, float curtime) {
     return buf;
 }
 
+// 1.23.0: edge arrow text for a grenade or effect outside the view.
+inline std::wstring world_arrow_label(const WorldEsp& w, float curtime) {
+    std::wstring out = world_label(w.kind);
+    const std::wstring t = world_time_text(w, curtime);
+    if (!t.empty()) {
+        if (!out.empty()) out += L" ";
+        out += t;
+    }
+    return out;
+}
+
 // 1.17.0: a damaging grenade close to the local player and about to pop.
 // HE blast range is 350 units (weapon file), the fire radius is 150 units,
 // and a flash reaches far, so each kind gets its own warning range.
@@ -662,6 +688,32 @@ inline std::wstring spectator_mode_text(uint8_t mode) {
         default: return L"";
     }
 }
+
+// 1.23.0: enemy team economy: total money of the enemies still alive, and
+// how many of them are alive (the header count only sees on-screen players).
+struct EnemyEconomy {
+    int alive = 0;
+    int money = 0;
+};
+
+inline EnemyEconomy enemy_economy(const Snapshot& snap) {
+    EnemyEconomy out{};
+    for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
+        const PlayerEsp& p = snap.players[i];
+        if (p.teammate) continue;
+        if (p.health <= 0) continue;
+        ++out.alive;
+        out.money += std::max(0, p.money);
+    }
+    return out;
+}
+
+inline std::wstring money_text(int money) {
+    return L"$" + std::to_wstring(std::max(0, money));
+}
+
+// 1.23.0: the spectator card moves down when the economy pill is shown.
+inline float spectators_card_top(bool economy_pill) { return economy_pill ? 88.0f : 52.0f; }
 
 // 1.18.0: how long the radar keeps the last seen spot of a hidden enemy.
 inline constexpr float kLastSeenSeconds = 5.0f;
@@ -892,6 +944,7 @@ struct EspAnimator {
     float arrow_alpha[kMaxPlayers]{};  // 1.8.0: edge arrow fade for off-screen enemies
     float radar_alpha = 0.0f;  // 1.9.0: radar fade in and out
     float spectator_alpha = 0.0f;  // 1.10.0: spectator card fade in and out
+    float economy_alpha = 0.0f;  // 1.23.0: enemy economy pill fade in and out
     std::array<WorldTrail, kMaxWorldTrails> world_trails{};  // 1.22.0: grenade trails
     float time = 0.0f;
 
@@ -912,6 +965,9 @@ struct EspAnimator {
         const bool spectators_on = draw_enabled && cfg.spectators && snap.spectator_count > 0;
         spectator_alpha = animate ? exp_approach(spectator_alpha, spectators_on ? 1.0f : 0.0f, dt, 0.10f)
                                   : (spectators_on ? 1.0f : 0.0f);
+        const bool economy_on = draw_enabled && cfg.enemy_economy;
+        economy_alpha = animate ? exp_approach(economy_alpha, economy_on ? 1.0f : 0.0f, dt, 0.10f)
+                                : (economy_on ? 1.0f : 0.0f);
 
         std::array<bool, kMaxPlayers> arrow_seen{};
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
