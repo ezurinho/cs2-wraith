@@ -56,6 +56,7 @@ inline Config effective_config(const Config& cfg) {
     out.spectators = false;
     out.weapons = false;
     out.sound_esp = false;
+    out.death_markers = false;
     return out;
 }
 
@@ -160,6 +161,20 @@ inline std::wstring flash_chip_label(float remaining) {
     wchar_t buf[24]{};
     std::swprintf(buf, 24, L"FLASH %.1fs", remaining);
     return buf;
+}
+
+// 1.15.0: edge arrow label: player name and distance. Long names are cut.
+inline std::wstring edge_arrow_label(const char* name, float dist) {
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"%.0fm", dist);
+    std::wstring out;
+    if (name != nullptr && name[0] != '\0') {
+        std::wstring wname = widen_ascii(name);
+        if (wname.size() > 14) wname = wname.substr(0, 13) + L"\u2026";
+        out = wname + L" ";
+    }
+    out += buf;
+    return out;
 }
 
 struct ChipDef {
@@ -643,7 +658,7 @@ struct EspAnimator {
                                    snap.view.world_to_screen(p.head, W, H, eye);
             const BoxGeometry box = projected ? compute_box(feet, eye, W, H) : BoxGeometry{};
             const bool arrow_wanted = draw_enabled && in_range && !p.teammate && cfg.show_enemies &&
-                                      !box.visible;
+                                      (!cfg.spotted_only || p.spotted) && !box.visible;
             arrow_seen[p.index] = true;
             if (!animate) {
                 arrow_alpha[p.index] = arrow_wanted ? 1.0f : 0.0f;
@@ -655,6 +670,7 @@ struct EspAnimator {
             if (p.teammate && !cfg.show_team) continue;
             if (!p.teammate && !cfg.show_enemies) continue;
             if (!in_range) continue;
+            if (cfg.spotted_only && !p.teammate && !p.spotted) continue;
             if (!projected || !box.visible) continue;
 
             seen[p.index] = true;

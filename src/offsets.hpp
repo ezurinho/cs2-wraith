@@ -93,6 +93,13 @@ struct Offsets {
     uint32_t pawnEmitSound = 0;
     bool havePawnWalking = false;
     uint32_t pawnWalking = 0;
+    // 1.15.0: optional fields — death marker position, death time and headshot flag.
+    bool haveRagdollOrigin = false;
+    uint32_t ragdollOrigin = 0;
+    bool haveDeathTime = false;
+    uint32_t deathTime = 0;
+    bool haveKilledByHeadshot = false;
+    uint32_t killedByHeadshot = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

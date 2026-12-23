@@ -16,6 +16,7 @@ constexpr int kBoneCount = 24;
 constexpr int kMaxWorldEsp = 32;
 constexpr int kMaxSpectators = 8;
 constexpr uint16_t kC4ItemIndex = 49;
+constexpr float kDeathMarkerSeconds = 10.0f;  // 1.15.0: how long a death marker stays
 
 // 1.12.0: weapon group for the small icons in the info pill and on dropped
 // weapon markers.
@@ -95,6 +96,15 @@ struct WorldEsp {
     WeaponClass cls = WeaponClass::None;  // 1.12.0: dropped weapon group
 };
 
+// 1.15.0: a dead player marker at the spot where they died.
+struct DeadEsp {
+    Vec3 origin{};
+    float death_time = 0.0f;
+    bool headshot = false;
+    bool teammate = false;
+    char name[48]{};
+};
+
 struct Snapshot {
     bool in_game = false;
     ViewMatrix view{};
@@ -113,6 +123,9 @@ struct Snapshot {
     // 1.10.0: dead players whose observer target is the local player.
     char spectators[kMaxSpectators][33]{};
     int spectator_count = 0;
+    // 1.15.0: recent death spots.
+    DeadEsp dead[kMaxPlayers]{};
+    int dead_count = 0;
 };
 
 // 1.8.0: the entity list is a chunk array. Slot `idx` lives in chunk

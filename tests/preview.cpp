@@ -42,7 +42,7 @@ int get_encoder_clsid(const WCHAR* format, CLSID* clsid) {
 }
 
 Vec3 world_at(float sx, float sy, float z) {
-    return Vec3{2.0f * sx / kW - 1.0f, 1.0f - 2.0f * sy / kH, z};
+    return Vec3{2.0f * sx / kW - 1.0f, 1.0f - 2.0f * sy / kH, z * kUnitsPerMeter};
 }
 
 void draw_mock_background(Graphics& g) {
@@ -185,6 +185,7 @@ void scale_scene(Snapshot& snap, float k) {
     scale_xy(snap.local_origin);
     scale_xy(snap.bomb.origin);
     for (int i = 0; i < snap.world_count; ++i) scale_xy(snap.world[i].origin);
+    for (int i = 0; i < snap.dead_count; ++i) scale_xy(snap.dead[i].origin);
     snap.view.m[0] /= k;
     snap.view.m[5] /= k;
 }
@@ -228,6 +229,8 @@ int main(int argc, char** argv) {
     bool flash_timer = false;
     bool walk = false;
     bool sound = false;
+    bool death = false;
+    bool spotted = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -256,6 +259,8 @@ int main(int argc, char** argv) {
         else if (a == "--flash") flash_timer = true;
         else if (a == "--walk") walk = true;
         else if (a == "--sound") sound = true;
+        else if (a == "--death") death = true;
+        else if (a == "--spotted") spotted = true;
         else out_path = a;
     }
 
@@ -277,7 +282,7 @@ int main(int argc, char** argv) {
         cfg.show_team = true;
     }
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
-        ammo || chips || flash_timer || walk || sound) {
+        ammo || chips || flash_timer || walk || sound || death || spotted) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -325,6 +330,11 @@ int main(int argc, char** argv) {
         cfg.radar = true;
         cfg.distance = false;
     }
+    if (death) {
+        cfg.radar = true;
+        cfg.distance = false;
+    }
+    if (spotted) cfg.spotted_only = true;
 
     Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar || radar_fixed);
     if (defused) {
@@ -439,6 +449,22 @@ int main(int argc, char** argv) {
         snap.players[0].emit_sound_time = 99.0f;
         snap.players[1].emit_sound_time = 99.0f;
     }
+    if (spotted) {
+        snap.players[0].spotted = true;
+    }
+    if (death) {
+        DeadEsp d1{};
+        d1.origin = world_at(560.0f, 700.0f, 20.0f);
+        d1.death_time = snap.curtime - 2.5f;
+        d1.headshot = true;
+        set_text(d1.name, sizeof(d1.name), "s1mple");
+        snap.dead[snap.dead_count++] = d1;
+        DeadEsp d2{};
+        d2.origin = world_at(1450.0f, 640.0f, 20.0f);
+        d2.death_time = snap.curtime - 6.0f;
+        set_text(d2.name, sizeof(d2.name), "NiKo");
+        snap.dead[snap.dead_count++] = d2;
+    }
     if (radar || radar_fixed) {
         WorldEsp smoke{};
         smoke.kind = WorldKind::Smoke;
@@ -467,7 +493,7 @@ int main(int argc, char** argv) {
                                            380.0f, 620.0f, 28.0f);
         snap.players[snap.player_count++] = far_player;
     }
-    if (radar || radar_fixed || look || sound) {
+    if (radar || radar_fixed || look || sound || death) {
         scale_scene(snap, 1500.0f);
         snap.local_yaw = 35.0f;
     }

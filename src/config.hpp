@@ -47,6 +47,8 @@ struct Config {
     bool radar_look = true;      // 1.12.0: short look direction tick on the radar (Advanced)
     bool weapons = true;         // 1.11.0: markers on dropped weapons (Advanced)
     bool sound_esp = true;       // 1.14.0: footstep sound rings and radar pings (Advanced)
+    bool death_markers = true;   // 1.15.0: marker at the spot where a player died (Advanced)
+    bool spotted_only = false;   // 1.15.0: draw only enemies the game marks as spotted
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

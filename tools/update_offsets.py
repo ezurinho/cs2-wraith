@@ -81,6 +81,8 @@ OPTIONAL_FIELDS = {
         "m_angEyeAngles",
         "m_flEmitSoundTime",
         "m_bIsWalking",
+        "m_vRagdollServerOrigin",
+        "m_bKilledByHeadshot",
     ),
     "C_CSWeaponBase": ("m_bInReload", "m_bIsInStealthReload"),
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
@@ -99,7 +101,7 @@ OPTIONAL_FIELDS = {
         "m_bFireIsBurning",
     ),
     # 1.10.0: spectator list (observer services and target).
-    "C_BasePlayerPawn": ("m_pObserverServices",),
+    "C_BasePlayerPawn": ("m_pObserverServices", "m_flDeathTime"),
     "CPlayer_ObserverServices": ("m_hObserverTarget",),
     # 1.13.0: silent reload and pulled grenade pin chips.
     "C_BaseCSGrenade": ("m_bPinPulled",),

@@ -260,6 +260,34 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                     }
                 }
             }
+            // 1.15.0: death marker at the spot where the player died.
+            if (off.haveRagdollOrigin && off.haveDeathTime && out.curtime > 0.0f &&
+                out.dead_count < kMaxPlayers) {
+                Vec3 death_origin{};
+                float death_time = 0.0f;
+                if (proc.read(pawn + off.ragdollOrigin, death_origin) && sane_vec(death_origin) &&
+                    proc.read(pawn + off.deathTime, death_time) && std::isfinite(death_time) &&
+                    death_time > 0.0f) {
+                    const float age = out.curtime - death_time;
+                    if (age >= -1.0f && age <= kDeathMarkerSeconds) {
+                        DeadEsp d{};
+                        d.origin = death_origin;
+                        d.death_time = death_time;
+                        d.teammate = (team == out.local_team && team > 1);
+                        if (off.haveKilledByHeadshot) {
+                            uint8_t hs = 0;
+                            if (proc.read(pawn + off.killedByHeadshot, hs)) d.headshot = hs != 0;
+                        }
+                        char raw_name[33]{};
+                        proc.read_raw(controller + off.controllerSanitizedName, raw_name, 32);
+                        if (raw_name[0] == '\0') {
+                            proc.read_raw(controller + off.controllerName, raw_name, 32);
+                        }
+                        copy_text(raw_name, d.name, sizeof(d.name));
+                        out.dead[out.dead_count++] = d;
+                    }
+                }
+            }
             continue;
         }
 
@@ -296,7 +324,7 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                 if (proc.read(pawn + off.pawnFlashEnd, flash_end) && std::isfinite(flash_end)) {
                     const float left = flash_end - out.curtime;
                     p.flashed = p.flashed && left > 0.0f;
-                    p.flash_remaining = p.flashed ? left : 0.0f;
+                    p.flash_remaining = p.flashed ? std::min(left, 10.0f) : 0.0f;
                 }
             }
         }

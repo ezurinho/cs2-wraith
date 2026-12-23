@@ -593,6 +593,43 @@ void draw_edge_arrow(Graphics& g, const RenderFonts& fonts, const ArrowPos& ap, 
               StringAlignmentCenter);
 }
 
+// 1.15.0: death marker at the spot where a player died. A small X badge
+// with the name, HS for a headshot and the distance.
+void draw_death_marker(Graphics& g, const RenderFonts& fonts, float x, float y, const DeadEsp& d,
+                       float alpha, float dist) {
+    if (alpha <= 0.01f) return;
+    const Rgba c = d.teammate ? Rgba{120, 180, 255, 255} : Rgba{255, 120, 110, 255};
+    const float r = 9.0f;
+    SolidBrush halo(rgba(c, alpha * 0.18f));
+    g.FillEllipse(&halo, x - r - 4.0f, y - r - 4.0f, (r + 4.0f) * 2.0f, (r + 4.0f) * 2.0f);
+    SolidBrush fill(Color(alpha_byte(0.82f * alpha), 12, 14, 20));
+    g.FillEllipse(&fill, x - r, y - r, r * 2.0f, r * 2.0f);
+    Pen ring(rgba(c, alpha * 0.85f), 1.6f);
+    g.DrawEllipse(&ring, x - r, y - r, r * 2.0f, r * 2.0f);
+    Pen xp(rgba(c, alpha), 2.0f);
+    xp.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    g.DrawLine(&xp, x - r * 0.45f, y - r * 0.45f, x + r * 0.45f, y + r * 0.45f);
+    g.DrawLine(&xp, x + r * 0.45f, y - r * 0.45f, x - r * 0.45f, y + r * 0.45f);
+
+    std::wstring label = widen_ascii(d.name);
+    if (d.headshot) label += label.empty() ? L"HS" : L" HS";
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"%.0fm", dist);
+    if (!label.empty()) label += L" ";
+    label += buf;
+    const SizeF ts = measure_text(g, label, fonts.chip);
+    const float pw = ts.Width + 12.0f;
+    const float ph = 15.0f;
+    const EspRect pill{x - pw * 0.5f, y + r + 4.0f, pw, ph};
+    SolidBrush pfill(Color(alpha_byte((190.0f / 255.0f) * alpha), 10, 12, 17));
+    fill_round(g, pfill, pill, ph * 0.5f);
+    Pen ppen(rgba(c, alpha * 0.7f), 1.0f);
+    stroke_round(g, ppen, EspRect{pill.x + 0.5f, pill.y + 0.5f, pill.w - 1.0f, pill.h - 1.0f},
+                 ph * 0.5f);
+    draw_text(g, label, fonts.chip, rgba(c, alpha), pill, StringAlignmentCenter,
+              StringAlignmentCenter);
+}
+
 // 1.8.0: marker for a world entity: dot at the point, icon badge above,
 // label pill below.
 void draw_world_marker(Graphics& g, const RenderFonts& fonts, float x, float y, WorldKind kind,
@@ -859,7 +896,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     }
 
     float info_bottom = top + height + (ammo_on ? 5.0f : 0.0f);
-    const std::vector<InfoSegment> segs = info_segments(p, cfg, dist);
+    const std::vector<InfoSegment> segs = info_segments(p, cfg, units_to_meters(dist));
     if (!segs.empty()) {
         const float pad_x = 9.0f;
         const float sep = 13.0f;
@@ -1416,6 +1453,25 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         }
     }
 
+    // 1.15.0: death markers on the radar.
+    if (cfg.death_markers) {
+        for (int i = 0; i < snap.dead_count && i < kMaxPlayers; ++i) {
+            const DeadEsp& d = snap.dead[i];
+            const float age = snap.curtime - d.death_time;
+            if (age < 0.0f || age > kDeathMarkerSeconds) continue;
+            const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, d.origin, range);
+            if (!rp.show) continue;
+            const Rgba c = d.teammate ? Rgba{120, 180, 255, 255} : Rgba{255, 120, 110, 255};
+            const float fade = animate ? clamp01((kDeathMarkerSeconds - age) / 1.5f) : 1.0f;
+            Pen xp(rgba(c, alpha * 0.85f * fade), 1.6f);
+            xp.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+            const float s = 3.2f;
+            g.DrawLine(&xp, rp.x - s, rp.y - s, rp.x + s, rp.y + s);
+            g.DrawLine(&xp, rp.x + s, rp.y - s, rp.x - s, rp.y + s);
+            taken.push_back(EspRect{rp.x - s, rp.y - s, s * 2.0f, s * 2.0f});
+        }
+    }
+
     // Players: teammates and enemies, clamped to the rim when far away.
     struct RadarPlayer {
         const PlayerEsp* p;
@@ -1429,6 +1485,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         const PlayerEsp& p = snap.players[i];
         if (p.teammate && !cfg.show_team) continue;
         if (!p.teammate && !cfg.show_enemies) continue;
+        if (cfg.spotted_only && !p.teammate && !p.spotted) continue;
         const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, p.origin, range);
         if (!rp.show) continue;
         Rgba c = p.teammate ? cfg.team_color : cfg.enemy_color;
@@ -1629,7 +1686,7 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
                     continue;
                 }
                 wchar_t buf[32]{};
-                std::swprintf(buf, 32, L"%.0fm", dist);
+                std::swprintf(buf, 32, L"%.0fm", units_to_meters(dist));
                 const std::wstring label = is_c4 ? L"C4" : (is_kit ? L"KIT" : widen_ascii(w.label));
                 draw_world_marker(g, fonts, pos.x, pos.y, w.kind, world_color(w.kind), 1.0f, label,
                                   buf, anim.time, cfg.animations, w.cls);
@@ -1647,6 +1704,28 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             draw_world_marker(g, fonts, pos.x, pos.y, w.kind, world_color(w.kind), 1.0f,
                               world_label(w.kind), world_time_text(w, snap.curtime), anim.time,
                               cfg.animations);
+        }
+    }
+
+    // 1.15.0: death markers at the spot where a player died.
+    if (cfg.death_markers) {
+        for (int i = 0; i < snap.dead_count && i < kMaxPlayers; ++i) {
+            const DeadEsp& d = snap.dead[i];
+            const float age = snap.curtime - d.death_time;
+            if (age < 0.0f || age > kDeathMarkerSeconds) continue;
+            const float dist = distance_3d(d.origin, snap.local_origin);
+            if (dist > cfg.max_distance) continue;
+            Vec2 pos{};
+            if (!snap.view.world_to_screen(Vec3{d.origin.x, d.origin.y, d.origin.z + 6.0f}, W, H,
+                                           pos)) {
+                continue;
+            }
+            float alpha = 1.0f;
+            if (cfg.animations) {
+                alpha = std::min(clamp01(age / 0.15f),
+                                 clamp01((kDeathMarkerSeconds - age) / 1.5f));
+            }
+            draw_death_marker(g, fonts, pos.x, pos.y, d, alpha, units_to_meters(dist));
         }
     }
 
@@ -1700,12 +1779,10 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             const ArrowPos ap = offscreen_arrow(snap.view, W, H, mid, 46.0f);
             if (!ap.show) continue;
             const float dist = distance_3d(p.origin, snap.local_origin);
-            wchar_t buf[32]{};
-            std::swprintf(buf, 32, L"%.0fm", dist);
             const Rgba accent = (cfg.spotted_color && p.spotted)
                                     ? blend_color(cfg.enemy_color, cfg.visible_color, 0.65f)
                                     : cfg.enemy_color;
-            draw_edge_arrow(g, fonts, ap, accent, alpha, buf);
+            draw_edge_arrow(g, fonts, ap, accent, alpha, edge_arrow_label(p.name, units_to_meters(dist)));
         }
     }
 

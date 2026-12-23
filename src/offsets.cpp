@@ -206,6 +206,12 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     havePawnFlashEnd = pullFieldOptional(fields, "C_CSPlayerPawn.m_flFlashBangTime", pawnFlashEnd);
     havePawnEmitSound = pullFieldOptional(fields, "C_CSPlayerPawn.m_flEmitSoundTime", pawnEmitSound);
     havePawnWalking = pullFieldOptional(fields, "C_CSPlayerPawn.m_bIsWalking", pawnWalking);
+    // 1.15.0: optional fields for the death markers.
+    haveRagdollOrigin =
+        pullFieldOptional(fields, "C_CSPlayerPawn.m_vRagdollServerOrigin", ragdollOrigin);
+    haveDeathTime = pullFieldOptional(fields, "C_BasePlayerPawn.m_flDeathTime", deathTime);
+    haveKilledByHeadshot =
+        pullFieldOptional(fields, "C_CSPlayerPawn.m_bKilledByHeadshot", killedByHeadshot);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

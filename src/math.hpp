@@ -44,6 +44,10 @@ inline float distance_3d(const Vec3& a, const Vec3& b) {
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
+// 1.15.0: game world units are inches. 1 meter = 39.37 units.
+inline constexpr float kUnitsPerMeter = 39.3701f;
+inline float units_to_meters(float units) { return units / kUnitsPerMeter; }
+
 // 1.10.0: eye angles -> forward vector. In Source, pitch up is negative.
 inline constexpr float kPi = 3.14159265f;
 inline constexpr float kDeg2Rad = kPi / 180.0f;
