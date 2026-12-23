@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-23T20:30:05Z",
+  "generated_utc": "2026-12-23T21:13:40Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -51,6 +51,8 @@
     "C_CSPlayerPawn.m_szLastPlaceName": 5564,
     "C_CSPlayerPawn.m_bOnGroundLastTick": 7608,
     "C_CSPlayerPawn.m_szRagdollDamageWeaponName": 7524,
+    "C_CSPlayerPawn.m_nLastKillerIndex": 7948,
+    "C_CSPlayerPawn.m_unCurrentEquipmentValue": 7940,
     "C_CSWeaponBase.m_bInReload": 6780,
     "C_CSWeaponBase.m_bIsInStealthReload": 6808,
     "C_BasePlayerWeapon.m_pReserveAmmo": 6448,
@@ -62,6 +64,7 @@
     "CCSPlayerController.m_bPawnHasDefuser": 2368,
     "CCSPlayerController.m_bPawnHasHelmet": 2369,
     "CCSPlayerController.m_pActionTrackingServices": 2088,
+    "CCSPlayerController.m_iMVPs": 2416,
     "CCSPlayerController_ActionTrackingServices.m_matchStats": 168,
     "CCSPlayerController_ActionTrackingServices.m_flTotalRoundDamageDealt": 304,
     "CCSPlayerController_ActionTrackingServices.m_iNumRoundKills": 296,

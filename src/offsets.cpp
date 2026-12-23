@@ -276,6 +276,10 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     const bool haveLossCT = pullFieldOptional(fields, "C_CSGameRules.m_iNumConsecutiveCTLoses", lossBonusCT);
     const bool haveLossT = pullFieldOptional(fields, "C_CSGameRules.m_iNumConsecutiveTerroristLoses", lossBonusT);
     haveLossBonus = haveLossCT && haveLossT;
+    // 1.36.0: optional fields — killer index, equipment value and MVPs.
+    haveKillerIndex = pullFieldOptional(fields, "C_CSPlayerPawn.m_nLastKillerIndex", killerIndex);
+    haveEquipmentValue = pullFieldOptional(fields, "C_CSPlayerPawn.m_unCurrentEquipmentValue", equipmentValue);
+    haveMvps = pullFieldOptional(fields, "CCSPlayerController.m_iMVPs", mvps);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

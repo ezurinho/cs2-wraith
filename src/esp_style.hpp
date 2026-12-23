@@ -81,6 +81,7 @@ inline Config effective_config(const Config& cfg) {
     out.table_stats = false;       // 1.34.0
     out.team_utility = false;      // 1.35.0
     out.round_damage = false;      // 1.35.0
+    out.kill_feed = false;         // 1.36.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -714,6 +715,7 @@ struct PlayerTableRow {
     int damage = -1;     // 1.34.0: match damage dealt for ADR
     int headshots = -1;  // 1.34.0: match headshot kills for HS%
     int rounds = 0;      // 1.34.0: rounds played for ADR
+    int mvps = -1;       // 1.36.0: match MVPs
 };
 
 inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
@@ -737,6 +739,7 @@ inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
         r.damage = snap.local_damage;
         r.headshots = snap.local_headshots;
         r.rounds = rounds;
+        r.mvps = snap.local_mvps;
         rows.push_back(r);
     }
     for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
@@ -755,6 +758,7 @@ inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
         r.damage = p.damage;
         r.headshots = p.headshots;
         r.rounds = rounds;
+        r.mvps = p.mvps;
         rows.push_back(r);
     }
     auto team_rank = [](int team) { return team == 2 ? 0 : (team == 3 ? 1 : 2); };
@@ -809,6 +813,14 @@ inline std::wstring player_table_kda_text(int kills, int deaths, int assists) {
     return std::to_wstring(kills) + L"/" + std::to_wstring(deaths) + L"/" +
            std::to_wstring(assists);
 }
+
+// 1.36.0: MVP column in the player table.
+inline std::wstring player_table_mvp_text(int mvps) {
+    if (mvps < 0) return L"-";
+    return std::to_wstring(std::min(mvps, 999));
+}
+
+inline float player_table_width(bool stats) { return stats ? 496.0f : 416.0f; }
 
 inline std::wstring player_table_health_text(int health, int armor) {
     if (health <= 0) return L"DEAD";
@@ -1361,6 +1373,8 @@ inline std::wstring spectator_mode_text(uint8_t mode) {
 struct EnemyEconomy {
     int alive = 0;
     int money = 0;
+    int gear = 0;         // 1.36.0: equipment value of the alive enemies
+    bool have_gear = false;  // 1.36.0: at least one enemy has a gear value
 };
 
 inline EnemyEconomy enemy_economy(const Snapshot& snap) {
@@ -1371,12 +1385,22 @@ inline EnemyEconomy enemy_economy(const Snapshot& snap) {
         if (p.health <= 0) continue;
         ++out.alive;
         out.money += std::max(0, p.money);
+        if (p.equipment_value >= 0) {
+            out.gear += p.equipment_value;
+            out.have_gear = true;
+        }
     }
     return out;
 }
 
 inline std::wstring money_text(int money) {
     return L"$" + std::to_wstring(std::max(0, money));
+}
+
+// 1.36.0: total gear value of the enemies still alive.
+inline std::wstring enemy_gear_text(int gear, bool have) {
+    if (!have) return L"";
+    return L"GEAR " + money_text(std::max(0, gear));
 }
 
 // 1.24.0: likely next buy of the enemy team from the money per alive player.
@@ -1820,6 +1844,16 @@ inline std::wstring round_end_reason_text(int reason) {
     }
 }
 
+// 1.36.0: score line under the round end reason.
+inline bool round_end_score_visible(const MatchInfo& m) {
+    return m.valid && !m.warmup && m.have_scores && m.score_t >= 0 && m.score_ct >= 0;
+}
+
+inline std::wstring round_end_score_text(int score_t, int score_ct) {
+    return L"T " + std::to_wstring(std::max(0, score_t)) + L" - " +
+           std::to_wstring(std::max(0, score_ct)) + L" CT";
+}
+
 // 1.34.0: round history strip. Codes from m_iMatchStats_RoundResults:
 // 1 CT elimination, 3 bomb defused, 4 time ran out (CT), 5 T elimination,
 // 6 bomb exploded. Winner: 2 T, 3 CT, 1 draw, 0 unknown.
@@ -1977,6 +2011,64 @@ inline std::wstring death_marker_text(const DeadEsp& d, float dist) {
     return label;
 }
 
+// 1.36.0: persistent kill feed. One row per kill of the round, newest first.
+inline constexpr int kKillFeedMax = 5;
+
+struct KillFeedEntry {
+    std::wstring killer;
+    std::wstring victim;
+    std::wstring weapon;
+    WeaponClass weapon_cls = WeaponClass::None;
+    bool killer_known = false;
+    bool killer_local = false;
+    bool killer_teammate = false;
+    bool victim_local = false;
+    bool victim_teammate = false;
+    bool headshot = false;
+    int killer_slot = -1;
+    int streak = 0;
+    float age = 0.0f;
+};
+
+inline std::wstring kill_feed_name(const char* name, bool local) {
+    if (local) return L"YOU";
+    std::wstring out = widen_ascii(name != nullptr ? name : "");
+    if (out.empty()) return L"?";
+    if (out.size() > 12) out = out.substr(0, 11) + L"\u2026";
+    return out;
+}
+
+inline std::wstring kill_feed_streak_text(int streak) {
+    if (streak < 2) return L"";
+    return L"x" + std::to_wstring(std::min(streak, 99));
+}
+
+inline std::wstring kill_feed_age_text(float age) {
+    if (!(age > 0.0f) || !std::isfinite(age)) return L"0s";
+    const int s = static_cast<int>(age);
+    if (s < 60) return std::to_wstring(s) + L"s";
+    return std::to_wstring(s / 60) + L"m";
+}
+
+inline Rgba kill_feed_killer_color(const Config& cfg, const KillFeedEntry& e) {
+    if (!e.killer_known) return blend_color(cfg.text_color, Rgba{148, 158, 174, 255}, 0.55f);
+    if (e.killer_local) return Rgba{255, 205, 74, 255};
+    return e.killer_teammate ? cfg.team_color : cfg.enemy_color;
+}
+
+inline Rgba kill_feed_victim_color(const Config& cfg, const KillFeedEntry& e) {
+    if (e.victim_local) return Rgba{255, 205, 74, 255};
+    return e.victim_teammate ? cfg.team_color : cfg.enemy_color;
+}
+
+// 1.36.0: the kill feed sits under the radar, or in the top right corner
+// when the radar is off.
+inline float kill_feed_top(bool radar_on, float radar_size) {
+    if (!radar_on) return 12.0f;
+    const float s = radar_size > 0.0f ? radar_size : kRadarSize;
+    return 12.0f + s + 10.0f;
+}
+
 // 1.12.0: radar name label side. The label goes toward the center so it
 // stays inside the circle: -1 = left of the dot, +1 = right of the dot.
 inline int radar_name_side(const EspRect& r, float x) {
@@ -2115,6 +2207,11 @@ struct EspAnimator {
     // 1.35.0: enemy utility pill and round damage pill.
     float utility_alpha = 0.0f;
     float round_damage_alpha = 0.0f;
+    // 1.36.0: persistent kill feed card.
+    std::array<KillFeedEntry, kKillFeedMax> kills{};
+    int kill_count = 0;
+    float kill_feed_alpha = 0.0f;
+    float last_local_death_time = 0.0f;
     // 1.29.0: event log card and transition state.
     std::array<LogEvent, kEventLogMax> events{};
     int event_count = 0;
@@ -2170,6 +2267,33 @@ struct EspAnimator {
         for (int i = kEventLogMax - 1; i > 0; --i) events[i] = events[i - 1];
         events[0] = LogEvent{text, color, 0.0f};
         if (event_count < kEventLogMax) ++event_count;
+    }
+
+    // 1.36.0: add one kill to the feed, newest first. The streak counts
+    // the kills of the same killer in the feed.
+    void add_kill(const DeadEsp& d) {
+        KillFeedEntry e{};
+        e.killer_known = d.killer_local || d.killer[0] != '\0';
+        e.killer = kill_feed_name(d.killer, d.killer_local);
+        e.killer_local = d.killer_local;
+        e.killer_teammate = d.killer_teammate;
+        e.victim_local = d.local;
+        e.victim_teammate = d.teammate;
+        e.victim = kill_feed_name(d.name, d.local);
+        e.weapon = widen_ascii(d.weapon);
+        e.weapon_cls = d.weapon_cls;
+        e.headshot = d.headshot;
+        e.killer_slot = d.killer_slot;
+        int streak = 1;
+        if (d.killer_slot >= 0) {
+            for (int i = 0; i < kill_count; ++i) {
+                if (kills[i].killer_slot == d.killer_slot) ++streak;
+            }
+        }
+        e.streak = d.killer_slot >= 0 ? streak : 0;
+        for (int i = kKillFeedMax - 1; i > 0; --i) kills[i] = kills[i - 1];
+        kills[0] = e;
+        if (kill_count < kKillFeedMax) ++kill_count;
     }
 
     void reset() { *this = EspAnimator{}; }
@@ -2269,6 +2393,9 @@ struct EspAnimator {
             has_last_local_alive = false;
             last_local_alive = false;
             last_death_time.fill(0.0f);
+            kill_count = 0;
+            kill_feed_alpha = 0.0f;
+            last_local_death_time = 0.0f;
         } else {
             int keep = 0;
             for (int i = 0; i < event_count; ++i) {
@@ -2279,11 +2406,14 @@ struct EspAnimator {
                 }
             }
             event_count = keep;
+            for (int i = 0; i < kill_count; ++i) kills[i].age += dt;
             if (snap.match.valid && snap.match.round_number > 0) {
                 if (!has_last_round || snap.match.round_number != last_round) {
                     if (has_last_round) {
                         event_count = 0;
                         last_death_time.fill(0.0f);
+                        kill_count = 0;
+                        last_local_death_time = 0.0f;
                     }
                     last_round = snap.match.round_number;
                     has_last_round = true;
@@ -2304,7 +2434,13 @@ struct EspAnimator {
             event_bomb_defused = snap.bomb.defused;
             event_bomb_blow = snap.bomb.blow_time;
             if (has_last_local_alive && last_local_alive && !snap.local_alive) {
-                add_event(L"YOU DIED", Rgba{255, 90, 90, 255});
+                if (snap.has_local_dead) {
+                    add_event(death_event_text("YOU", snap.local_dead.headshot,
+                                               snap.local_dead.weapon),
+                              Rgba{255, 90, 90, 255});
+                } else {
+                    add_event(L"YOU DIED", Rgba{255, 90, 90, 255});
+                }
             }
             last_local_alive = snap.local_alive;
             has_last_local_alive = true;
@@ -2316,12 +2452,22 @@ struct EspAnimator {
                     last_death_time[d.index] = d.death_time;
                     add_event(death_event_text(d.name, d.headshot, d.weapon),
                               d.teammate ? Rgba{111, 211, 255, 255} : Rgba{255, 90, 90, 255});
+                    add_kill(d);
                 }
+            }
+            if (snap.has_local_dead &&
+                snap.local_dead.death_time > last_local_death_time + 0.01f &&
+                snap.curtime - snap.local_dead.death_time <= 1.5f) {
+                last_local_death_time = snap.local_dead.death_time;
+                add_kill(snap.local_dead);
             }
         }
         const bool events_on = draw_enabled && cfg.event_log && event_count > 0;
         event_alpha = animate ? exp_approach(event_alpha, events_on ? 1.0f : 0.0f, dt, 0.08f)
                               : (events_on ? 1.0f : 0.0f);
+        const bool kills_on = draw_enabled && cfg.kill_feed && kill_count > 0;
+        kill_feed_alpha = animate ? exp_approach(kill_feed_alpha, kills_on ? 1.0f : 0.0f, dt, 0.08f)
+                                  : (kills_on ? 1.0f : 0.0f);
 
         std::array<bool, kMaxPlayers> arrow_seen{};
         std::array<bool, kMaxPlayers> sound_in_snap{};

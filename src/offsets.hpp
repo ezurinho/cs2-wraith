@@ -181,6 +181,13 @@ struct Offsets {
     bool haveLossBonus = false;
     uint32_t lossBonusCT = 0;
     uint32_t lossBonusT = 0;
+    // 1.36.0: optional fields — killer index, equipment value and MVPs.
+    bool haveKillerIndex = false;
+    uint32_t killerIndex = 0;
+    bool haveEquipmentValue = false;
+    uint32_t equipmentValue = 0;
+    bool haveMvps = false;
+    uint32_t mvps = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

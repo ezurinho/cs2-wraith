@@ -1434,8 +1434,9 @@ void draw_round_end_banner(Graphics& g, const Snapshot& snap, const Config& cfg,
                                                    : Rgba{200, 206, 216, 255});
     const Rgba muted{170, 180, 196, 255};
     const bool show_dmg = cfg.round_damage && snap.has_local && snap.local_round_damage >= 0.0f;
+    const bool show_score = round_end_score_visible(m);
     const float card_w = 340.0f;
-    const float card_h = show_dmg ? 114.0f : 96.0f;
+    const float card_h = 96.0f + (show_score ? 18.0f : 0.0f) + (show_dmg ? 18.0f : 0.0f);
     const float x = W * 0.5f - card_w * 0.5f;
     const float y = H * 0.30f - card_h * 0.5f;
     const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 4.0f) : 0.5f;
@@ -1461,12 +1462,38 @@ void draw_round_end_banner(Graphics& g, const Snapshot& snap, const Config& cfg,
               rgba(Rgba{245, 247, 250, 255}, alpha),
               EspRect{x + 12.0f, y + 64.0f, card_w - 24.0f, 18.0f}, StringAlignmentCenter,
               StringAlignmentCenter);
+    float line_y = y + 84.0f;
+    if (show_score) {
+        // 1.36.0: match score under the reason.
+        const std::wstring t_label = L"T";
+        const std::wstring mid = std::to_wstring(std::max(0, m.score_t)) + L" - " +
+                                 std::to_wstring(std::max(0, m.score_ct));
+        const std::wstring ct_label = L"CT";
+        const SizeF t_sz = measure_text(g, t_label, fonts.small_font);
+        const SizeF mid_sz = measure_text(g, mid, fonts.small_font);
+        const SizeF ct_sz = measure_text(g, ct_label, fonts.small_font);
+        const float seg_gap = 5.0f;
+        float sx =
+            x + (card_w - (t_sz.Width + seg_gap + mid_sz.Width + seg_gap + ct_sz.Width)) * 0.5f;
+        draw_text(g, t_label, fonts.small_font, rgba(Rgba{255, 180, 90, 255}, alpha),
+                  EspRect{sx, line_y, t_sz.Width + 2.0f, 18.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += t_sz.Width + seg_gap;
+        draw_text(g, mid, fonts.small_font, rgba(Rgba{245, 247, 250, 255}, alpha),
+                  EspRect{sx, line_y, mid_sz.Width + 2.0f, 18.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += mid_sz.Width + seg_gap;
+        draw_text(g, ct_label, fonts.small_font, rgba(Rgba{111, 211, 255, 255}, alpha),
+                  EspRect{sx, line_y, ct_sz.Width + 2.0f, 18.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        line_y += 18.0f;
+    }
     if (show_dmg) {
         // 1.35.0: your damage and kills for the round that just ended.
         draw_text(g, round_damage_banner_text(snap.local_round_damage, snap.local_round_kills,
                                               snap.local_round_hs),
                   fonts.small_font, rgba(Rgba{255, 205, 74, 255}, alpha),
-                  EspRect{x + 12.0f, y + 84.0f, card_w - 24.0f, 18.0f}, StringAlignmentCenter,
+                  EspRect{x + 12.0f, line_y, card_w - 24.0f, 18.0f}, StringAlignmentCenter,
                   StringAlignmentCenter);
     }
 }
@@ -2272,7 +2299,7 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
     if (rows.empty()) return;
     const int teams = player_table_team_count(rows);
     const bool stats = cfg.table_stats;
-    const float card_w = stats ? 460.0f : 384.0f;
+    const float card_w = player_table_width(stats);
     const float card_h = player_table_height(static_cast<int>(rows.size()), teams);
     const EspRect card{14.0f, 52.0f, card_w, card_h};
     const Rgba accent{111, 211, 255, 255};
@@ -2292,13 +2319,15 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
     const float kda_x = card.x + 114.0f;
     const float adr_x = card.x + 172.0f;
     const float hs_x = card.x + 212.0f;
-    const float money_x = stats ? card.x + 252.0f : card.x + 172.0f;
-    const float hp_x = stats ? card.x + 314.0f : card.x + 234.0f;
-    const float weapon_x = stats ? card.x + 376.0f : card.x + 300.0f;
+    const float mvp_x = stats ? card.x + 252.0f : card.x + 172.0f;
+    const float money_x = stats ? card.x + 288.0f : card.x + 208.0f;
+    const float hp_x = stats ? card.x + 350.0f : card.x + 270.0f;
+    const float weapon_x = stats ? card.x + 412.0f : card.x + 332.0f;
     const float name_w = 96.0f;
     const float kda_w = 52.0f;
     const float adr_w = 34.0f;
     const float hs_w = 34.0f;
+    const float mvp_w = 30.0f;
     const float money_w = 56.0f;
     const float hp_w = 56.0f;
     const float weapon_w = 72.0f;
@@ -2329,6 +2358,9 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
                   EspRect{hs_x, header_y, hs_w, header_h}, StringAlignmentNear,
                   StringAlignmentCenter, false);
     }
+    draw_text(g, L"MVP", fonts.chip, rgba(muted, alpha * 0.75f),
+              EspRect{mvp_x, header_y, mvp_w, header_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
     draw_text(g, L"MONEY", fonts.chip, rgba(muted, alpha * 0.75f),
               EspRect{money_x, header_y, money_w, header_h}, StringAlignmentNear,
               StringAlignmentCenter, false);
@@ -2389,6 +2421,9 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
                       EspRect{hs_x, y, hs_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
                       true, true);
         }
+        draw_text(g, player_table_mvp_text(row.mvps), fonts.small_font, rgba(muted, alpha),
+                  EspRect{mvp_x, y, mvp_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                  true, true);
         draw_text(g, money, fonts.small_font, rgba(muted, alpha),
                   EspRect{money_x, y, money_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
                   true, true);
@@ -2419,13 +2454,18 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
     // 1.35.0: loss bonus the enemy team gets if they lose this round.
     const std::wstring loss = loss_bonus_text(enemy_loss_counter(snap));
     const SizeF loss_sz = loss.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, loss, fonts.chip);
+    // 1.36.0: total gear value of the alive enemies.
+    const std::wstring gear = enemy_gear_text(eco.gear, eco.have_gear);
+    const SizeF gear_sz = gear.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, gear, fonts.chip);
     const float pad_x = 11.0f;
     const float h = 28.0f;
     const float r = h * 0.5f;
     const float dot = 6.0f;
     const float gap = 7.0f;
     const float w = pad_x + dot + gap + title_sz.Width + gap + money_sz.Width + gap + sep_sz.Width +
-                    gap + alive_sz.Width + (buy.show ? gap + sep_sz.Width + gap + buy_sz.Width : 0.0f) +
+                    gap + alive_sz.Width +
+                    (gear.empty() ? 0.0f : gap + sep_sz.Width + gap + gear_sz.Width) +
+                    (buy.show ? gap + sep_sz.Width + gap + buy_sz.Width : 0.0f) +
                     (loss.empty() ? 0.0f : gap + sep_sz.Width + gap + loss_sz.Width) + pad_x;
     const EspRect pill{14.0f, player_table_bottom(snap, cfg.player_table), w, h};
     const Rgba amber{255, 205, 74, 255};
@@ -2457,6 +2497,17 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
               EspRect{cx, pill.y, alive_sz.Width + 2.0f, h}, StringAlignmentNear,
               StringAlignmentCenter);
     cx += alive_sz.Width;
+    if (!gear.empty()) {
+        cx += gap;
+        draw_text(g, sep, fonts.chip, rgba(muted, alpha),
+                  EspRect{cx, pill.y, sep_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        cx += sep_sz.Width + gap;
+        draw_text(g, gear, fonts.chip, rgba(Rgba{150, 220, 255, 255}, alpha),
+                  EspRect{cx, pill.y, gear_sz.Width + 2.0f, h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        cx += gear_sz.Width;
+    }
     if (buy.show) {
         cx += gap;
         draw_text(g, sep, fonts.chip, rgba(muted, alpha),
@@ -2954,6 +3005,140 @@ void draw_heard_list(Graphics& g, const EspAnimator& anim, const Config& cfg, co
     }
 }
 
+// 1.36.0: persistent kill feed card. Newest kill first, up to 5 rows:
+// killer, streak, weapon icon and name, victim, HS tag and age.
+void draw_kill_feed(Graphics& g, const EspAnimator& anim, const Config& cfg, const RenderFonts& fonts,
+                    float W, float alpha) {
+    if (alpha <= 0.01f || anim.kill_count <= 0) return;
+    const int shown = std::min(anim.kill_count, kKillFeedMax);
+    const float pad_x = 10.0f;
+    const float pad_y = 8.0f;
+    const float title_h = 14.0f;
+    const float row_h = 18.0f;
+    const float dot = 6.0f;
+    const float gap = 6.0f;
+    const float col_gap = 8.0f;
+    const float icon_r = 5.0f;
+    const float icon_d = icon_r * 2.0f;
+    const float icon_gap = 4.0f;
+    const std::wstring title = L"KILLS";
+    const std::wstring count_text = std::to_wstring(shown);
+    const SizeF title_sz = measure_text(g, title, fonts.chip);
+    const SizeF count_sz = measure_text(g, count_text, fonts.chip);
+    const float icon_w = 12.0f;
+    const float title_w = icon_w + 5.0f + title_sz.Width + 6.0f + count_sz.Width;
+
+    std::wstring streaks[kKillFeedMax];
+    std::wstring weapons[kKillFeedMax];
+    std::wstring ages[kKillFeedMax];
+    float killer_w = 0.0f;
+    float weapon_w = 0.0f;
+    float victim_w = 0.0f;
+    float hs_w = 0.0f;
+    float age_w = 0.0f;
+    bool any_weapon = false;
+    bool any_hs = false;
+    for (int i = 0; i < shown; ++i) {
+        const KillFeedEntry& e = anim.kills[i];
+        streaks[i] = kill_feed_streak_text(e.streak);
+        weapons[i] = e.weapon;
+        ages[i] = kill_feed_age_text(e.age);
+        float kw = measure_text(g, e.killer, fonts.chip).Width;
+        if (!streaks[i].empty()) {
+            kw += 4.0f + measure_text(g, streaks[i], fonts.small_font).Width;
+        }
+        killer_w = std::max(killer_w, kw);
+        if (!weapons[i].empty()) {
+            any_weapon = true;
+            weapon_w = std::max(weapon_w, icon_d + icon_gap +
+                                               measure_text(g, weapons[i], fonts.small_font).Width);
+        }
+        victim_w = std::max(victim_w, measure_text(g, e.victim, fonts.chip).Width);
+        if (e.headshot) {
+            any_hs = true;
+            hs_w = std::max(hs_w, measure_text(g, L"HS", fonts.chip).Width);
+        }
+        age_w = std::max(age_w, measure_text(g, ages[i], fonts.small_font).Width);
+    }
+    float row_w = dot + gap + killer_w;
+    if (any_weapon) row_w += gap + weapon_w;
+    row_w += gap + victim_w;
+    if (any_hs) row_w += gap + hs_w;
+    row_w += col_gap + age_w;
+    const float inner_w = std::clamp(std::max(title_w, row_w), 170.0f, 340.0f);
+    const float w = inner_w + pad_x * 2.0f;
+    const float h = pad_y * 2.0f + title_h + static_cast<float>(shown) * row_h;
+    const EspRect card{W - 14.0f - w, kill_feed_top(cfg.radar, cfg.radar_size), w, h};
+    const Rgba accent{255, 120, 110, 255};
+    const Rgba muted = muted_text(cfg);
+
+    draw_shadow(g, card, 10.0f, alpha * 0.85f);
+    draw_glass(g, card, 10.0f, alpha, 190.0f);
+    Pen border(rgba(accent, alpha * 0.35f), 1.0f);
+    stroke_round(g, border, EspRect{card.x + 0.5f, card.y + 0.5f, card.w - 1.0f, card.h - 1.0f}, 10.0f);
+
+    const float cx0 = card.x + pad_x;
+    const float ty = card.y + pad_y;
+    const float bar_cy = ty + title_h * 0.5f;
+    Pen bar(rgba(accent, alpha * 0.95f), 1.8f);
+    bar.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    g.DrawLine(&bar, cx0 + 2.0f, bar_cy, cx0 + 10.0f, bar_cy);
+    g.DrawLine(&bar, cx0 + 6.0f, bar_cy - 4.0f, cx0 + 6.0f, bar_cy + 4.0f);
+    draw_text(g, title, fonts.chip, rgba(accent, alpha * 0.95f),
+              EspRect{cx0 + icon_w + 5.0f, ty, title_sz.Width + 2.0f, title_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    draw_text(g, count_text, fonts.chip, rgba(muted, alpha * 0.9f),
+              EspRect{cx0 + icon_w + 5.0f + title_sz.Width + 6.0f, ty, count_sz.Width + 2.0f, title_h},
+              StringAlignmentNear, StringAlignmentCenter, false);
+
+    float ry = ty + title_h;
+    for (int i = 0; i < shown; ++i) {
+        const KillFeedEntry& e = anim.kills[i];
+        const float cy = ry + row_h * 0.5f;
+        const Rgba kc = kill_feed_killer_color(cfg, e);
+        SolidBrush db(rgba(kc, alpha));
+        g.FillEllipse(&db, cx0, cy - dot * 0.5f, dot, dot);
+        float x = cx0 + dot + gap;
+        draw_text(g, e.killer, fonts.chip, rgba(kc, alpha),
+                  EspRect{x, ry, killer_w + 2.0f, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                  false);
+        if (!streaks[i].empty()) {
+            const float kw = measure_text(g, e.killer, fonts.chip).Width;
+            draw_text(g, streaks[i], fonts.small_font, rgba(Rgba{255, 205, 74, 255}, alpha),
+                      EspRect{x + kw + 4.0f, ry, killer_w - kw, row_h}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+        }
+        x += killer_w + gap;
+        if (any_weapon) {
+            if (!weapons[i].empty()) {
+                draw_weapon_icon(g, e.weapon_cls, x + icon_r, cy, icon_r, muted, alpha);
+                draw_text(g, weapons[i], fonts.small_font, rgba(muted, alpha),
+                          EspRect{x + icon_d + icon_gap, ry, weapon_w, row_h}, StringAlignmentNear,
+                          StringAlignmentCenter, false);
+            }
+            x += weapon_w + gap;
+        }
+        draw_text(g, e.victim, fonts.chip, rgba(kill_feed_victim_color(cfg, e), alpha),
+                  EspRect{x, ry, victim_w + 2.0f, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                  false);
+        x += victim_w;
+        if (any_hs) {
+            x += gap;
+            if (e.headshot) {
+                draw_text(g, L"HS", fonts.chip, rgba(Rgba{255, 120, 110, 255}, alpha),
+                          EspRect{x, ry, hs_w + 2.0f, row_h}, StringAlignmentNear,
+                          StringAlignmentCenter, false);
+            }
+            x += hs_w;
+        }
+        x += col_gap;
+        draw_text(g, ages[i], fonts.small_font, rgba(muted, alpha * 0.85f),
+                  EspRect{x, ry, age_w + 2.0f, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                  false);
+        ry += row_h;
+    }
+}
+
 // 1.29.0: bottom-right event log card with round, bomb and death events.
 void draw_event_log(Graphics& g, const EspAnimator& anim, const Config& cfg, const RenderFonts& fonts,
                     float W, float H, float alpha) {
@@ -3431,6 +3616,11 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
 
     if (anim.event_alpha > 0.01f) {
         draw_event_log(g, anim, cfg, fonts, W, H, anim.event_alpha);
+    }
+
+    // 1.36.0: persistent kill feed card at the top right.
+    if (anim.kill_feed_alpha > 0.01f) {
+        draw_kill_feed(g, anim, cfg, fonts, W, anim.kill_feed_alpha);
     }
 
     if (anim.match_alpha > 0.01f) {

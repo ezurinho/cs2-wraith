@@ -89,6 +89,9 @@ OPTIONAL_FIELDS = {
         "m_szLastPlaceName",
         "m_bOnGroundLastTick",
         "m_szRagdollDamageWeaponName",
+        # 1.36.0: killer index for the kill feed and equipment value for the gear pill.
+        "m_nLastKillerIndex",
+        "m_unCurrentEquipmentValue",
     ),
     "C_CSWeaponBase": ("m_bInReload", "m_bIsInStealthReload"),
     # 1.29.0: reserve ammo for the info pill.
@@ -96,7 +99,13 @@ OPTIONAL_FIELDS = {
     # 1.30.0: weapon inventory for equipment icons.
     "CPlayer_WeaponServices": ("m_hMyWeapons",),
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
-    "CCSPlayerController": ("m_bPawnHasDefuser", "m_bPawnHasHelmet", "m_pActionTrackingServices"),
+    # 1.36.0: MVPs for the player table.
+    "CCSPlayerController": (
+        "m_bPawnHasDefuser",
+        "m_bPawnHasHelmet",
+        "m_pActionTrackingServices",
+        "m_iMVPs",
+    ),
     # 1.31.0: match K/D/A for the info pill. 1.35.0: round damage and kills.
     "CCSPlayerController_ActionTrackingServices": (
         "m_matchStats",

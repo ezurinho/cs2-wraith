@@ -333,6 +333,9 @@ int main(int argc, char** argv) {
     bool round_damage_speed = false;
     bool round_end_damage = false;
     bool utility_stack = false;
+    bool kill_feed = false;
+    bool kill_feed_radar = false;
+    bool you_died = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -453,6 +456,12 @@ int main(int argc, char** argv) {
         else if (a == "--round-damage-speed") round_damage_speed = true;
         else if (a == "--round-end-damage") round_end_damage = true;
         else if (a == "--utility-stack") utility_stack = true;
+        else if (a == "--kill-feed") kill_feed = true;
+        else if (a == "--kill-feed-radar") {
+            radar = true;
+            kill_feed_radar = true;
+        }
+        else if (a == "--you-died") you_died = true;
         else out_path = a;
     }
 
@@ -483,7 +492,7 @@ int main(int argc, char** argv) {
         equipment || dropped_ammo || death_weapon || radar_enemy_fov || jump || clutch || stats ||
         table || nade_predict || last_seen_screen || round_end || round_history || table_stats ||
         team_utility || team_utility_none || round_damage || round_damage_speed ||
-        round_end_damage || utility_stack) {
+        round_end_damage || utility_stack || kill_feed || kill_feed_radar || you_died) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -563,6 +572,8 @@ int main(int argc, char** argv) {
     }
     if (team_utility || team_utility_none || utility_stack) cfg.team_utility = true;
     if (utility_stack) cfg.enemy_economy = true;
+    if (kill_feed || kill_feed_radar || you_died) cfg.kill_feed = true;
+    if (you_died) cfg.event_log = true;
     if (round_damage || round_damage_speed || round_end_damage) cfg.round_damage = true;
     if (round_end_damage) {
         cfg.round_end = true;
@@ -761,6 +772,10 @@ int main(int argc, char** argv) {
     if (table || table_stats) {
         const int money[6] = {4750, 5200, 3900, 2100, 800, 4300};
         for (int i = 0; i < 6 && i < snap.player_count; ++i) snap.players[i].money = money[i];
+        // 1.36.0: MVPs for the MVP column.
+        const int mvps[6] = {3, 2, 1, 0, 0, 1};
+        for (int i = 0; i < 6 && i < snap.player_count; ++i) snap.players[i].mvps = mvps[i];
+        snap.local_mvps = 2;
     }
     if (team_utility || utility_stack) {
         // 1.35.0: one decoy so the pill shows all five utility kinds.
@@ -790,6 +805,11 @@ int main(int argc, char** argv) {
         snap.match.have_round_end = true;
     }
     if (economy || utility_stack) {
+        // 1.36.0: gear values for the GEAR segment.
+        const int gear[5] = {4200, 4750, 3900, 2100, 800};
+        for (int i = 0; i < 5 && i < snap.player_count; ++i) {
+            snap.players[i].equipment_value = gear[i];
+        }
         // 1.35.0: loss counters for the loss bonus segment.
         snap.match.valid = true;
         snap.match.round_number = 5;
@@ -1099,6 +1119,13 @@ int main(int argc, char** argv) {
         snap.match.end_reason = 7;
         snap.match.have_round_end = true;
     }
+    if (you_died) {
+        // 1.36.0: round 8 is running when the local player dies.
+        snap.match.valid = true;
+        snap.match.round_number = 8;
+        snap.match.round_time = 115;
+        snap.match.round_start = snap.curtime - 33.0f;
+    }
     if (round_history) {
         // 1.34.0: ten past rounds, five for each side.
         snap.match.valid = true;
@@ -1192,6 +1219,57 @@ int main(int argc, char** argv) {
             anim.jump_gain = 16.0f;
             anim.jump_hold = 2.0f;
         }
+    }
+    if (kill_feed || kill_feed_radar) {
+        // 1.36.0: four kills this round for the persistent kill feed.
+        auto make_kill = [](const wchar_t* killer, const wchar_t* weapon, WeaponClass cls,
+                            const wchar_t* victim, bool killer_local, bool killer_teammate,
+                            bool victim_local, bool victim_teammate, bool hs, int slot, int streak,
+                            float age) {
+            KillFeedEntry e{};
+            e.killer = killer;
+            e.killer_known = killer != nullptr && killer[0] != L'?';
+            e.killer_local = killer_local;
+            e.killer_teammate = killer_teammate;
+            e.victim = victim;
+            e.victim_local = victim_local;
+            e.victim_teammate = victim_teammate;
+            e.weapon = weapon;
+            e.weapon_cls = cls;
+            e.headshot = hs;
+            e.killer_slot = slot;
+            e.streak = streak;
+            e.age = age;
+            return e;
+        };
+        anim.kill_count = 4;
+        anim.kills[0] = make_kill(L"Vitaliy", L"M4A1-S", WeaponClass::Rifle, L"rofl", false, false,
+                                  false, true, true, 1, 2, 1.4f);
+        anim.kills[1] = make_kill(L"Vitaliy", L"M4A1-S", WeaponClass::Rifle, L"YOU", false, false,
+                                  true, false, false, 1, 1, 9.0f);
+        anim.kills[2] = make_kill(L"YOU", L"AK-47", WeaponClass::Rifle, L"NiKo", true, false, false,
+                                  false, true, 5, 1, 24.0f);
+        anim.kills[3] = make_kill(L"?", L"HE", WeaponClass::Grenade, L"device", false, false, false,
+                                  false, false, -1, 0, 71.0f);
+        anim.kill_feed_alpha = 1.0f;
+    }
+    if (you_died) {
+        // 1.36.0: the local player just died. The animator adds the kill feed
+        // row and the event log row from local_dead.
+        snap.local_alive = false;
+        snap.has_local_dead = true;
+        DeadEsp d{};
+        d.local = true;
+        d.index = 5;
+        d.death_time = snap.curtime - 0.3f;
+        d.headshot = true;
+        set_text(d.name, sizeof(d.name), "YOU");
+        set_text(d.killer, sizeof(d.killer), "Vitaliy");
+        d.killer_slot = 0;
+        set_text(d.weapon, sizeof(d.weapon), "AWP");
+        d.weapon_cls = WeaponClass::Sniper;
+        snap.local_dead = d;
+        for (int i = 0; i < 10; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
     }
     if (event_log) {
         anim.event_count = 5;

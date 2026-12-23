@@ -81,6 +81,51 @@ void read_player_name(const Process& proc, uintptr_t controller, const Offsets& 
     copy_text(raw_name, out, size);
 }
 
+// 1.36.0: map m_nLastKillerIndex to a player slot. The field is a CEntityIndex:
+// it can hold the killer's controller or pawn entity index. Match the entity
+// address first, then fall back to the controller entity index (slot + 1) and
+// the raw slot. Unknown killers stay empty and the kill feed shows "?".
+void resolve_killer(const Process& proc, uintptr_t entity_list, const Offsets& off, Snapshot& out,
+                    const uintptr_t* controllers, const uintptr_t* pawns, const int* teams,
+                    int local_slot, uintptr_t local_controller, uintptr_t local_pawn, DeadEsp& d) {
+    if (!off.haveKillerIndex || d.killer_index <= 0) return;
+    uintptr_t ent = 0;
+    if (d.killer_index < 0x7FFF) {
+        ent = read_entity(proc, entity_list, off, static_cast<uint32_t>(d.killer_index));
+    }
+    if (ent != 0 && (ent == local_controller || ent == local_pawn)) {
+        d.killer_local = true;
+        d.killer_slot = local_slot;
+        copy_text(out.local_name, d.killer, sizeof(d.killer));
+        return;
+    }
+    int slot = -1;
+    if (ent != 0) {
+        for (int i = 0; i < kMaxPlayers; ++i) {
+            if (controllers[i] == ent || pawns[i] == ent) {
+                slot = i;
+                break;
+            }
+        }
+    }
+    if (slot < 0) {
+        if (d.killer_index >= 1 && d.killer_index <= kMaxPlayers) slot = d.killer_index - 1;
+        else if (d.killer_index >= 0 && d.killer_index < kMaxPlayers) slot = d.killer_index;
+    }
+    if (slot < 0 || slot >= kMaxPlayers) return;
+    d.killer_slot = slot;
+    if (slot == local_slot) {
+        d.killer_local = true;
+        copy_text(out.local_name, d.killer, sizeof(d.killer));
+        return;
+    }
+    if (controllers[slot] != 0) {
+        read_player_name(proc, controllers[slot], off, d.killer, sizeof(d.killer));
+    }
+    const int team = teams[slot];
+    d.killer_teammate = (team == out.local_team && team > 1);
+}
+
 bool read_money(const Process& proc, uintptr_t controller, const Offsets& off, int& money) {
     uintptr_t money_services = 0;
     if (!proc.read(controller + off.controllerMoneyServices, money_services) ||
@@ -511,6 +556,12 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         out.local_damage = local_damage;
         out.local_headshots = local_headshots;
     }
+    if (off.haveMvps) {
+        int mvp = -1;
+        if (proc.read(local_controller + off.mvps, mvp) && mvp >= 0 && mvp <= 999) {
+            out.local_mvps = mvp;
+        }
+    }
     if (off.haveActionTracking && off.haveRoundDamage) {
         uintptr_t tracking = 0;
         if (proc.read(local_controller + off.actionTracking, tracking) && tracking != 0) {
@@ -548,15 +599,26 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
     }
     const Vec3 local_eye{out.local_origin.x, out.local_origin.y, out.local_origin.z + 64.0f};
 
+    uintptr_t controllers[kMaxPlayers]{};
+    uintptr_t pawns[kMaxPlayers]{};
+    int teams[kMaxPlayers]{};
+    int local_slot = -1;
     for (int i = 0; i < kMaxPlayers; ++i) {
         const uintptr_t controller = read_entity(proc, entity_list, off, static_cast<uint32_t>(i + 1));
         if (controller == 0) continue;
-        if (controller == local_controller) continue;
+        controllers[i] = controller;
+        if (controller == local_controller) {
+            local_slot = i;
+            pawns[i] = local_pawn;
+            teams[i] = out.local_team;
+            continue;
+        }
 
         uint32_t pawn_handle = 0;
         if (!proc.read(controller + off.controllerPawn, pawn_handle)) continue;
         const uintptr_t pawn = resolve_handle(proc, entity_list, off, pawn_handle);
         if (pawn == 0) continue;
+        pawns[i] = pawn;
 
         PlayerEsp p{};
         p.index = i;
@@ -567,6 +629,7 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         if (!proc.read(pawn + off.pawnHealth, health)) continue;
         proc.read(pawn + off.pawnLifeState, life_state);
         proc.read(pawn + off.pawnTeam, team);
+        teams[i] = team;
         if (life_state != 0 || health <= 0 || health > 1000) {
             // 1.10.0: a dead player may be watching the local player.
             if (off.haveObserverTarget && life_state != 0 && out.spectator_count < kMaxSpectators) {
@@ -617,8 +680,12 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                             if (proc.read_raw(pawn + off.ragdollWeapon, raw_weapon,
                                               sizeof(raw_weapon) - 1)) {
                                 raw_weapon[sizeof(raw_weapon) - 1] = '\0';
-                                const char* wl = weapon_label_from_raw(raw_weapon);
-                                if (wl != nullptr) copy_text(wl, d.weapon, sizeof(d.weapon));
+                                WeaponClass wcls = WeaponClass::None;
+                                const char* wl = weapon_label_from_raw(raw_weapon, &wcls);
+                                if (wl != nullptr) {
+                                    copy_text(wl, d.weapon, sizeof(d.weapon));
+                                    d.weapon_cls = wcls;
+                                }
                             }
                         }
                         char raw_name[33]{};
@@ -627,6 +694,12 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                             proc.read_raw(controller + off.controllerName, raw_name, 32);
                         }
                         copy_text(raw_name, d.name, sizeof(d.name));
+                        if (off.haveKillerIndex) {
+                            int ki = 0;
+                            if (proc.read(pawn + off.killerIndex, ki) && ki >= 0 && ki <= 0x7FFF) {
+                                d.killer_index = ki;
+                            }
+                        }
                         out.dead[out.dead_count++] = d;
                     }
                 }
@@ -748,6 +821,16 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             p.damage = damage;
             p.headshots = headshots;
         }
+        if (off.haveMvps) {
+            int mvp = -1;
+            if (proc.read(controller + off.mvps, mvp) && mvp >= 0 && mvp <= 999) p.mvps = mvp;
+        }
+        if (off.haveEquipmentValue) {
+            uint16_t eq = 0;
+            if (proc.read(pawn + off.equipmentValue, eq) && eq <= 20000) {
+                p.equipment_value = static_cast<int>(eq);
+            }
+        }
 
         uintptr_t weapons = 0;
         if (proc.read(pawn + off.pawnWeaponServices, weapons) && weapons != 0) {
@@ -846,6 +929,58 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         if (out.player_count < kMaxPlayers) {
             out.players[out.player_count++] = p;
         }
+    }
+
+    // 1.36.0: the local player's death info, for the kill feed and the event log.
+    if (!out.local_alive && off.haveRagdollOrigin && off.haveDeathTime && out.curtime > 0.0f) {
+        Vec3 death_origin{};
+        float death_time = 0.0f;
+        if (proc.read(local_pawn + off.ragdollOrigin, death_origin) && sane_vec(death_origin) &&
+            proc.read(local_pawn + off.deathTime, death_time) && std::isfinite(death_time) &&
+            death_time > 0.0f) {
+            const float age = out.curtime - death_time;
+            if (age >= -1.0f && age <= kDeathMarkerSeconds) {
+                DeadEsp d{};
+                d.local = true;
+                d.index = local_slot;
+                d.origin = death_origin;
+                d.death_time = death_time;
+                if (off.haveKilledByHeadshot) {
+                    uint8_t hs = 0;
+                    if (proc.read(local_pawn + off.killedByHeadshot, hs)) d.headshot = hs != 0;
+                }
+                if (off.haveRagdollWeapon) {
+                    char raw_weapon[64]{};
+                    if (proc.read_raw(local_pawn + off.ragdollWeapon, raw_weapon,
+                                      sizeof(raw_weapon) - 1)) {
+                        raw_weapon[sizeof(raw_weapon) - 1] = '\0';
+                        WeaponClass wcls = WeaponClass::None;
+                        const char* wl = weapon_label_from_raw(raw_weapon, &wcls);
+                        if (wl != nullptr) {
+                            copy_text(wl, d.weapon, sizeof(d.weapon));
+                            d.weapon_cls = wcls;
+                        }
+                    }
+                }
+                copy_text(out.local_name, d.name, sizeof(d.name));
+                if (off.haveKillerIndex) {
+                    int ki = 0;
+                    if (proc.read(local_pawn + off.killerIndex, ki) && ki >= 0 && ki <= 0x7FFF) {
+                        d.killer_index = ki;
+                    }
+                }
+                out.local_dead = d;
+                out.has_local_dead = true;
+            }
+        }
+    }
+    for (int i = 0; i < out.dead_count; ++i) {
+        resolve_killer(proc, entity_list, off, out, controllers, pawns, teams, local_slot,
+                       local_controller, local_pawn, out.dead[i]);
+    }
+    if (out.has_local_dead) {
+        resolve_killer(proc, entity_list, off, out, controllers, pawns, teams, local_slot,
+                       local_controller, local_pawn, out.local_dead);
     }
 
     uintptr_t c4 = 0;

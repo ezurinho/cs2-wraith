@@ -74,6 +74,8 @@ struct PlayerEsp {
     int assists = -1;               // 1.31.0: match assists
     int damage = -1;                // 1.34.0: match damage dealt for ADR
     int headshots = -1;             // 1.34.0: match headshot kills for HS%
+    int equipment_value = -1;       // 1.36.0: m_unCurrentEquipmentValue, -1 unknown
+    int mvps = -1;                  // 1.36.0: match MVPs from the controller
 
     bool has_bones = false;
     int health = 0;
@@ -138,9 +140,16 @@ struct DeadEsp {
     float death_time = 0.0f;
     bool headshot = false;
     bool teammate = false;
+    bool local = false;      // 1.36.0: the local player died
     int index = 0;  // 1.29.0: player slot for the event log
+    int killer_index = 0;    // 1.36.0: raw m_nLastKillerIndex
+    int killer_slot = -1;    // 1.36.0: killer player slot, -1 unknown
+    bool killer_local = false;     // 1.36.0: the local player is the killer
+    bool killer_teammate = false;  // 1.36.0: the killer is on the local team
     char name[48]{};
+    char killer[48]{};       // 1.36.0: killer name, empty when unknown
     char weapon[20]{};  // 1.30.0: m_szRagdollDamageWeaponName mapped to a short name
+    WeaponClass weapon_cls = WeaponClass::None;  // 1.36.0: weapon group for the kill feed icon
 };
 
 // 1.28.0: match state from the game rules, team managers and player manager.
@@ -197,6 +206,7 @@ struct Snapshot {
     int local_assists = -1;
     int local_damage = -1;    // 1.34.0: match damage dealt for ADR
     int local_headshots = -1; // 1.34.0: match headshot kills for HS%
+    int local_mvps = -1;      // 1.36.0: match MVPs for the player table
     float local_round_damage = -1.0f;  // 1.35.0: damage dealt this round
     int local_round_kills = -1;        // 1.35.0: kills this round
     int local_round_hs = -1;           // 1.35.0: headshot kills this round
@@ -217,6 +227,9 @@ struct Snapshot {
     // 1.15.0: recent death spots.
     DeadEsp dead[kMaxPlayers]{};
     int dead_count = 0;
+    // 1.36.0: the local player's death info for the kill feed and event log.
+    DeadEsp local_dead{};
+    bool has_local_dead = false;
 };
 
 // 1.8.0: the entity list is a chunk array. Slot `idx` lives in chunk
@@ -344,12 +357,19 @@ inline WeaponClass weapon_display_class(const char* name) {
 
 // 1.30.0: the game may store "weapon_awp" or just "awp" in the ragdoll
 // weapon name. Try both and return the short label.
-inline const char* weapon_label_from_raw(const char* raw) {
+inline const char* weapon_label_from_raw(const char* raw, WeaponClass* cls = nullptr) {
+    if (cls != nullptr) *cls = WeaponClass::None;
     if (raw == nullptr || raw[0] == '\0') return nullptr;
-    if (const DroppedWeapon* w = find_dropped_weapon(raw)) return w->label;
+    if (const DroppedWeapon* w = find_dropped_weapon(raw)) {
+        if (cls != nullptr) *cls = w->cls;
+        return w->label;
+    }
     char prefixed[48]{};
     std::snprintf(prefixed, sizeof(prefixed), "weapon_%s", raw);
-    if (const DroppedWeapon* w = find_dropped_weapon(prefixed)) return w->label;
+    if (const DroppedWeapon* w = find_dropped_weapon(prefixed)) {
+        if (cls != nullptr) *cls = w->cls;
+        return w->label;
+    }
     return nullptr;
 }
 
