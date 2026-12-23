@@ -72,6 +72,8 @@ struct PlayerEsp {
     int kills = -1;                 // 1.31.0: match kills from action tracking
     int deaths = -1;                // 1.31.0: match deaths
     int assists = -1;               // 1.31.0: match assists
+    int damage = -1;                // 1.34.0: match damage dealt for ADR
+    int headshots = -1;             // 1.34.0: match headshot kills for HS%
 
     bool has_bones = false;
     int health = 0;
@@ -153,6 +155,14 @@ struct MatchInfo {
     int round_time = 0;
     float round_start = 0.0f;
     float freeze_time = 0.0f;
+    // 1.34.0: round end banner and round history.
+    int win_status = 0;        // m_iRoundWinStatus: 0 none, 1 draw, 2 T, 3 CT
+    int win_reason = 0;        // m_eRoundWinReason
+    int winner_team = 0;       // m_iRoundEndWinnerTeam: 2 T, 3 CT
+    int end_reason = 0;        // m_eRoundEndReason
+    bool have_round_end = false;
+    int round_results[30]{};   // m_iMatchStats_RoundResults
+    bool have_round_results = false;
 };
 
 struct MapSites {
@@ -182,6 +192,8 @@ struct Snapshot {
     int local_kills = -1;
     int local_deaths = -1;
     int local_assists = -1;
+    int local_damage = -1;    // 1.34.0: match damage dealt for ADR
+    int local_headshots = -1; // 1.34.0: match headshot kills for HS%
     char local_weapon[28]{};
     int local_team = 0;
     MatchInfo match{};            // 1.28.0: round HUD state

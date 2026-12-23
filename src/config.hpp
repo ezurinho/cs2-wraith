@@ -89,6 +89,9 @@ struct Config {
     bool player_table = false;     // 1.32.0: compact player table card (Advanced)
     bool nade_predict = false;     // 1.33.0: grenade landing arc and ring (Advanced)
     bool last_seen = false;        // 1.33.0: last seen marker for hidden enemies (Advanced)
+    bool round_end = false;        // 1.34.0: round end banner with winner and reason (Advanced)
+    bool round_history = false;    // 1.34.0: last rounds strip under the round HUD (Advanced)
+    bool table_stats = false;      // 1.34.0: ADR and HS% columns in the player table (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

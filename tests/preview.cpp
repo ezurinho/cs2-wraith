@@ -324,6 +324,9 @@ int main(int argc, char** argv) {
     bool table = false;
     bool nade_predict = false;
     bool last_seen_screen = false;
+    bool round_end = false;
+    bool round_history = false;
+    bool table_stats = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -435,6 +438,9 @@ int main(int argc, char** argv) {
             nade_predict = true;
         }
         else if (a == "--last-seen-screen") last_seen_screen = true;
+        else if (a == "--round-end") round_end = true;
+        else if (a == "--round-history") round_history = true;
+        else if (a == "--table-stats") table_stats = true;
         else out_path = a;
     }
 
@@ -463,7 +469,7 @@ int main(int argc, char** argv) {
         sound_arrows || legit_mode || heard_list || arrow_info || round_hud || round_freeze ||
         radar_sites || callout || air || plant_timer || radar_fov || event_log || reserve_ammo ||
         equipment || dropped_ammo || death_weapon || radar_enemy_fov || jump || clutch || stats ||
-        table || nade_predict || last_seen_screen) {
+        table || nade_predict || last_seen_screen || round_end || round_history || table_stats) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -528,6 +534,19 @@ int main(int argc, char** argv) {
         cfg.last_seen = true;
         cfg.spotted_only = true;
     }
+    if (round_end) {
+        cfg.round_end = true;
+        cfg.round_hud = true;
+    }
+    if (round_history) {
+        cfg.round_history = true;
+        cfg.round_hud = true;
+    }
+    if (table_stats) {
+        cfg.table_stats = true;
+        cfg.player_table = true;
+        cfg.show_team = true;
+    }
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
     if (nade_warning) cfg.nade_warning = true;
@@ -588,7 +607,8 @@ int main(int argc, char** argv) {
     }
     if (spotted) cfg.spotted_only = true;
 
-    Snapshot snap = idle ? Snapshot{} : make_scene(alt || radar || radar_fixed || radar_sites, table);
+    Snapshot snap =
+        idle ? Snapshot{} : make_scene(alt || radar || radar_fixed || radar_sites, table || table_stats);
     if (defused) {
         snap.bomb.being_defused = false;
         snap.bomb.defused = true;
@@ -717,9 +737,27 @@ int main(int argc, char** argv) {
         usp.reserve = 0;
         snap.world[snap.world_count++] = usp;
     }
-    if (table) {
+    if (table || table_stats) {
         const int money[6] = {4750, 5200, 3900, 2100, 800, 4300};
         for (int i = 0; i < 6 && i < snap.player_count; ++i) snap.players[i].money = money[i];
+    }
+    if (table_stats) {
+        // 1.34.0: damage and headshot kills for the ADR and HS% columns.
+        const int damage[6] = {1180, 940, 760, 410, 260, 690};
+        const int headshots[6] = {7, 5, 2, 1, 0, 3};
+        for (int i = 0; i < 6 && i < snap.player_count; ++i) {
+            snap.players[i].damage = damage[i];
+            snap.players[i].headshots = headshots[i];
+        }
+        snap.local_damage = 1240;
+        snap.local_headshots = 6;
+        snap.match.valid = true;
+        snap.match.round_number = 11;
+        snap.match.score_t = 5;
+        snap.match.score_ct = 5;
+        snap.match.have_scores = true;
+        snap.match.round_time = 115;
+        snap.match.round_start = snap.curtime - 33.0f;
     }
     if (ammo) {
         snap.players[0].clip = 6;   // AK-47: 6 of 30, low
@@ -985,6 +1023,34 @@ int main(int argc, char** argv) {
         } else {
             snap.match.round_start = snap.curtime - 33.0f;
         }
+    }
+    if (round_end) {
+        // 1.34.0: CT win by defuse, timer at 0:00.
+        snap.match.valid = true;
+        snap.match.round_number = 5;
+        snap.match.score_t = 2;
+        snap.match.score_ct = 4;
+        snap.match.have_scores = true;
+        snap.match.round_time = 99;
+        snap.match.round_start = 1.0f;
+        snap.match.win_status = 3;
+        snap.match.win_reason = 7;
+        snap.match.winner_team = 3;
+        snap.match.end_reason = 7;
+        snap.match.have_round_end = true;
+    }
+    if (round_history) {
+        // 1.34.0: ten past rounds, five for each side.
+        snap.match.valid = true;
+        snap.match.round_number = 11;
+        snap.match.score_t = 5;
+        snap.match.score_ct = 5;
+        snap.match.have_scores = true;
+        snap.match.round_time = 115;
+        snap.match.round_start = snap.curtime - 33.0f;
+        const int results[10] = {6, 1, 5, 3, 4, 5, 6, 1, 3, 5};
+        for (int i = 0; i < 10; ++i) snap.match.round_results[i] = results[i];
+        snap.match.have_round_results = true;
     }
     if (callout) {
         set_text(snap.players[0].place, sizeof(snap.players[0].place), "Bombsite A");

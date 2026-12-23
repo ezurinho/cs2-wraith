@@ -1381,6 +1381,95 @@ void draw_round_hud(Graphics& g, const Snapshot& snap, const RenderFonts& fonts,
               StringAlignmentCenter);
 }
 
+// 1.34.0: thin strip under the round HUD with the last rounds: T orange, CT
+// blue, draw or unknown gray. The newest round has a brighter pill.
+void draw_round_history(Graphics& g, const Snapshot& snap, const RenderFonts& fonts, float W,
+                        float top, float alpha) {
+    if (alpha <= 0.01f) return;
+    const std::vector<RoundHistoryItem> items = round_history_items(snap.match);
+    if (items.empty()) return;
+    const float pad_x = 10.0f;
+    const float pill_w = 22.0f;
+    const float pill_h = 14.0f;
+    const float gap = 3.0f;
+    const float strip_h = 24.0f;
+    const std::wstring label = L"ROUNDS";
+    const SizeF label_sz = measure_text(g, label, fonts.chip);
+    const int n = static_cast<int>(items.size());
+    const float pills_w = static_cast<float>(n) * pill_w + static_cast<float>(n - 1) * gap;
+    const float strip_w = pad_x + label_sz.Width + 8.0f + pills_w + pad_x;
+    const float x = W * 0.5f - strip_w * 0.5f;
+    const float y = top;
+    const EspRect strip{x, y, strip_w, strip_h};
+    const Rgba muted{170, 180, 196, 255};
+
+    draw_shadow(g, strip, 10.0f, alpha * 0.85f);
+    draw_glass(g, strip, 10.0f, alpha, 190.0f);
+    Pen border(Color(alpha_byte((56.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+    stroke_round(g, border, EspRect{x + 0.5f, y + 0.5f, strip_w - 1.0f, strip_h - 1.0f}, 10.0f);
+    draw_text(g, label, fonts.chip, rgba(muted, alpha),
+              EspRect{x + pad_x, y, label_sz.Width + 2.0f, strip_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+
+    float px = x + pad_x + label_sz.Width + 8.0f;
+    const float py = y + (strip_h - pill_h) * 0.5f;
+    for (int i = 0; i < n; ++i) {
+        const bool latest = i == n - 1;
+        const Rgba c = round_history_color(items[i].winner);
+        const EspRect pill{px, py, pill_w, pill_h};
+        SolidBrush fill(rgba(c, alpha * (latest ? 0.30f : 0.14f)));
+        fill_round(g, fill, pill, 4.0f);
+        Pen pen(rgba(c, alpha * (latest ? 0.95f : 0.45f)), latest ? 1.4f : 1.0f);
+        stroke_round(g, pen, EspRect{px + 0.5f, py + 0.5f, pill_w - 1.0f, pill_h - 1.0f}, 4.0f);
+        draw_text(g, round_history_letter(items[i].winner), fonts.chip,
+                  rgba(c, alpha * (latest ? 1.0f : 0.85f)),
+                  EspRect{px, py, pill_w, pill_h}, StringAlignmentCenter, StringAlignmentCenter,
+                  false);
+        px += pill_w + gap;
+    }
+}
+
+// 1.34.0: big banner at the top middle when the round ends: winner, reason
+// and round number. Fades in fast and fades out when the next round starts.
+void draw_round_end_banner(Graphics& g, const Snapshot& snap, const RenderFonts& fonts, float W,
+                           float H, float alpha, float time, bool animate) {
+    if (alpha <= 0.01f) return;
+    const MatchInfo& m = snap.match;
+    const int winner = round_end_winner(m);
+    if (winner == 0) return;
+    const Rgba accent = winner == 2 ? Rgba{255, 170, 90, 255}
+                                    : (winner == 3 ? Rgba{111, 211, 255, 255}
+                                                   : Rgba{200, 206, 216, 255});
+    const Rgba muted{170, 180, 196, 255};
+    const float card_w = 340.0f;
+    const float card_h = 96.0f;
+    const float x = W * 0.5f - card_w * 0.5f;
+    const float y = H * 0.30f - card_h * 0.5f;
+    const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 4.0f) : 0.5f;
+    const EspRect card{x, y, card_w, card_h};
+
+    draw_shadow(g, card, 16.0f, alpha * 0.9f);
+    SolidBrush glow(rgba(accent, alpha * (0.08f + 0.05f * pulse)));
+    fill_round(g, glow, EspRect{x - 4.0f, y - 4.0f, card_w + 8.0f, card_h + 8.0f}, 20.0f);
+    draw_glass(g, card, 16.0f, alpha, 205.0f);
+    Pen border(rgba(accent, alpha * (0.55f + 0.35f * pulse)), 1.4f);
+    stroke_round(g, border, EspRect{x + 0.7f, y + 0.7f, card_w - 1.4f, card_h - 1.4f}, 16.0f);
+
+    if (m.round_number > 0) {
+        const std::wstring round = L"ROUND " + std::to_wstring(m.round_number);
+        draw_text(g, round, fonts.chip, rgba(muted, alpha),
+                  EspRect{x + 12.0f, y + 9.0f, card_w - 24.0f, 14.0f}, StringAlignmentCenter,
+                  StringAlignmentCenter, false);
+    }
+    draw_text(g, round_end_title(winner), fonts.banner, rgba(accent, alpha),
+              EspRect{x + 12.0f, y + 24.0f, card_w - 24.0f, 38.0f}, StringAlignmentCenter,
+              StringAlignmentCenter);
+    draw_text(g, round_end_reason_text(round_end_reason_code(m)), fonts.small_font,
+              rgba(Rgba{245, 247, 250, 255}, alpha),
+              EspRect{x + 12.0f, y + 64.0f, card_w - 24.0f, 18.0f}, StringAlignmentCenter,
+              StringAlignmentCenter);
+}
+
 void draw_bomb_card(Graphics& g, const BombEsp& bomb, float curtime, float alpha, float time,
                     bool animate, const RenderFonts& fonts, float W, const char* defuser_name,
                     float top = 54.0f, float bomb_distance = -1.0f) {
@@ -2181,7 +2270,8 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
     const std::vector<PlayerTableRow> rows = player_table_rows(snap);
     if (rows.empty()) return;
     const int teams = player_table_team_count(rows);
-    const float card_w = 384.0f;
+    const bool stats = cfg.table_stats;
+    const float card_w = stats ? 460.0f : 384.0f;
     const float card_h = player_table_height(static_cast<int>(rows.size()), teams);
     const EspRect card{14.0f, 52.0f, card_w, card_h};
     const Rgba accent{111, 211, 255, 255};
@@ -2199,13 +2289,17 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
     const float row_h = 16.0f;
     const float name_x = card.x + pad_x;
     const float kda_x = card.x + 114.0f;
-    const float money_x = card.x + 172.0f;
-    const float hp_x = card.x + 234.0f;
-    const float weapon_x = card.x + 300.0f;
+    const float adr_x = card.x + 172.0f;
+    const float hs_x = card.x + 212.0f;
+    const float money_x = stats ? card.x + 252.0f : card.x + 172.0f;
+    const float hp_x = stats ? card.x + 314.0f : card.x + 234.0f;
+    const float weapon_x = stats ? card.x + 376.0f : card.x + 300.0f;
     const float name_w = 96.0f;
     const float kda_w = 52.0f;
+    const float adr_w = 34.0f;
+    const float hs_w = 34.0f;
     const float money_w = 56.0f;
-    const float hp_w = 60.0f;
+    const float hp_w = 56.0f;
     const float weapon_w = 72.0f;
 
     const std::wstring title = L"PLAYERS";
@@ -2226,6 +2320,14 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
     draw_text(g, L"K/D/A", fonts.chip, rgba(muted, alpha * 0.75f),
               EspRect{kda_x, header_y, kda_w, header_h}, StringAlignmentNear,
               StringAlignmentCenter, false);
+    if (stats) {
+        draw_text(g, L"ADR", fonts.chip, rgba(muted, alpha * 0.75f),
+                  EspRect{adr_x, header_y, adr_w, header_h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        draw_text(g, L"HS%", fonts.chip, rgba(muted, alpha * 0.75f),
+                  EspRect{hs_x, header_y, hs_w, header_h}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+    }
     draw_text(g, L"MONEY", fonts.chip, rgba(muted, alpha * 0.75f),
               EspRect{money_x, header_y, money_w, header_h}, StringAlignmentNear,
               StringAlignmentCenter, false);
@@ -2276,6 +2378,16 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
         draw_text(g, kda, fonts.small_font, rgba(cfg.text_color, alpha),
                   EspRect{kda_x, y, kda_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
                   true, true);
+        if (stats) {
+            const std::wstring adr = player_table_adr_text(row.damage, row.rounds);
+            const std::wstring hs = player_table_hs_text(row.kills, row.headshots);
+            draw_text(g, adr, fonts.small_font, rgba(cfg.text_color, alpha),
+                      EspRect{adr_x, y, adr_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                      true, true);
+            draw_text(g, hs, fonts.small_font, rgba(muted, alpha),
+                      EspRect{hs_x, y, hs_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
+                      true, true);
+        }
         draw_text(g, money, fonts.small_font, rgba(muted, alpha),
                   EspRect{money_x, y, money_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
                   true, true);
@@ -3159,12 +3271,23 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         draw_round_hud(g, snap, fonts, W, anim.match_alpha, anim.time, cfg.animations);
     }
 
+    if (anim.history_alpha > 0.01f) {
+        const float history_top = 54.0f + 50.0f * (cfg.round_hud ? anim.match_alpha : 0.0f);
+        draw_round_history(g, snap, fonts, W, history_top, anim.history_alpha);
+    }
+
     if (anim.bomb_alpha > 0.01f) {
-        const float bomb_top = 54.0f + 50.0f * (cfg.round_hud ? anim.match_alpha : 0.0f);
+        const float bomb_top = 54.0f + 50.0f * (cfg.round_hud ? anim.match_alpha : 0.0f) +
+                               30.0f * (cfg.round_history ? anim.history_alpha : 0.0f);
         const float bomb_dist =
             snap.has_local ? distance_3d(anim.last_bomb.origin, snap.local_origin) : -1.0f;
         draw_bomb_card(g, anim.last_bomb, anim.last_curtime, anim.bomb_alpha, anim.time, cfg.animations,
                        fonts, W, anim.defuser_name, bomb_top, bomb_dist);
+    }
+
+    if (anim.round_end_alpha > 0.01f) {
+        draw_round_end_banner(g, snap, fonts, W, H, anim.round_end_alpha, anim.time,
+                              cfg.animations);
     }
 
     // 1.25.0: movement HUD at the bottom center.

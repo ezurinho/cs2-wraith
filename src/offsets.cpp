@@ -261,6 +261,14 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveMatchAssists = pullFieldOptional(fields, "CSPerRoundStats_t.m_iAssists", matchAssists);
     // 1.33.0: optional field — grenade velocity for landing prediction.
     haveEntityVelocity = pullFieldOptional(fields, "C_BaseEntity.m_vecAbsVelocity", entityVelocity);
+    // 1.34.0: optional fields — round end banner, round history and table stats.
+    haveRoundWinStatus = pullFieldOptional(fields, "C_CSGameRules.m_iRoundWinStatus", roundWinStatus);
+    haveRoundWinReason = pullFieldOptional(fields, "C_CSGameRules.m_eRoundWinReason", roundWinReason);
+    haveRoundEndWinner = pullFieldOptional(fields, "C_CSGameRules.m_iRoundEndWinnerTeam", roundEndWinner);
+    haveRoundEndReason = pullFieldOptional(fields, "C_CSGameRules.m_eRoundEndReason", roundEndReason);
+    haveRoundResults = pullFieldOptional(fields, "C_CSGameRules.m_iMatchStats_RoundResults", roundResults);
+    haveMatchDamage = pullFieldOptional(fields, "CSPerRoundStats_t.m_iDamage", matchDamage);
+    haveMatchHeadshots = pullFieldOptional(fields, "CSPerRoundStats_t.m_iHeadShotKills", matchHeadshots);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

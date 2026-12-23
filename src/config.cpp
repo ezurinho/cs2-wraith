@@ -277,6 +277,9 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "player_table", next.player_table) &&            // 1.32.0
         read_bool(j, "nade_predict", next.nade_predict) &&            // 1.33.0
         read_bool(j, "last_seen", next.last_seen) &&                  // 1.33.0
+        read_bool(j, "round_end", next.round_end) &&                  // 1.34.0
+        read_bool(j, "round_history", next.round_history) &&          // 1.34.0
+        read_bool(j, "table_stats", next.table_stats) &&              // 1.34.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -417,6 +420,9 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"player_table", player_table},          // 1.32.0
         {"nade_predict", nade_predict},          // 1.33.0
         {"last_seen", last_seen},                // 1.33.0
+        {"round_end", round_end},                // 1.34.0
+        {"round_history", round_history},        // 1.34.0
+        {"table_stats", table_stats},            // 1.34.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0

@@ -156,6 +156,21 @@ struct Offsets {
     // 1.33.0: optional field — grenade velocity for landing prediction.
     bool haveEntityVelocity = false;
     uint32_t entityVelocity = 0;
+    // 1.34.0: optional fields — round end banner, round history and table stats.
+    bool haveRoundWinStatus = false;
+    uint32_t roundWinStatus = 0;
+    bool haveRoundWinReason = false;
+    uint32_t roundWinReason = 0;
+    bool haveRoundEndWinner = false;
+    uint32_t roundEndWinner = 0;
+    bool haveRoundEndReason = false;
+    uint32_t roundEndReason = 0;
+    bool haveRoundResults = false;
+    uint32_t roundResults = 0;
+    bool haveMatchDamage = false;
+    uint32_t matchDamage = 0;
+    bool haveMatchHeadshots = false;
+    uint32_t matchHeadshots = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

@@ -41,8 +41,9 @@ uintptr_t resolve_handle(const Process& proc, uintptr_t entity_list, const Offse
 }
 
 // 1.32.0: shared reads for the local player row in the player table.
+// 1.34.0: damage and headshot kills for the ADR and HS% columns.
 bool read_match_stats(const Process& proc, uintptr_t controller, const Offsets& off, int& kills,
-                      int& deaths, int& assists) {
+                      int& deaths, int& assists, int& damage, int& headshots) {
     if (!off.haveActionTracking || !off.haveMatchStats || !off.haveMatchKills ||
         !off.haveMatchDeaths || !off.haveMatchAssists) {
         return false;
@@ -61,6 +62,14 @@ bool read_match_stats(const Process& proc, uintptr_t controller, const Offsets& 
     kills = k;
     deaths = d;
     assists = a;
+    if (off.haveMatchDamage) {
+        int dmg = -1;
+        if (proc.read(stats + off.matchDamage, dmg) && dmg >= 0 && dmg <= 999999) damage = dmg;
+    }
+    if (off.haveMatchHeadshots) {
+        int hs = -1;
+        if (proc.read(stats + off.matchHeadshots, hs) && hs >= 0 && hs <= 9999) headshots = hs;
+    }
     return true;
 }
 
@@ -230,6 +239,36 @@ bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& of
     m.round_time = round_time;
     m.round_start = round_start;
     m.round_number = m.warmup ? 0 : total_rounds + 1;
+    // 1.34.0: round end banner and round history. Every field is optional.
+    if (off.haveRoundWinStatus) {
+        int ws = 0;
+        if (proc.read(rules + off.roundWinStatus, ws) && ws >= 0 && ws <= 3) m.win_status = ws;
+    }
+    if (off.haveRoundWinReason) {
+        int wr = 0;
+        if (proc.read(rules + off.roundWinReason, wr) && wr >= 0 && wr <= 30) m.win_reason = wr;
+    }
+    if (off.haveRoundEndWinner) {
+        int wt = 0;
+        if (proc.read(rules + off.roundEndWinner, wt) && wt >= 0 && wt <= 3) m.winner_team = wt;
+    }
+    if (off.haveRoundEndReason) {
+        int er = 0;
+        if (proc.read(rules + off.roundEndReason, er) && er >= 0 && er <= 30) m.end_reason = er;
+    }
+    if (off.haveRoundResults) {
+        int results[30]{};
+        if (proc.read_raw(rules + off.roundResults, results, sizeof(results))) {
+            bool any = false;
+            for (int i = 0; i < 30; ++i) {
+                const int v = results[i];
+                m.round_results[i] = (v >= 0 && v <= 15) ? v : 0;
+                if (m.round_results[i] != 0) any = true;
+            }
+            m.have_round_results = any;
+        }
+    }
+    m.have_round_end = off.haveRoundWinStatus || off.haveRoundEndWinner;
     out = m;
     return true;
 }
@@ -456,10 +495,15 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
     int local_kills = -1;
     int local_deaths = -1;
     int local_assists = -1;
-    if (read_match_stats(proc, local_controller, off, local_kills, local_deaths, local_assists)) {
+    int local_damage = -1;
+    int local_headshots = -1;
+    if (read_match_stats(proc, local_controller, off, local_kills, local_deaths, local_assists,
+                         local_damage, local_headshots)) {
         out.local_kills = local_kills;
         out.local_deaths = local_deaths;
         out.local_assists = local_assists;
+        out.local_damage = local_damage;
+        out.local_headshots = local_headshots;
     }
     read_active_weapon_name(proc, entity_list, off, local_pawn, out.local_weapon,
                             sizeof(out.local_weapon));
@@ -664,24 +708,17 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         if (proc.read(controller + off.controllerMoneyServices, money_services) && money_services != 0) {
             proc.read(money_services + off.moneyAccount, p.money);
         }
-        if (off.haveActionTracking && off.haveMatchStats && off.haveMatchKills &&
-            off.haveMatchDeaths && off.haveMatchAssists) {
-            uintptr_t tracking = 0;
-            if (proc.read(controller + off.actionTracking, tracking) && tracking != 0) {
-                const uintptr_t stats = tracking + off.matchStats;
-                int kills = -1;
-                int deaths = -1;
-                int assists = -1;
-                if (proc.read(stats + off.matchKills, kills) &&
-                    proc.read(stats + off.matchDeaths, deaths) &&
-                    proc.read(stats + off.matchAssists, assists) &&
-                    kills >= 0 && kills <= 9999 && deaths >= 0 && deaths <= 9999 &&
-                    assists >= 0 && assists <= 9999) {
-                    p.kills = kills;
-                    p.deaths = deaths;
-                    p.assists = assists;
-                }
-            }
+        int kills = -1;
+        int deaths = -1;
+        int assists = -1;
+        int damage = -1;
+        int headshots = -1;
+        if (read_match_stats(proc, controller, off, kills, deaths, assists, damage, headshots)) {
+            p.kills = kills;
+            p.deaths = deaths;
+            p.assists = assists;
+            p.damage = damage;
+            p.headshots = headshots;
         }
 
         uintptr_t weapons = 0;

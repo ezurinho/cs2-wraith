@@ -43,6 +43,7 @@ struct RenderFonts {
     Gdiplus::Font mono{L"Consolas", 10.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
     Gdiplus::Font bomb_label{L"Bahnschrift", 12.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
     Gdiplus::Font bomb_time{L"Consolas", 22.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font banner{L"Bahnschrift", 30.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
 };
 
 // Draws the ESP scene (players, bomb card, header) into `g` and moves `anim`

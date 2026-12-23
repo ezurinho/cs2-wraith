@@ -76,6 +76,9 @@ inline Config effective_config(const Config& cfg) {
     out.player_table = false;      // 1.32.0
     out.nade_predict = false;      // 1.33.0
     out.last_seen = false;         // 1.33.0
+    out.round_end = false;         // 1.34.0
+    out.round_history = false;     // 1.34.0
+    out.table_stats = false;       // 1.34.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -692,10 +695,15 @@ struct PlayerTableRow {
     int health = 0;
     int armor = 0;
     char weapon[28]{};
+    int damage = -1;     // 1.34.0: match damage dealt for ADR
+    int headshots = -1;  // 1.34.0: match headshot kills for HS%
+    int rounds = 0;      // 1.34.0: rounds played for ADR
 };
 
 inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
     std::vector<PlayerTableRow> rows;
+    const int rounds =
+        snap.match.valid && !snap.match.warmup ? std::max(1, snap.match.round_number) : 0;
     if (snap.has_local && snap.local_has_info) {
         PlayerTableRow r{};
         r.local = true;
@@ -710,6 +718,9 @@ inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
         r.health = snap.local_health;
         r.armor = snap.local_armor;
         std::snprintf(r.weapon, sizeof(r.weapon), "%s", snap.local_weapon);
+        r.damage = snap.local_damage;
+        r.headshots = snap.local_headshots;
+        r.rounds = rounds;
         rows.push_back(r);
     }
     for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
@@ -725,6 +736,9 @@ inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
         r.health = p.health;
         r.armor = p.armor;
         std::snprintf(r.weapon, sizeof(r.weapon), "%s", p.weapon);
+        r.damage = p.damage;
+        r.headshots = p.headshots;
+        r.rounds = rounds;
         rows.push_back(r);
     }
     auto team_rank = [](int team) { return team == 2 ? 0 : (team == 3 ? 1 : 2); };
@@ -800,6 +814,19 @@ inline Rgba player_table_team_color(int team) {
 inline std::wstring player_table_weapon_text(const char* weapon) {
     if (weapon == nullptr || weapon[0] == '\0') return L"-";
     return widen_ascii(weapon);
+}
+
+// 1.34.0: ADR (damage per round) and HS% (headshot kills / kills) for the table.
+inline std::wstring player_table_adr_text(int damage, int rounds) {
+    if (damage < 0 || rounds <= 0) return L"-";
+    const int adr = (damage + rounds / 2) / rounds;
+    return std::to_wstring(std::clamp(adr, 0, 999));
+}
+
+inline std::wstring player_table_hs_text(int kills, int headshots) {
+    if (kills <= 0 || headshots < 0) return L"-";
+    const int pct = (headshots * 100 + kills / 2) / kills;
+    return std::to_wstring(std::clamp(pct, 0, 100)) + L"%";
 }
 
 inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& cfg, float dist) {
@@ -1647,6 +1674,114 @@ inline void match_alive_counts(const Snapshot& snap, int& t, int& ct) {
     }
 }
 
+// 1.34.0: round end banner. Winner: 2 T, 3 CT, 1 draw, 0 none.
+inline constexpr float kRoundEndSeconds = 5.0f;
+
+inline int round_end_reason_code(const MatchInfo& m) {
+    if (m.win_reason > 0) return m.win_reason;
+    return m.end_reason;
+}
+
+inline int round_end_winner(const MatchInfo& m) {
+    if (!m.valid || m.warmup) return 0;
+    switch (round_end_reason_code(m)) {
+        case 1: return 2;   // bomb exploded
+        case 7: return 3;   // bomb defused
+        case 8: return 3;   // T eliminated
+        case 9: return 2;   // CT eliminated
+        case 10: return 1;  // draw
+        case 11: return 3;  // hostages rescued
+        case 12: return 3;  // time ran out, bomb not planted
+        case 13: return 2;  // time ran out, hostages not rescued
+        case 14: return 3;  // terrorists not escaped
+        case 17: return 3;  // T surrendered
+        case 18: return 2;  // CT surrendered
+        case 20: return 3;  // CT reached hostage
+        default: break;
+    }
+    if (m.winner_team == 2 || m.winner_team == 3) return m.winner_team;
+    if (m.win_status == 2) return 2;
+    if (m.win_status == 3) return 3;
+    if (m.win_status == 1) return 1;
+    return 0;
+}
+
+inline bool round_end_active(const MatchInfo& m) {
+    return m.valid && !m.warmup && !m.freeze && round_end_winner(m) != 0;
+}
+
+inline std::wstring round_end_title(int winner) {
+    if (winner == 2) return L"T WIN";
+    if (winner == 3) return L"CT WIN";
+    if (winner == 1) return L"DRAW";
+    return L"";
+}
+
+inline std::wstring round_end_reason_text(int reason) {
+    switch (reason) {
+        case 1: return L"BOMB EXPLODED";
+        case 7: return L"BOMB DEFUSED";
+        case 8: return L"T ELIMINATED";
+        case 9: return L"CT ELIMINATED";
+        case 10: return L"ROUND DRAW";
+        case 11: return L"HOSTAGES RESCUED";
+        case 12: return L"TIME RAN OUT";
+        case 13: return L"TIME RAN OUT";
+        case 14: return L"TIME RAN OUT";
+        case 17: return L"T SURRENDERED";
+        case 18: return L"CT SURRENDERED";
+        case 20: return L"HOSTAGE REACHED";
+        default: return L"ROUND OVER";
+    }
+}
+
+// 1.34.0: round history strip. Codes from m_iMatchStats_RoundResults:
+// 1 CT elimination, 3 bomb defused, 4 time ran out (CT), 5 T elimination,
+// 6 bomb exploded. Winner: 2 T, 3 CT, 1 draw, 0 unknown.
+inline constexpr int kRoundHistoryMax = 10;
+
+struct RoundHistoryItem {
+    int round = 0;   // 1-based round number
+    int winner = 0;  // 2 T, 3 CT, 1 draw, 0 unknown
+};
+
+inline int round_result_winner(int code) {
+    switch (code) {
+        case 1: return 3;
+        case 3: return 3;
+        case 4: return 3;
+        case 5: return 2;
+        case 6: return 2;
+        case 10: return 1;
+        default: return 0;
+    }
+}
+
+inline std::vector<RoundHistoryItem> round_history_items(const MatchInfo& m) {
+    std::vector<RoundHistoryItem> out;
+    if (!m.valid || m.warmup || !m.have_round_results) return out;
+    std::vector<RoundHistoryItem> all;
+    for (int i = 0; i < 30; ++i) {
+        if (m.round_results[i] == 0) continue;
+        all.push_back(RoundHistoryItem{i + 1, round_result_winner(m.round_results[i])});
+    }
+    const int start = std::max(0, static_cast<int>(all.size()) - kRoundHistoryMax);
+    for (int i = start; i < static_cast<int>(all.size()); ++i) out.push_back(all[i]);
+    return out;
+}
+
+inline std::wstring round_history_letter(int winner) {
+    if (winner == 2) return L"T";
+    if (winner == 3) return L"CT";
+    return L"-";
+}
+
+inline Rgba round_history_color(int winner) {
+    if (winner == 2) return Rgba{255, 180, 90, 255};
+    if (winner == 3) return Rgba{111, 211, 255, 255};
+    return Rgba{170, 180, 196, 255};
+}
+
 // 1.31.0: clutch ESP. True when the local player is alive and is the last
 // alive player on their team, with at least one enemy alive.
 inline bool is_clutch(const Snapshot& snap) {
@@ -1851,6 +1986,12 @@ struct EspAnimator {
     float economy_alpha = 0.0f;  // 1.23.0: enemy economy pill fade in and out
     float table_alpha = 0.0f;    // 1.32.0: player table card fade in and out
     float match_alpha = 0.0f;    // 1.28.0: round HUD card fade in and out
+    // 1.34.0: round end banner and round history strip.
+    float round_end_alpha = 0.0f;
+    float round_end_age = 0.0f;
+    int round_end_key = 0;
+    bool round_end_active = false;
+    float history_alpha = 0.0f;
     // 1.29.0: event log card and transition state.
     std::array<LogEvent, kEventLogMax> events{};
     int event_count = 0;
@@ -1935,6 +2076,28 @@ struct EspAnimator {
         const bool match_on = draw_enabled && cfg.round_hud && snap.match.valid;
         match_alpha = animate ? exp_approach(match_alpha, match_on ? 1.0f : 0.0f, dt, 0.10f)
                               : (match_on ? 1.0f : 0.0f);
+        const int re_winner = round_end_winner(snap.match);
+        const bool re_on = draw_enabled && cfg.round_end && re_winner != 0 &&
+                           !snap.match.freeze && !snap.match.warmup;
+        if (re_on) {
+            const int key = snap.match.round_number * 8 + re_winner;
+            if (!round_end_active || round_end_key != key) {
+                round_end_age = 0.0f;
+                round_end_key = key;
+            }
+            round_end_age += dt;
+            round_end_active = true;
+        } else {
+            round_end_active = false;
+            round_end_age = 0.0f;
+        }
+        const bool re_show = re_on && round_end_age < kRoundEndSeconds;
+        round_end_alpha = animate ? exp_approach(round_end_alpha, re_show ? 1.0f : 0.0f, dt, 0.08f)
+                                  : (re_show ? 1.0f : 0.0f);
+        const bool history_on =
+            draw_enabled && cfg.round_history && !round_history_items(snap.match).empty();
+        history_alpha = animate ? exp_approach(history_alpha, history_on ? 1.0f : 0.0f, dt, 0.10f)
+                                : (history_on ? 1.0f : 0.0f);
         const bool speed_on = draw_enabled && cfg.movement_hud && snap.has_local;
         speed_hud_alpha = animate ? exp_approach(speed_hud_alpha, speed_on ? 1.0f : 0.0f, dt, 0.10f)
                                   : (speed_on ? 1.0f : 0.0f);

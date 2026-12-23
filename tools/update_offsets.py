@@ -99,7 +99,7 @@ OPTIONAL_FIELDS = {
     "CCSPlayerController": ("m_bPawnHasDefuser", "m_bPawnHasHelmet", "m_pActionTrackingServices"),
     # 1.31.0: match K/D/A for the info pill.
     "CCSPlayerController_ActionTrackingServices": ("m_matchStats",),
-    "CSPerRoundStats_t": ("m_iKills", "m_iDeaths", "m_iAssists"),
+    "CSPerRoundStats_t": ("m_iKills", "m_iDeaths", "m_iAssists", "m_iDamage", "m_iHeadShotKills"),
     "C_C4": ("m_bStartedArming", "m_fArmedTime"),
     # 1.8.0: world entities (grenades, fire, dropped C4) and the entity name.
     "CEntityInstance": ("m_pEntity",),
@@ -128,6 +128,12 @@ OPTIONAL_FIELDS = {
         "m_iRoundTime",
         "m_fRoundStartTime",
         "m_totalRoundsPlayed",
+        # 1.34.0: round end banner and round history.
+        "m_iRoundWinStatus",
+        "m_eRoundWinReason",
+        "m_iRoundEndWinnerTeam",
+        "m_eRoundEndReason",
+        "m_iMatchStats_RoundResults",
     ),
     "C_CSPlayerResource": ("m_bombsiteCenterA", "m_bombsiteCenterB"),
     "C_Team": ("m_iScore",),
