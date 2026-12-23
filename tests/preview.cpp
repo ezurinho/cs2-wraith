@@ -260,6 +260,9 @@ int main(int argc, char** argv) {
     bool head_dot = false;
     bool velocity = false;
     bool sound_arrows = false;
+    bool legit_mode = false;
+    bool heard_list = false;
+    bool arrow_info = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -327,6 +330,9 @@ int main(int argc, char** argv) {
         else if (a == "--head-dot") head_dot = true;
         else if (a == "--velocity") velocity = true;
         else if (a == "--sound-arrows") sound_arrows = true;
+        else if (a == "--legit") legit_mode = true;
+        else if (a == "--heard-list") heard_list = true;
+        else if (a == "--arrow-info") arrow_info = true;
         else out_path = a;
     }
 
@@ -352,7 +358,7 @@ int main(int argc, char** argv) {
         trails || nade_warning || last_seen || radar_square || focus_target || smoke_chip || refire ||
         distance_fade || crosshair_fade || far_dot || damage_numbers || projectile_trails || economy ||
         bomb_arrow || bullet_tracers || speed || hitmarker || radar_height || head_dot || velocity ||
-        sound_arrows) {
+        sound_arrows || legit_mode || heard_list || arrow_info) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -387,6 +393,9 @@ int main(int argc, char** argv) {
         cfg.sound_arrows = true;
         cfg.offscreen_arrows = false;
     }
+    if (legit_mode) cfg.legit_mode = true;
+    if (heard_list) cfg.heard_list = true;
+    if (arrow_info) cfg.arrow_info = true;
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
     if (nade_warning) cfg.nade_warning = true;
@@ -410,6 +419,7 @@ int main(int argc, char** argv) {
     if (bullet_tracers) {
         cfg.bullet_tracers = true;
         cfg.look_lines = false;
+        cfg.sound_esp = false;
     }
     if (kit) {
         cfg.grenades = false;
@@ -600,8 +610,8 @@ int main(int argc, char** argv) {
         snap.players[1].scoped = false;
     }
     if (sound_arrows) {
-        // 1.26.0: four off-screen enemies. Three make a sound in the loop
-        // below and the bottom one stays silent.
+        // 1.26.0: off-screen enemies. 1.27.0: the bottom one shoots and a
+        // fifth silent enemy shows that only heard enemies get an arrow.
         PlayerEsp left = make_player(5, "sh1ro", "AK-47", 30, 100, 100, 3, false, -260.0f, 380.0f,
                                      700.0f, 26.0f);
         left.emit_sound_time = 99.0f;
@@ -614,7 +624,31 @@ int main(int argc, char** argv) {
         snap.players[snap.player_count++] = top;
         PlayerEsp bottom = make_player(8, "m0NESY", "DEAGLE", 7, 100, 0, 3, false, 780.0f, 1400.0f,
                                        1680.0f, 35.0f);
+        bottom.shots_fired = 10;
         snap.players[snap.player_count++] = bottom;
+        PlayerEsp silent = make_player(9, "karrigan", "M4A1-S", 20, 100, 100, 3, false, 260.0f,
+                                       1400.0f, 1680.0f, 38.0f);
+        snap.players[snap.player_count++] = silent;
+    }
+    if (heard_list) {
+        // 1.27.0: four enemies make a sound at different times in the loop.
+        snap.players[1].scoped = false;
+        PlayerEsp& shooter = snap.players[4];
+        set_text(shooter.weapon, sizeof(shooter.weapon), "AK-47");
+        shooter.weapon_id = 7;
+        shooter.clip = 30;
+        shooter.has_c4 = false;
+        shooter.planting = false;
+    }
+    if (arrow_info) {
+        // 1.27.0: two off-screen enemies with health and weapon on the arrow.
+        PlayerEsp left = make_player(5, "sh1ro", "AK-47", 30, 100, 100, 3, false, -260.0f, 380.0f,
+                                     700.0f, 26.0f);
+        snap.players[snap.player_count++] = left;
+        PlayerEsp right = make_player(6, "m0NESY", "AWP", 5, 23, 80, 3, false, 2180.0f, 380.0f,
+                                      680.0f, 35.0f);
+        right.aiming_at_you = true;
+        snap.players[snap.player_count++] = right;
     }
     if (spotted) {
         snap.players[0].spotted = true;
@@ -789,7 +823,22 @@ int main(int argc, char** argv) {
             snap.players[5].emit_sound_time = 100.0f;
             snap.players[6].scoped = true;
             snap.players[7].reloading = true;
+            snap.players[8].shots_fired = 11;
             for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.016f);
+        }
+        if (heard_list) {
+            snap.players[0].emit_sound_time = 1.0f;
+            for (int i = 0; i < 6; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            snap.players[1].scoped = true;
+            for (int i = 0; i < 6; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            snap.players[3].reloading = true;
+            for (int i = 0; i < 6; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            snap.players[4].shots_fired = 1;
+            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+        }
+        if (legit_mode) {
+            snap.players[0].emit_sound_time = 1.0f;
+            for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
         }
         snap.players[1].health = 23;  // a hit just landed: show the damage trail
         for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.016f);

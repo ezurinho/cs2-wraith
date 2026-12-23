@@ -59,6 +59,8 @@ inline Config effective_config(const Config& cfg) {
     out.head_dot = false;          // 1.26.0
     out.velocity_vectors = false;  // 1.26.0
     out.sound_arrows = false;      // 1.26.0
+    out.heard_list = false;        // 1.27.0
+    out.arrow_info = false;        // 1.27.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -177,21 +179,61 @@ inline Rgba hitmarker_color(bool kill) {
 }
 
 // 1.26.0: sound events. Footsteps are blue, scopes amber and reloads green.
-// One pulse lasts 0.7 s.
+// 1.27.0: gunfire is orange. One pulse lasts 0.7 s.
 inline constexpr int kSoundStep = 0;
 inline constexpr int kSoundScope = 1;
 inline constexpr int kSoundReload = 2;
+inline constexpr int kSoundShot = 3;
 inline constexpr float kSoundPulseSeconds = 0.7f;
 
 inline Rgba sound_color(int kind) {
     if (kind == kSoundScope) return Rgba{255, 205, 74, 255};
     if (kind == kSoundReload) return Rgba{120, 235, 160, 255};
+    if (kind == kSoundShot) return Rgba{255, 150, 96, 255};
     return Rgba{150, 220, 255, 255};
 }
 
 inline float sound_arrow_alpha(float pulse) {
     if (!(pulse > 0.0f) || !std::isfinite(pulse)) return 0.0f;
     return clamp01(pulse * 2.0f);
+}
+
+// 1.27.0: heard list. The card keeps the last 4 seconds of enemy sounds.
+inline constexpr float kHeardListSeconds = 4.0f;
+inline constexpr float kHeardListFade = 0.5f;
+inline constexpr int kHeardListMaxRows = 5;
+
+inline std::wstring heard_kind_label(int kind) {
+    if (kind == kSoundScope) return L"SCOPE";
+    if (kind == kSoundReload) return L"RELOAD";
+    if (kind == kSoundShot) return L"SHOT";
+    return L"STEP";
+}
+
+inline std::wstring heard_time_text(float age) {
+    if (!(age > 0.0f) || !std::isfinite(age)) age = 0.0f;
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"%.1fs", static_cast<double>(age));
+    return buf;
+}
+
+inline std::wstring heard_distance_text(float meters) {
+    if (!(meters > 0.0f) || !std::isfinite(meters)) meters = 0.0f;
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"%.0fm", static_cast<double>(meters));
+    return buf;
+}
+
+inline float heard_row_alpha(float age) {
+    if (!(age >= 0.0f) || age >= kHeardListSeconds) return 0.0f;
+    return clamp01((kHeardListSeconds - age) / kHeardListFade);
+}
+
+// 1.27.0: legit mode shows an enemy only when the game spotted them or
+// they made a sound in the last pulse. Teammates are not filtered.
+inline bool legit_known(const PlayerEsp& p, float sound_pulse, bool legit_mode) {
+    if (!legit_mode || p.teammate) return true;
+    return p.spotted || sound_pulse > 0.01f;
 }
 
 // 1.26.0: head dot position. Use the center of the two head bones when they
@@ -460,7 +502,9 @@ inline std::wstring refire_chip_label(float remaining) {
 
 // 1.15.0: edge arrow label: player name and distance. Long names are cut.
 // 1.24.0: an enemy whose crosshair is on you gets the AIMING tag.
-inline std::wstring edge_arrow_label(const char* name, float dist, bool aiming = false) {
+// 1.27.0: optional health and weapon for the arrow info option.
+inline std::wstring edge_arrow_label(const char* name, float dist, bool aiming = false,
+                                     int health = -1, const char* weapon = nullptr) {
     wchar_t buf[24]{};
     std::swprintf(buf, 24, L"%.0fm", dist);
     std::wstring out;
@@ -470,6 +514,8 @@ inline std::wstring edge_arrow_label(const char* name, float dist, bool aiming =
         out = wname + L" ";
     }
     out += buf;
+    if (health >= 0) out += L" " + std::to_wstring(health) + L"hp";
+    if (weapon != nullptr && weapon[0] != '\0') out += L" " + widen_ascii(weapon);
     if (aiming) out += L" AIMING";
     return out;
 }
@@ -1282,8 +1328,17 @@ struct EspAnimator {
     bool sound_has_scoped[kMaxPlayers]{};
     bool sound_last_reloading[kMaxPlayers]{};
     bool sound_has_reloading[kMaxPlayers]{};
+    int sound_last_shots[kMaxPlayers]{};
+    bool sound_has_shots[kMaxPlayers]{};
     float sound_pulse[kMaxPlayers]{};
     int sound_kind[kMaxPlayers]{};
+    // 1.27.0: heard list entries and card fade.
+    bool heard_active[kMaxPlayers]{};
+    float heard_age[kMaxPlayers]{};
+    int heard_kind[kMaxPlayers]{};
+    float heard_dist[kMaxPlayers]{};
+    char heard_name[kMaxPlayers][48]{};
+    float heard_alpha = 0.0f;
     std::array<WorldTrail, kMaxWorldTrails> world_trails{};  // 1.22.0: grenade trails
     float time = 0.0f;
 
@@ -1314,17 +1369,24 @@ struct EspAnimator {
             hitmarker_show = false;
             hitmarker_age = 0.0f;
             hitmarker_kill = false;
+            heard_alpha = 0.0f;
             for (int i = 0; i < kMaxPlayers; ++i) {
                 sound_pulse[i] = 0.0f;
                 sound_kind[i] = kSoundStep;
                 sound_has_emit[i] = false;
                 sound_has_scoped[i] = false;
                 sound_has_reloading[i] = false;
+                sound_has_shots[i] = false;
+                heard_active[i] = false;
             }
         } else {
             for (int i = 0; i < kMaxPlayers; ++i) {
                 if (sound_pulse[i] > 0.0f) {
                     sound_pulse[i] = std::max(0.0f, sound_pulse[i] - dt / kSoundPulseSeconds);
+                }
+                if (heard_active[i]) {
+                    heard_age[i] += dt;
+                    if (heard_age[i] >= kHeardListSeconds) heard_active[i] = false;
                 }
             }
         }
@@ -1337,10 +1399,16 @@ struct EspAnimator {
             const int idx = p.index;
             sound_in_snap[idx] = true;
             // 1.26.0: sound events for every enemy, also off-screen.
-            if (draw_enabled && !p.teammate) {
+            // 1.27.0: gunfire is a sound too, and events feed the heard list.
+            if (draw_enabled && !p.teammate && p.health > 0) {
                 auto sound_event = [&](int kind) {
                     sound_pulse[idx] = 1.0f;
                     sound_kind[idx] = kind;
+                    heard_active[idx] = true;
+                    heard_age[idx] = 0.0f;
+                    heard_kind[idx] = kind;
+                    heard_dist[idx] = units_to_meters(distance_3d(p.origin, snap.local_origin));
+                    std::snprintf(heard_name[idx], sizeof(heard_name[idx]), "%s", p.name);
                 };
                 if (p.emit_sound_time > 0.0f) {
                     if (sound_has_emit[idx] && p.emit_sound_time != sound_last_emit[idx]) {
@@ -1369,6 +1437,15 @@ struct EspAnimator {
                     sound_last_reloading[idx] = false;
                     sound_has_reloading[idx] = true;
                 }
+                if (p.shots_fired >= 0) {
+                    if (sound_has_shots[idx] && p.shots_fired > sound_last_shots[idx]) {
+                        sound_event(kSoundShot);
+                    }
+                    sound_last_shots[idx] = p.shots_fired;
+                    sound_has_shots[idx] = true;
+                }
+            } else if (p.health <= 0) {
+                heard_active[idx] = false;
             }
             // 1.18.0: remember the last spotted spot of each enemy for the radar.
             if (p.spotted && !p.teammate) {
@@ -1384,8 +1461,9 @@ struct EspAnimator {
                                    snap.view.world_to_screen(p.head, W, H, eye);
             const BoxGeometry box = projected ? compute_box(feet, eye, W, H) : BoxGeometry{};
             const bool heard = cfg.sound_arrows && sound_pulse[idx] > 0.01f;
+            const bool known = legit_known(p, sound_pulse[idx], cfg.legit_mode);
             const bool arrow_wanted = draw_enabled && in_range && !p.teammate && cfg.show_enemies &&
-                                      (!cfg.spotted_only || p.spotted || heard) && !box.visible;
+                                      known && (!cfg.spotted_only || p.spotted || heard) && !box.visible;
             arrow_seen[p.index] = true;
             if (!animate) {
                 arrow_alpha[p.index] = arrow_wanted ? 1.0f : 0.0f;
@@ -1398,6 +1476,7 @@ struct EspAnimator {
             if (!p.teammate && !cfg.show_enemies) continue;
             if (!in_range) continue;
             if (cfg.spotted_only && !p.teammate && !p.spotted) continue;
+            if (!known) continue;
             if (!projected || !box.visible) continue;
 
             seen[p.index] = true;
@@ -1534,12 +1613,16 @@ struct EspAnimator {
             }
         }
 
+        bool any_heard = false;
         for (int idx = 0; idx < kMaxPlayers; ++idx) {
             if (!sound_in_snap[idx]) {
                 sound_has_emit[idx] = false;
                 sound_has_scoped[idx] = false;
                 sound_has_reloading[idx] = false;
+                sound_has_shots[idx] = false;
+                heard_active[idx] = false;
             }
+            if (heard_active[idx]) any_heard = true;
             if (!arrow_seen[idx]) {
                 if (!animate) {
                     arrow_alpha[idx] = 0.0f;
@@ -1569,6 +1652,11 @@ struct EspAnimator {
             }
             if (a.alpha < 0.02f) a = PlayerAnim{};
         }
+
+        // 1.27.0: heard list card fade.
+        const bool heard_on = draw_enabled && cfg.heard_list && any_heard;
+        heard_alpha = animate ? exp_approach(heard_alpha, heard_on ? 1.0f : 0.0f, dt, 0.08f)
+                              : (heard_on ? 1.0f : 0.0f);
 
         // 1.25.0: age the hitmarker. A kill stays red until a new hit.
         if (hitmarker_show) {

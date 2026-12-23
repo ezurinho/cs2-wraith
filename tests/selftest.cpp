@@ -2556,6 +2556,239 @@ __declspec(noinline) void test_awareness_round() {
           "returning player pulses on the next sound");
 }
 
+// 1.27.0: heard list, arrow info, legit mode and gunfire sounds.
+__declspec(noinline) void test_hearing_round() {
+    using namespace wraith;
+    Config defaults;
+    check(!defaults.legit_mode && !defaults.heard_list && !defaults.arrow_info,
+          "1.27.0 flags are off by default");
+    Config simple;
+    simple.legit_mode = true;
+    simple.heard_list = true;
+    simple.arrow_info = true;
+    const Config simple_eff = effective_config(simple);
+    check(simple_eff.legit_mode, "legit mode works in simple mode");
+    check(!simple_eff.heard_list && !simple_eff.arrow_info,
+          "simple mode hides the 1.27.0 extras");
+    simple.advanced_ui = true;
+    const Config adv = effective_config(simple);
+    check(adv.legit_mode && adv.heard_list && adv.arrow_info,
+          "advanced mode keeps the 1.27.0 extras");
+
+    check(heard_kind_label(kSoundStep) == L"STEP" && heard_kind_label(kSoundScope) == L"SCOPE" &&
+              heard_kind_label(kSoundReload) == L"RELOAD" && heard_kind_label(kSoundShot) == L"SHOT",
+          "heard list sound labels");
+    check(heard_kind_label(99) == L"STEP", "unknown sound label falls back to step");
+    check(heard_time_text(0.0f) == L"0.0s" && heard_time_text(0.4f) == L"0.4s" &&
+              heard_time_text(-1.0f) == L"0.0s" && heard_time_text(NAN) == L"0.0s",
+          "heard list time text");
+    check(heard_distance_text(24.2f) == L"24m" && heard_distance_text(-5.0f) == L"0m" &&
+              heard_distance_text(NAN) == L"0m",
+          "heard list distance text");
+    check(heard_row_alpha(0.0f) == 1.0f && heard_row_alpha(3.5f) == 1.0f,
+          "heard list row stays bright");
+    check(std::fabs(heard_row_alpha(3.75f) - 0.5f) < 0.001f, "heard list row fades at the end");
+    check(heard_row_alpha(kHeardListSeconds) == 0.0f && heard_row_alpha(5.0f) == 0.0f &&
+              heard_row_alpha(-1.0f) == 0.0f,
+          "heard list row hides after its time");
+
+    const Rgba shot_c = sound_color(kSoundShot);
+    check(shot_c.r == 255 && shot_c.g == 150 && shot_c.b == 96, "gunfire sound is orange");
+
+    PlayerEsp kp{};
+    kp.spotted = false;
+    check(!legit_known(kp, 0.0f, true), "legit mode hides an enemy with no reason to know");
+    check(legit_known(kp, 0.5f, true), "legit mode shows a heard enemy");
+    kp.spotted = true;
+    check(legit_known(kp, 0.0f, true), "legit mode shows a spotted enemy");
+    kp.spotted = false;
+    check(legit_known(kp, 0.0f, false), "legit mode off shows every enemy");
+    kp.teammate = true;
+    check(legit_known(kp, 0.0f, true), "legit mode keeps teammates");
+
+    check(edge_arrow_label("s1mple", 41.0f, false, 23, "AWP") == L"s1mple 41m 23hp AWP",
+          "arrow info adds health and weapon");
+    check(edge_arrow_label("s1mple", 41.0f, true, 23, "AWP") == L"s1mple 41m 23hp AWP AIMING",
+          "arrow info keeps the aiming tag");
+    check(edge_arrow_label("NiKo", 33.0f, false, 100, nullptr) == L"NiKo 33m 100hp",
+          "arrow info works without a weapon");
+    check(edge_arrow_label("NiKo", 33.0f, false, -1, "AK-47") == L"NiKo 33m AK-47",
+          "arrow info works without health");
+    check(edge_arrow_label("NiKo", 33.0f, false, 100, "") == L"NiKo 33m 100hp",
+          "arrow info skips an empty weapon");
+    check(edge_arrow_label("Vitaliy", 24.0f) == L"Vitaliy 24m",
+          "arrow label without info stays the same");
+
+    Snapshot ss;
+    ss.in_game = true;
+    ss.has_local = true;
+    ss.curtime = 100.0f;
+    ss.local_origin = Vec3{0.0f, 0.0f, 0.0f};
+    ss.view.m[0] = ss.view.m[5] = 1.0f / 1500.0f;
+    ss.view.m[10] = ss.view.m[15] = 1.0f;
+    PlayerEsp sp{};
+    sp.index = 2;
+    sp.health = 100;
+    sp.origin = Vec3{0.0f, -750.0f, 0.0f};
+    sp.head = Vec3{0.0f, 300.0f, 0.0f};
+    std::snprintf(sp.name, sizeof(sp.name), "s1mple");
+    std::snprintf(sp.weapon, sizeof(sp.weapon), "AWP");
+    sp.shots_fired = 0;
+    ss.players[ss.player_count++] = sp;
+    Config scfg;
+    scfg.animations = false;
+    scfg.advanced_ui = true;
+    scfg.legit_mode = true;
+    scfg.heard_list = true;
+    EspAnimator sanim;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(!sanim.players[2].active, "legit mode hides an enemy with no reason to know");
+    check(!sanim.heard_active[2] && sanim.heard_alpha == 0.0f, "no heard entry without a sound");
+
+    ss.players[0].emit_sound_time = 1.0f;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_pulse[2] == 1.0f && sanim.sound_kind[2] == kSoundStep,
+          "footstep still starts a sound pulse");
+    check(sanim.heard_active[2] && sanim.heard_kind[2] == kSoundStep && sanim.heard_age[2] == 0.0f,
+          "footstep adds a heard entry");
+    check(std::fabs(sanim.heard_dist[2] - 19.05f) < 0.1f, "heard entry keeps the distance");
+    check(std::string(sanim.heard_name[2]) == "s1mple", "heard entry keeps the name");
+    check(sanim.heard_alpha == 1.0f, "heard list card shows");
+    check(sanim.players[2].active, "legit mode shows a heard enemy");
+
+    for (int i = 0; i < 5; ++i) sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.1f);
+    check(sanim.heard_age[2] > 0.49f && sanim.heard_age[2] < 0.51f, "heard entry ages");
+    for (int i = 0; i < 30; ++i) sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.1f);
+    check(sanim.heard_active[2], "heard entry stays for a few seconds");
+    for (int i = 0; i < 6; ++i) sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.1f);
+    check(!sanim.heard_active[2] && sanim.heard_alpha == 0.0f,
+          "heard entry expires after four seconds");
+    check(!sanim.players[2].active, "legit mode hides the enemy again after the sound fades");
+
+    ss.players[0].scoped = true;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_pulse[2] == 1.0f && sanim.sound_kind[2] == kSoundScope &&
+              sanim.heard_kind[2] == kSoundScope && sanim.heard_age[2] == 0.0f,
+          "scope adds a heard entry");
+    ss.players[0].scoped = false;
+    ss.players[0].reloading = true;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_kind[2] == kSoundReload && sanim.heard_kind[2] == kSoundReload,
+          "reload adds a heard entry");
+    ss.players[0].reloading = false;
+    ss.players[0].shots_fired = 1;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_pulse[2] == 1.0f && sanim.sound_kind[2] == kSoundShot &&
+              sanim.heard_kind[2] == kSoundShot,
+          "gunfire adds an orange heard entry");
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.1f);
+    check(sanim.sound_pulse[2] < 0.95f && sanim.sound_kind[2] == kSoundShot,
+          "holding fire does not pulse again without a new shot");
+    ss.players[0].shots_fired = 2;
+    sanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(sanim.sound_pulse[2] == 1.0f && sanim.sound_kind[2] == kSoundShot,
+          "next shot pulses again");
+
+    ss.players[0].spotted = true;
+    ss.players[0].scoped = false;
+    ss.players[0].reloading = false;
+    EspAnimator lanim;
+    lanim.update(ss, scfg, 1920.0f, 1080.0f, 0.016f);
+    check(lanim.players[2].active, "legit mode shows a spotted enemy");
+
+    Config lcfg = scfg;
+    lcfg.legit_mode = false;
+    ss.players[0].spotted = false;
+    EspAnimator oanim;
+    oanim.update(ss, lcfg, 1920.0f, 1080.0f, 0.016f);
+    check(oanim.players[2].active, "legit mode off shows an unspotted enemy");
+
+    Snapshot ts;
+    ts.in_game = true;
+    ts.has_local = true;
+    ts.curtime = 100.0f;
+    ts.view.m[0] = ts.view.m[5] = 1.0f / 1500.0f;
+    ts.view.m[10] = ts.view.m[15] = 1.0f;
+    PlayerEsp mate{};
+    mate.index = 1;
+    mate.health = 100;
+    mate.teammate = true;
+    mate.origin = Vec3{0.0f, -750.0f, 0.0f};
+    mate.head = Vec3{0.0f, 300.0f, 0.0f};
+    ts.players[ts.player_count++] = mate;
+    Config tcfg;
+    tcfg.animations = false;
+    tcfg.advanced_ui = true;
+    tcfg.show_team = true;
+    tcfg.legit_mode = true;
+    tcfg.heard_list = true;
+    EspAnimator tanim;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(tanim.players[1].active, "legit mode keeps a teammate");
+    ts.players[0].emit_sound_time = 1.0f;
+    ts.players[0].scoped = true;
+    ts.players[0].reloading = true;
+    ts.players[0].shots_fired = 1;
+    tanim.update(ts, tcfg, 1920.0f, 1080.0f, 0.016f);
+    check(tanim.sound_pulse[1] == 0.0f && !tanim.heard_active[1],
+          "teammates make no sound or heard entry");
+
+    Snapshot os;
+    os.in_game = true;
+    os.has_local = true;
+    os.curtime = 100.0f;
+    os.local_origin = Vec3{0.0f, 0.0f, 0.0f};
+    os.view.m[0] = os.view.m[5] = 1.0f / 1500.0f;
+    os.view.m[10] = os.view.m[15] = 1.0f;
+    PlayerEsp off{};
+    off.index = 3;
+    off.health = 100;
+    off.origin = Vec3{2250.0f, -750.0f, 0.0f};
+    off.head = Vec3{2250.0f, 300.0f, 0.0f};
+    std::snprintf(off.name, sizeof(off.name), "NiKo");
+    os.players[os.player_count++] = off;
+    Config ocfg;
+    ocfg.animations = false;
+    ocfg.advanced_ui = true;
+    ocfg.legit_mode = true;
+    ocfg.heard_list = true;
+    ocfg.sound_arrows = true;
+    ocfg.offscreen_arrows = false;
+    EspAnimator oanim2;
+    oanim2.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    check(!oanim2.players[3].active && oanim2.arrow_alpha[3] == 0.0f,
+          "legit mode hides an off-screen enemy with no reason to know");
+    os.players[0].scoped = true;
+    oanim2.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    check(oanim2.sound_pulse[3] == 1.0f && oanim2.heard_active[3] &&
+              oanim2.heard_kind[3] == kSoundScope,
+          "off-screen sound adds a heard entry");
+    check(oanim2.arrow_alpha[3] == 1.0f, "legit mode shows a heard off-screen sound arrow");
+    check(std::fabs(oanim2.heard_dist[3] - 60.2f) < 0.5f, "off-screen heard distance is kept");
+
+    os.players[0].emit_sound_time = 1.0f;
+    oanim2.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    os.in_game = false;
+    oanim2.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    check(oanim2.sound_pulse[3] == 0.0f && !oanim2.heard_active[3] && oanim2.heard_alpha == 0.0f,
+          "leaving the match clears the heard list");
+
+    os.in_game = true;
+    os.players[0] = off;
+    os.players[0].emit_sound_time = 5.0f;
+    os.players[0].scoped = false;
+    os.players[0].reloading = false;
+    os.players[0].shots_fired = 0;
+    EspAnimator ranim;
+    ranim.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    os.players[0].emit_sound_time = 6.0f;
+    ranim.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    check(ranim.heard_active[3], "sound adds a heard entry before leaving");
+    os.player_count = 0;
+    ranim.update(os, ocfg, 1920.0f, 1080.0f, 0.016f);
+    check(!ranim.heard_active[3], "a player who leaves the snapshot leaves the heard list");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -3370,6 +3603,7 @@ int main(int argc, char** argv) {
     test_trace_round();
     test_motion_round();
     test_awareness_round();
+    test_hearing_round();
 
     // ---- world to screen ----
     {
@@ -3461,6 +3695,9 @@ int main(int argc, char** argv) {
         cfg.head_dot = true;
         cfg.velocity_vectors = true;
         cfg.sound_arrows = true;
+        cfg.legit_mode = true;
+        cfg.heard_list = true;
+        cfg.arrow_info = true;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -3509,6 +3746,8 @@ int main(int argc, char** argv) {
               "1.25.0 flags round-trip");
         check(loaded.head_dot && loaded.velocity_vectors && loaded.sound_arrows,
               "1.26.0 flags round-trip");
+        check(loaded.legit_mode && loaded.heard_list && loaded.arrow_info,
+              "1.27.0 flags round-trip");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -3537,6 +3776,8 @@ int main(int argc, char** argv) {
               "1.25.0 flags default off");
         check(!defaults2.head_dot && !defaults2.velocity_vectors && !defaults2.sound_arrows,
               "1.26.0 flags default off");
+        check(!defaults2.legit_mode && !defaults2.heard_list && !defaults2.arrow_info,
+              "1.27.0 flags default off");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -3575,6 +3816,8 @@ int main(int argc, char** argv) {
         check(!refused.load(tmp_dir / "bad-sound-esp.json", cerr), "non-bool sound_esp rejected");
         std::ofstream(tmp_dir / "bad-head-dot.json") << "{\"head_dot\": 1}";
         check(!refused.load(tmp_dir / "bad-head-dot.json", cerr), "non-bool head_dot rejected");
+        std::ofstream(tmp_dir / "bad-heard-list.json") << "{\"heard_list\": 1}";
+        check(!refused.load(tmp_dir / "bad-heard-list.json", cerr), "non-bool heard_list rejected");
         std::ofstream(tmp_dir / "bad-death-markers.json") << "{\"death_markers\": \"yes\"}";
         check(!refused.load(tmp_dir / "bad-death-markers.json", cerr), "non-bool death_markers rejected");
         std::ofstream(tmp_dir / "bad-spotted-only.json") << "{\"spotted_only\": 1}";
@@ -3784,7 +4027,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.26.0"},
+            {"tag_name", "v1.27.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -3796,7 +4039,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.26.0" && info.tag == "v1.26.0", "release version from tag");
+        check(info.version == "1.27.0" && info.tag == "v1.27.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -3874,16 +4117,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.26.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.27.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.26.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.27.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -3916,13 +4159,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.26.0",
-                  ("check_and_stage stages 1.26.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.27.0",
+                  ("check_and_stage stages 1.27.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.26.0", "staged_update_version reads 1.26.0");
+            check(staged_update_version(stage_dir) == "1.27.0", "staged_update_version reads 1.27.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.26.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.27.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -4076,7 +4319,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.26.0";
+            uopt.current_version = "1.27.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -4088,7 +4331,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.27.0";
+            uopt.current_version = "1.28.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -4105,13 +4348,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.26.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.27.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -4120,39 +4363,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.28.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.26.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.27.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

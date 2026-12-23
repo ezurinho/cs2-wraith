@@ -1746,6 +1746,8 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         const PlayerEsp& p = snap.players[i];
         if (p.teammate && !cfg.show_team) continue;
         if (!p.teammate && !cfg.show_enemies) continue;
+        const float pulse = (p.index >= 0 && p.index < kMaxPlayers) ? anim.sound_pulse[p.index] : 0.0f;
+        if (!legit_known(p, pulse, cfg.legit_mode)) continue;
         if (cfg.spotted_only && !p.teammate && !p.spotted) continue;
         const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, p.origin, range, square);
         if (!rp.show) continue;
@@ -2143,6 +2145,129 @@ void draw_speed_hud(Graphics& g, const EspAnimator& anim, const Config& cfg,
     }
 }
 
+// 1.27.0: bottom-left card with the enemies you just heard.
+void draw_heard_list(Graphics& g, const EspAnimator& anim, const Config& cfg, const RenderFonts& fonts,
+                     float H, float alpha) {
+    if (alpha <= 0.01f) return;
+    int order[kMaxPlayers]{};
+    int count = 0;
+    for (int i = 0; i < kMaxPlayers; ++i) {
+        if (anim.heard_active[i]) order[count++] = i;
+    }
+    if (count == 0) return;
+    for (int i = 1; i < count; ++i) {
+        const int key = order[i];
+        const float key_age = anim.heard_age[key];
+        int j = i - 1;
+        while (j >= 0 && anim.heard_age[order[j]] > key_age) {
+            order[j + 1] = order[j];
+            --j;
+        }
+        order[j + 1] = key;
+    }
+    const int shown = std::min(count, kHeardListMaxRows);
+    const int extra = count - shown;
+    const float pad_x = 10.0f;
+    const float pad_y = 8.0f;
+    const float title_h = 14.0f;
+    const float row_h = 16.0f;
+    const float dot = 6.0f;
+    const float gap = 6.0f;
+    const float col_gap = 7.0f;
+    const std::wstring title = L"HEARD";
+    const std::wstring count_text = std::to_wstring(count);
+    const SizeF title_sz = measure_text(g, title, fonts.chip);
+    const SizeF count_sz = measure_text(g, count_text, fonts.chip);
+    const float icon_w = 12.0f;
+    const float title_w = icon_w + 5.0f + title_sz.Width + 6.0f + count_sz.Width;
+    float name_w = 0.0f;
+    float kind_w = 0.0f;
+    float dist_w = 0.0f;
+    float ago_w = 0.0f;
+    std::wstring names[kHeardListMaxRows];
+    std::wstring kinds[kHeardListMaxRows];
+    std::wstring dists[kHeardListMaxRows];
+    std::wstring agos[kHeardListMaxRows];
+    for (int i = 0; i < shown; ++i) {
+        const int idx = order[i];
+        names[i] = anim.heard_name[idx][0] != '\0' ? widen_ascii(anim.heard_name[idx]) : L"?";
+        if (names[i].size() > 14) names[i] = names[i].substr(0, 13) + L"\u2026";
+        kinds[i] = heard_kind_label(anim.heard_kind[idx]);
+        dists[i] = heard_distance_text(anim.heard_dist[idx]);
+        agos[i] = heard_time_text(anim.heard_age[idx]);
+        name_w = std::max(name_w, measure_text(g, names[i], fonts.small_font).Width);
+        kind_w = std::max(kind_w, measure_text(g, kinds[i], fonts.chip).Width);
+        dist_w = std::max(dist_w, measure_text(g, dists[i], fonts.small_font).Width);
+        ago_w = std::max(ago_w, measure_text(g, agos[i], fonts.small_font).Width);
+    }
+    const float row_w = dot + gap + name_w + col_gap + kind_w + col_gap + dist_w + col_gap + ago_w;
+    std::wstring more;
+    if (extra > 0) {
+        more = L"+" + std::to_wstring(extra) + L" more";
+        name_w = std::max(name_w, measure_text(g, more, fonts.small_font).Width);
+    }
+    const float inner_w = std::clamp(std::max(title_w, std::max(row_w, name_w)), 132.0f, 300.0f);
+    const float w = inner_w + pad_x * 2.0f;
+    const int rows = shown + (extra > 0 ? 1 : 0);
+    const float h = pad_y * 2.0f + title_h + static_cast<float>(rows) * row_h;
+    const EspRect card{14.0f, H - 14.0f - h, w, h};
+    const Rgba accent{150, 220, 255, 255};
+    const Rgba muted = muted_text(cfg);
+
+    draw_shadow(g, card, 10.0f, alpha * 0.85f);
+    draw_glass(g, card, 10.0f, alpha, 190.0f);
+    Pen border(rgba(accent, alpha * 0.35f), 1.0f);
+    stroke_round(g, border, EspRect{card.x + 0.5f, card.y + 0.5f, card.w - 1.0f, card.h - 1.0f}, 10.0f);
+
+    const float cx0 = card.x + pad_x;
+    const float ty = card.y + pad_y;
+    const float bar_cy = ty + title_h * 0.5f;
+    const float bar_h[3] = {5.0f, 9.0f, 6.0f};
+    Pen bar(rgba(accent, alpha * 0.95f), 1.8f);
+    bar.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    for (int i = 0; i < 3; ++i) {
+        const float bx = cx0 + 2.0f + static_cast<float>(i) * 3.6f;
+        g.DrawLine(&bar, bx, bar_cy - bar_h[i] * 0.5f, bx, bar_cy + bar_h[i] * 0.5f);
+    }
+    draw_text(g, title, fonts.chip, rgba(accent, alpha * 0.95f),
+              EspRect{cx0 + icon_w + 5.0f, ty, title_sz.Width + 2.0f, title_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+    draw_text(g, count_text, fonts.chip, rgba(muted, alpha * 0.9f),
+              EspRect{cx0 + icon_w + 5.0f + title_sz.Width + 6.0f, ty, count_sz.Width + 2.0f, title_h},
+              StringAlignmentNear, StringAlignmentCenter, false);
+
+    float ry = ty + title_h;
+    for (int i = 0; i < shown; ++i) {
+        const int idx = order[i];
+        const float row_a = alpha * heard_row_alpha(anim.heard_age[idx]);
+        if (row_a <= 0.01f) {
+            ry += row_h;
+            continue;
+        }
+        const Rgba sc = sound_color(anim.heard_kind[idx]);
+        const float cy = ry + row_h * 0.5f;
+        SolidBrush db(rgba(sc, row_a));
+        g.FillEllipse(&db, cx0, cy - dot * 0.5f, dot, dot);
+        float x = cx0 + dot + gap;
+        draw_text(g, names[i], fonts.small_font, rgba(cfg.text_color, row_a),
+                  EspRect{x, ry, name_w + 2.0f, row_h}, StringAlignmentNear, StringAlignmentCenter);
+        x += name_w + col_gap;
+        draw_text(g, kinds[i], fonts.chip, rgba(sc, row_a),
+                  EspRect{x, ry, kind_w + 2.0f, row_h}, StringAlignmentNear, StringAlignmentCenter, false);
+        x += kind_w + col_gap;
+        draw_text(g, dists[i], fonts.small_font, rgba(muted, row_a),
+                  EspRect{x, ry, dist_w + 2.0f, row_h}, StringAlignmentNear, StringAlignmentCenter, false);
+        x += dist_w + col_gap;
+        draw_text(g, agos[i], fonts.small_font, rgba(muted, row_a),
+                  EspRect{x, ry, ago_w + 2.0f, row_h}, StringAlignmentNear, StringAlignmentCenter, false);
+        ry += row_h;
+    }
+    if (extra > 0) {
+        draw_text(g, more, fonts.small_font, rgba(muted, alpha * 0.9f),
+                  EspRect{cx0, ry, inner_w + 2.0f, row_h}, StringAlignmentNear, StringAlignmentCenter, false);
+    }
+}
+
 }  // namespace
 
 void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnimator& anim,
@@ -2464,8 +2589,12 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
                 accent = sound_color(anim.sound_kind[p.index]);
                 arrow_a *= sound_arrow_alpha(pulse);
             }
+            const int arrow_health = cfg.arrow_info ? p.health : -1;
+            const char* arrow_weapon = cfg.arrow_info ? p.weapon : nullptr;
             draw_edge_arrow(g, fonts, ap, accent, arrow_a,
-                            edge_arrow_label(p.name, units_to_meters(dist), aiming), W, H);
+                            edge_arrow_label(p.name, units_to_meters(dist), aiming, arrow_health,
+                                             arrow_weapon),
+                            W, H);
         }
     }
 
@@ -2484,6 +2613,10 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
 
     if (anim.economy_alpha > 0.01f) {
         draw_economy_pill(g, snap, cfg, fonts, anim.economy_alpha);
+    }
+
+    if (anim.heard_alpha > 0.01f) {
+        draw_heard_list(g, anim, cfg, fonts, H, anim.heard_alpha);
     }
 
     if (anim.bomb_alpha > 0.01f) {

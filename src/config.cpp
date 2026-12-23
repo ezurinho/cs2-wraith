@@ -260,6 +260,9 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "head_dot", next.head_dot) &&                    // 1.26.0
         read_bool(j, "velocity_vectors", next.velocity_vectors) &&    // 1.26.0
         read_bool(j, "sound_arrows", next.sound_arrows) &&            // 1.26.0
+        read_bool(j, "legit_mode", next.legit_mode) &&                // 1.27.0
+        read_bool(j, "heard_list", next.heard_list) &&                // 1.27.0
+        read_bool(j, "arrow_info", next.arrow_info) &&                // 1.27.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -383,6 +386,9 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"head_dot", head_dot},                  // 1.26.0
         {"velocity_vectors", velocity_vectors},  // 1.26.0
         {"sound_arrows", sound_arrows},          // 1.26.0
+        {"legit_mode", legit_mode},              // 1.27.0
+        {"heard_list", heard_list},              // 1.27.0
+        {"arrow_info", arrow_info},              // 1.27.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0
