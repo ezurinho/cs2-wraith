@@ -90,6 +90,8 @@ OPTIONAL_FIELDS = {
         "m_bOnGroundLastTick",
     ),
     "C_CSWeaponBase": ("m_bInReload", "m_bIsInStealthReload"),
+    # 1.29.0: reserve ammo for the info pill.
+    "C_BasePlayerWeapon": ("m_pReserveAmmo",),
     "C_PlantedC4": ("m_flDefuseLength", "m_flTimerLength", "m_bBombDefused", "m_bCannotBeDefused"),
     "CCSPlayerController": ("m_bPawnHasDefuser", "m_bPawnHasHelmet"),
     "C_C4": ("m_bStartedArming", "m_fArmedTime"),

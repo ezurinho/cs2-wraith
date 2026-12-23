@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-23T16:05:44Z",
+  "generated_utc": "2026-12-23T17:01:50Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -52,6 +52,7 @@
     "C_CSPlayerPawn.m_bOnGroundLastTick": 7608,
     "C_CSWeaponBase.m_bInReload": 6780,
     "C_CSWeaponBase.m_bIsInStealthReload": 6808,
+    "C_BasePlayerWeapon.m_pReserveAmmo": 6448,
     "C_PlantedC4.m_flDefuseLength": 4820,
     "C_PlantedC4.m_flTimerLength": 4800,
     "C_PlantedC4.m_bBombDefused": 4828,

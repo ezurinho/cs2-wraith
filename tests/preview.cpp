@@ -126,21 +126,25 @@ Snapshot make_scene(bool alt) {
 
     PlayerEsp p1 = make_player(0, "Vitaliy", "AK-47", 30, 100, 100, 3, false, 300.0f, 250.0f, 640.0f, 24.0f);
     p1.weapon_id = 7;
+    p1.reserve_ammo = 90;
     p1.has_kit = true;
     p1.has_helmet = true;
     add(p1);
     PlayerEsp p2 = make_player(1, "s1mple", "AWP", 5, 60, 80, 3, false, 760.0f, 330.0f, 600.0f, 41.0f);
     p2.weapon_id = 9;
+    p2.reserve_ammo = 30;
     p2.spotted = true;
     p2.scoped = true;
     add(p2);
     PlayerEsp p3 = make_player(2, "device", "M4A1-S", 20, 64, 100, 3, false, 1180.0f, 300.0f, 700.0f, 12.0f);
     p3.weapon_id = 60;
+    p3.reserve_ammo = 80;
     p3.defusing = true;
     p3.has_kit = true;
     add(p3);
     PlayerEsp p4 = make_player(3, "NiKo", "DEAGLE", 7, 45, 0, 3, false, 1620.0f, 420.0f, 620.0f, 33.0f);
     p4.weapon_id = 1;
+    p4.reserve_ammo = 35;
     p4.flashed = true;
     add(p4);
     PlayerEsp p5 = make_player(4, "ropz", "C4", -1, 100, 0, 3, false, 980.0f, 520.0f, 590.0f, 52.0f);
@@ -152,6 +156,7 @@ Snapshot make_scene(bool alt) {
     if (alt) {
         PlayerEsp tm = make_player(5, "rofl", "M4A4", 25, 100, 100, 2, true, 520.0f, 420.0f, 760.0f, 9.0f);
         tm.weapon_id = 16;
+        tm.reserve_ammo = 100;
         tm.has_kit = true;
         add(tm);
     }
@@ -272,6 +277,9 @@ int main(int argc, char** argv) {
     bool callout = false;
     bool air = false;
     bool plant_timer = false;
+    bool radar_fov = false;
+    bool event_log = false;
+    bool reserve_ammo = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -351,6 +359,13 @@ int main(int argc, char** argv) {
         else if (a == "--callout") callout = true;
         else if (a == "--air") air = true;
         else if (a == "--plant-timer") plant_timer = true;
+        else if (a == "--radar-fov") {
+            radar = true;
+            radar_fixed = true;
+            radar_fov = true;
+        }
+        else if (a == "--event-log") event_log = true;
+        else if (a == "--reserve-ammo") reserve_ammo = true;
         else out_path = a;
     }
 
@@ -377,7 +392,7 @@ int main(int argc, char** argv) {
         distance_fade || crosshair_fade || far_dot || damage_numbers || projectile_trails || economy ||
         bomb_arrow || bullet_tracers || speed || hitmarker || radar_height || head_dot || velocity ||
         sound_arrows || legit_mode || heard_list || arrow_info || round_hud || round_freeze ||
-        radar_sites || callout || air || plant_timer) {
+        radar_sites || callout || air || plant_timer || radar_fov || event_log || reserve_ammo) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -418,6 +433,9 @@ int main(int argc, char** argv) {
     if (round_hud || round_freeze) cfg.round_hud = true;
     if (radar_sites) cfg.radar_sites = true;
     if (callout) cfg.callout = true;
+    if (radar_fov) cfg.radar_fov = true;
+    if (event_log) cfg.event_log = true;
+    if (reserve_ammo) cfg.reserve_ammo = true;
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
     if (nade_warning) cfg.nade_warning = true;
@@ -918,6 +936,15 @@ int main(int argc, char** argv) {
             a.speed = player_speeds[i];
             a.player.speed = player_speeds[i];
         }
+    }
+    if (event_log) {
+        anim.event_count = 5;
+        anim.events[0] = LogEvent{L"C4 PLANTED A", Rgba{255, 150, 70, 255}, 0.4f};
+        anim.events[1] = LogEvent{L"s1mple DIED HS", Rgba{255, 90, 90, 255}, 1.2f};
+        anim.events[2] = LogEvent{L"C4 DEFUSED", Rgba{86, 224, 122, 255}, 2.0f};
+        anim.events[3] = LogEvent{L"ROUND 5", Rgba{245, 247, 250, 255}, 3.0f};
+        anim.events[4] = LogEvent{L"YOU DIED", Rgba{255, 90, 90, 255}, 4.0f};
+        anim.event_alpha = 1.0f;
     }
     if (velocity) {
         // 1.26.0: movement heading arrows for the moving players.

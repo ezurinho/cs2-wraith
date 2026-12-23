@@ -58,6 +58,7 @@ struct PlayerEsp {
     bool airborne = false;          // 1.28.0: m_bOnGroundLastTick is false
     float plant_remaining = 0.0f;   // 1.28.0: seconds left to finish planting
     char place[20]{};               // 1.28.0: m_szLastPlaceName map callout
+    int reserve_ammo = 0;           // 1.29.0: m_pReserveAmmo[0] for the info pill
 
     bool has_bones = false;
     int health = 0;
@@ -118,6 +119,7 @@ struct DeadEsp {
     float death_time = 0.0f;
     bool headshot = false;
     bool teammate = false;
+    int index = 0;  // 1.29.0: player slot for the event log
     char name[48]{};
 };
 

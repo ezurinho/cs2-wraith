@@ -426,6 +426,7 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                         DeadEsp d{};
                         d.origin = death_origin;
                         d.death_time = death_time;
+                        d.index = i;
                         d.teammate = (team == out.local_team && team > 1);
                         if (off.haveKilledByHeadshot) {
                             uint8_t hs = 0;
@@ -555,6 +556,13 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                     const uintptr_t item = weapon + off.econAttributeManager + off.attributeItem;
                     proc.read(item + off.itemDefinitionIndex, p.weapon_id);
                     proc.read(weapon + off.weaponClip, p.clip);
+                    if (off.haveWeaponReserve) {
+                        int reserve = 0;
+                        if (proc.read(weapon + off.weaponReserve, reserve) && reserve >= 0 &&
+                            reserve <= 999) {
+                            p.reserve_ammo = reserve;
+                        }
+                    }
                     if (p.weapon_id == kC4ItemIndex) {
                         p.has_c4 = true;
                         p.clip = -1;  // the C4 has no clip

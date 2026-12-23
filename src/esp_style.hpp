@@ -64,6 +64,9 @@ inline Config effective_config(const Config& cfg) {
     out.round_hud = false;         // 1.28.0
     out.radar_sites = false;       // 1.28.0
     out.callout = false;           // 1.28.0
+    out.radar_fov = false;         // 1.29.0
+    out.event_log = false;         // 1.29.0
+    out.reserve_ammo = false;      // 1.29.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -615,7 +618,14 @@ inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& 
         const WeaponClass wc = weapon_class(p.weapon_id);
         const bool has_clip = wc != WeaponClass::Grenade && wc != WeaponClass::Knife &&
                               wc != WeaponClass::C4;
-        if (p.clip >= 0 && has_clip) out.push_back({std::to_wstring(p.clip), InfoRole::Accent});
+        if (p.clip >= 0 && has_clip) {
+            if (cfg.reserve_ammo && p.reserve_ammo > 0) {
+                out.push_back({std::to_wstring(p.clip) + L"/" + std::to_wstring(p.reserve_ammo),
+                               InfoRole::Accent});
+            } else {
+                out.push_back({std::to_wstring(p.clip), InfoRole::Accent});
+            }
+        }
     }
     if (cfg.distance) {
         wchar_t buf[32]{};
@@ -1186,6 +1196,15 @@ inline float radar_arrow_rot(float local_yaw, bool rotate) {
     return rotate ? 0.0f : (90.0f - local_yaw);
 }
 
+// 1.29.0: local view cone on the radar. GDI+ angle: 0 is right, clockwise.
+inline constexpr float kRadarFovHalfDeg = 45.0f;
+inline float radar_fov_center_deg(float yaw_deg, bool rotate) {
+    return radar_arrow_rot(yaw_deg, rotate) - 90.0f;
+}
+inline float radar_fov_start_deg(float yaw_deg, bool rotate) {
+    return radar_fov_center_deg(yaw_deg, rotate) - kRadarFovHalfDeg;
+}
+
 // 1.11.0: radar markers follow the same config gates as the world markers.
 inline bool radar_world_visible(const WorldEsp& w, const Config& cfg, bool bomb_planted) {
     switch (w.kind) {
@@ -1296,6 +1315,51 @@ inline void match_alive_counts(const Snapshot& snap, int& t, int& ct) {
         if (p.team == 2) ++t;
         else if (p.team == 3) ++ct;
     }
+}
+
+// 1.29.0: event log card. Keeps the last 6 seconds of round, bomb and death
+// events, newest first, up to 5 rows.
+inline constexpr int kEventLogMax = 5;
+inline constexpr float kEventLogSeconds = 6.0f;
+inline constexpr float kEventLogFade = 1.0f;
+
+struct LogEvent {
+    std::wstring text;
+    Rgba color{255, 255, 255, 255};
+    float age = 0.0f;
+};
+
+inline float event_row_alpha(float age) {
+    if (!(age >= 0.0f) || age >= kEventLogSeconds) return 0.0f;
+    if (age <= kEventLogSeconds - kEventLogFade) return 1.0f;
+    return clamp01((kEventLogSeconds - age) / kEventLogFade);
+}
+
+inline std::wstring event_age_text(float age) {
+    if (!(age > 0.0f)) return L"0s";
+    return std::to_wstring(static_cast<int>(age)) + L"s";
+}
+
+inline std::wstring round_event_text(int round) {
+    if (round <= 0) return L"ROUND --";
+    return L"ROUND " + std::to_wstring(round);
+}
+
+inline std::wstring bomb_planted_text(int site) {
+    return site == 1 ? L"C4 PLANTED B" : L"C4 PLANTED A";
+}
+
+inline std::wstring death_event_text(const char* name, bool headshot) {
+    std::wstring out;
+    if (name != nullptr && name[0] != '\0') {
+        out = widen_ascii(name);
+        if (out.size() > 14) out = out.substr(0, 13) + L"\u2026";
+    } else {
+        out = L"PLAYER";
+    }
+    out += L" DIED";
+    if (headshot) out += L" HS";
+    return out;
 }
 
 // 1.12.0: radar name label side. The label goes toward the center so it
@@ -1424,6 +1488,18 @@ struct EspAnimator {
     float spectator_alpha = 0.0f;  // 1.10.0: spectator card fade in and out
     float economy_alpha = 0.0f;  // 1.23.0: enemy economy pill fade in and out
     float match_alpha = 0.0f;    // 1.28.0: round HUD card fade in and out
+    // 1.29.0: event log card and transition state.
+    std::array<LogEvent, kEventLogMax> events{};
+    int event_count = 0;
+    float event_alpha = 0.0f;
+    bool has_last_round = false;
+    int last_round = 0;
+    bool event_bomb_valid = false;
+    bool event_bomb_defused = false;
+    float event_bomb_blow = 0.0f;
+    bool has_last_local_alive = false;
+    bool last_local_alive = false;
+    std::array<float, kMaxPlayers> last_death_time{};
     // 1.25.0: movement HUD speed and the 3 s speed graph for the local player.
     SpeedTracker local_speed_tracker{};
     float local_speed = 0.0f;
@@ -1456,6 +1532,12 @@ struct EspAnimator {
     float heard_alpha = 0.0f;
     std::array<WorldTrail, kMaxWorldTrails> world_trails{};  // 1.22.0: grenade trails
     float time = 0.0f;
+
+    void add_event(const std::wstring& text, Rgba color) {
+        for (int i = kEventLogMax - 1; i > 0; --i) events[i] = events[i - 1];
+        events[0] = LogEvent{text, color, 0.0f};
+        if (event_count < kEventLogMax) ++event_count;
+    }
 
     void reset() { *this = EspAnimator{}; }
 
@@ -1508,6 +1590,72 @@ struct EspAnimator {
                 }
             }
         }
+
+        // 1.29.0: event log transitions and aging.
+        if (!draw_enabled) {
+            event_count = 0;
+            event_alpha = 0.0f;
+            has_last_round = false;
+            last_round = 0;
+            event_bomb_valid = false;
+            event_bomb_defused = false;
+            event_bomb_blow = 0.0f;
+            has_last_local_alive = false;
+            last_local_alive = false;
+            last_death_time.fill(0.0f);
+        } else {
+            int keep = 0;
+            for (int i = 0; i < event_count; ++i) {
+                events[i].age += dt;
+                if (events[i].age < kEventLogSeconds) {
+                    if (keep != i) events[keep] = events[i];
+                    ++keep;
+                }
+            }
+            event_count = keep;
+            if (snap.match.valid && snap.match.round_number > 0) {
+                if (!has_last_round || snap.match.round_number != last_round) {
+                    if (has_last_round) {
+                        event_count = 0;
+                        last_death_time.fill(0.0f);
+                    }
+                    last_round = snap.match.round_number;
+                    has_last_round = true;
+                    add_event(round_event_text(last_round), Rgba{245, 247, 250, 255});
+                }
+            }
+            if (snap.bomb.valid && !event_bomb_valid) {
+                add_event(bomb_planted_text(snap.bomb.site), Rgba{255, 150, 70, 255});
+            }
+            if (snap.bomb.defused && !event_bomb_defused) {
+                add_event(L"C4 DEFUSED", Rgba{86, 224, 122, 255});
+            }
+            if (!snap.bomb.valid && event_bomb_valid && !event_bomb_defused &&
+                snap.curtime >= event_bomb_blow - 0.05f) {
+                add_event(L"C4 EXPLODED", Rgba{255, 90, 90, 255});
+            }
+            event_bomb_valid = snap.bomb.valid;
+            event_bomb_defused = snap.bomb.defused;
+            event_bomb_blow = snap.bomb.blow_time;
+            if (has_last_local_alive && last_local_alive && !snap.local_alive) {
+                add_event(L"YOU DIED", Rgba{255, 90, 90, 255});
+            }
+            last_local_alive = snap.local_alive;
+            has_last_local_alive = true;
+            for (int i = 0; i < snap.dead_count && i < kMaxPlayers; ++i) {
+                const DeadEsp& d = snap.dead[i];
+                if (d.index < 0 || d.index >= kMaxPlayers) continue;
+                if (d.death_time > last_death_time[d.index] + 0.01f &&
+                    snap.curtime - d.death_time <= 1.5f) {
+                    last_death_time[d.index] = d.death_time;
+                    add_event(death_event_text(d.name, d.headshot),
+                              d.teammate ? Rgba{111, 211, 255, 255} : Rgba{255, 90, 90, 255});
+                }
+            }
+        }
+        const bool events_on = draw_enabled && cfg.event_log && event_count > 0;
+        event_alpha = animate ? exp_approach(event_alpha, events_on ? 1.0f : 0.0f, dt, 0.08f)
+                              : (events_on ? 1.0f : 0.0f);
 
         std::array<bool, kMaxPlayers> arrow_seen{};
         std::array<bool, kMaxPlayers> sound_in_snap{};

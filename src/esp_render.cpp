@@ -1694,6 +1694,22 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     }
     g.SetClip(&clip);
 
+    // 1.29.0: local view cone on the radar.
+    if (cfg.radar_fov) {
+        const float cone_r = radius * 0.98f;
+        const float start = radar_fov_start_deg(snap.local_yaw, cfg.radar_rotate);
+        const float center = radar_fov_center_deg(snap.local_yaw, cfg.radar_rotate) * kDeg2Rad;
+        const float half = kRadarFovHalfDeg * kDeg2Rad;
+        SolidBrush cone(rgba(cfg.text_color, alpha * 0.16f));
+        g.FillPie(&cone, cx - cone_r, cy - cone_r, cone_r * 2.0f, cone_r * 2.0f, start,
+                  kRadarFovHalfDeg * 2.0f);
+        Pen edge(rgba(cfg.text_color, alpha * 0.34f), 1.0f);
+        g.DrawLine(&edge, cx, cy, cx + std::cos(center - half) * cone_r,
+                   cy + std::sin(center - half) * cone_r);
+        g.DrawLine(&edge, cx, cy, cx + std::cos(center + half) * cone_r,
+                   cy + std::sin(center + half) * cone_r);
+    }
+
     // 1.12.0: radar names skip the local arrow, the dots and the bomb.
     std::vector<EspRect> taken;
     taken.push_back(EspRect{cx - 8.0f, cy - 8.0f, 16.0f, 16.0f});
@@ -2387,6 +2403,76 @@ void draw_heard_list(Graphics& g, const EspAnimator& anim, const Config& cfg, co
     }
 }
 
+// 1.29.0: bottom-right event log card with round, bomb and death events.
+void draw_event_log(Graphics& g, const EspAnimator& anim, const Config& cfg, const RenderFonts& fonts,
+                    float W, float H, float alpha) {
+    if (alpha <= 0.01f || anim.event_count <= 0) return;
+    const int shown = std::min(anim.event_count, kEventLogMax);
+    const float pad_x = 10.0f;
+    const float pad_y = 8.0f;
+    const float title_h = 14.0f;
+    const float row_h = 16.0f;
+    const float dot = 6.0f;
+    const float gap = 6.0f;
+    const float col_gap = 7.0f;
+    const std::wstring title = L"EVENTS";
+    const SizeF title_sz = measure_text(g, title, fonts.chip);
+    float text_w = 0.0f;
+    float age_w = 0.0f;
+    std::wstring ages[kEventLogMax];
+    for (int i = 0; i < shown; ++i) {
+        text_w = std::max(text_w, measure_text(g, anim.events[i].text, fonts.chip).Width);
+        ages[i] = event_age_text(anim.events[i].age);
+        age_w = std::max(age_w, measure_text(g, ages[i], fonts.small_font).Width);
+    }
+    const float icon_w = 12.0f;
+    const float title_w = icon_w + 5.0f + title_sz.Width;
+    const float row_w = dot + gap + text_w + col_gap + age_w;
+    const float inner_w = std::clamp(std::max(title_w, row_w), 150.0f, 300.0f);
+    const float w = inner_w + pad_x * 2.0f;
+    const float h = pad_y * 2.0f + title_h + static_cast<float>(shown) * row_h;
+    const EspRect card{W - 14.0f - w, H - 14.0f - h, w, h};
+    const Rgba accent{255, 205, 74, 255};
+    const Rgba muted = muted_text(cfg);
+
+    draw_shadow(g, card, 10.0f, alpha * 0.85f);
+    draw_glass(g, card, 10.0f, alpha, 190.0f);
+    Pen border(rgba(accent, alpha * 0.35f), 1.0f);
+    stroke_round(g, border, EspRect{card.x + 0.5f, card.y + 0.5f, card.w - 1.0f, card.h - 1.0f}, 10.0f);
+
+    const float cx0 = card.x + pad_x;
+    const float ty = card.y + pad_y;
+    const float bar_cy = ty + title_h * 0.5f;
+    Pen bar(rgba(accent, alpha * 0.95f), 1.8f);
+    bar.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
+    g.DrawLine(&bar, cx0 + 2.0f, bar_cy - 3.0f, cx0 + 10.0f, bar_cy - 3.0f);
+    g.DrawLine(&bar, cx0 + 2.0f, bar_cy, cx0 + 10.0f, bar_cy);
+    g.DrawLine(&bar, cx0 + 2.0f, bar_cy + 3.0f, cx0 + 10.0f, bar_cy + 3.0f);
+    draw_text(g, title, fonts.chip, rgba(accent, alpha * 0.95f),
+              EspRect{cx0 + icon_w + 5.0f, ty, title_sz.Width + 2.0f, title_h}, StringAlignmentNear,
+              StringAlignmentCenter, false);
+
+    float ry = ty + title_h;
+    for (int i = 0; i < shown; ++i) {
+        const LogEvent& e = anim.events[i];
+        const float ra = alpha * event_row_alpha(e.age);
+        if (ra > 0.01f) {
+            const float row_cy = ry + row_h * 0.5f;
+            SolidBrush dotb(rgba(e.color, ra));
+            g.FillEllipse(&dotb, cx0, row_cy - dot * 0.5f, dot, dot);
+            const float tx = cx0 + dot + gap;
+            const float age_x = card.x + card.w - pad_x - age_w;
+            draw_text(g, e.text, fonts.chip, rgba(e.color, ra),
+                      EspRect{tx, ry, std::max(0.0f, age_x - col_gap - tx), row_h},
+                      StringAlignmentNear, StringAlignmentCenter, false);
+            draw_text(g, ages[i], fonts.small_font, rgba(muted, ra * 0.85f),
+                      EspRect{age_x, ry, age_w + 2.0f, row_h}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+        }
+        ry += row_h;
+    }
+}
+
 }  // namespace
 
 void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnimator& anim,
@@ -2736,6 +2822,10 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
 
     if (anim.heard_alpha > 0.01f) {
         draw_heard_list(g, anim, cfg, fonts, H, anim.heard_alpha);
+    }
+
+    if (anim.event_alpha > 0.01f) {
+        draw_event_log(g, anim, cfg, fonts, W, H, anim.event_alpha);
     }
 
     if (anim.match_alpha > 0.01f) {

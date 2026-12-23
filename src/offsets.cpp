@@ -246,6 +246,8 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveBombsiteB = pullFieldOptional(fields, "C_CSPlayerResource.m_bombsiteCenterB", bombsiteB);
     haveTeamScore = pullFieldOptional(fields, "C_Team.m_iScore", teamScore);
     haveEntityTeam = pullFieldOptional(fields, "C_BaseEntity.m_iTeamNum", entityTeam);
+    // 1.29.0: optional field for reserve ammo in the info pill.
+    haveWeaponReserve = pullFieldOptional(fields, "C_BasePlayerWeapon.m_pReserveAmmo", weaponReserve);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

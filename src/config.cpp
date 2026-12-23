@@ -266,6 +266,9 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "round_hud", next.round_hud) &&                  // 1.28.0
         read_bool(j, "radar_sites", next.radar_sites) &&              // 1.28.0
         read_bool(j, "callout", next.callout) &&                      // 1.28.0
+        read_bool(j, "radar_fov", next.radar_fov) &&                  // 1.29.0
+        read_bool(j, "event_log", next.event_log) &&                  // 1.29.0
+        read_bool(j, "reserve_ammo", next.reserve_ammo) &&            // 1.29.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -395,6 +398,9 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"round_hud", round_hud},                // 1.28.0
         {"radar_sites", radar_sites},            // 1.28.0
         {"callout", callout},                    // 1.28.0
+        {"radar_fov", radar_fov},                // 1.29.0
+        {"event_log", event_log},                // 1.29.0
+        {"reserve_ammo", reserve_ammo},          // 1.29.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0

@@ -134,6 +134,9 @@ struct Offsets {
     uint32_t teamScore = 0;
     bool haveEntityTeam = false;
     uint32_t entityTeam = 0;
+    // 1.29.0: optional field — reserve ammo for the info pill.
+    bool haveWeaponReserve = false;
+    uint32_t weaponReserve = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;
