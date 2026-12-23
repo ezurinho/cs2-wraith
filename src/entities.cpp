@@ -271,6 +271,9 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                             }
                             copy_text(raw_name, out.spectators[out.spectator_count], 33);
                             if (out.spectators[out.spectator_count][0] != '\0') {
+                                uint8_t mode = 0;
+                                if (off.haveObserverMode) proc.read(obs + off.observerMode, mode);
+                                out.spectator_mode[out.spectator_count] = mode;
                                 ++out.spectator_count;
                             }
                         }

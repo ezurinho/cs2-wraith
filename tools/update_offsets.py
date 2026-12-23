@@ -103,7 +103,7 @@ OPTIONAL_FIELDS = {
     ),
     # 1.10.0: spectator list (observer services and target).
     "C_BasePlayerPawn": ("m_pObserverServices", "m_flDeathTime"),
-    "CPlayer_ObserverServices": ("m_hObserverTarget",),
+    "CPlayer_ObserverServices": ("m_hObserverTarget", "m_iObserverMode"),
     # 1.13.0: silent reload and pulled grenade pin chips.
     "C_BaseCSGrenade": ("m_bPinPulled",),
 }

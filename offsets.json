@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-23T10:33:26Z",
+  "generated_utc": "2026-12-23T11:29:17Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -71,6 +71,7 @@
     "C_BasePlayerPawn.m_pObserverServices": 4872,
     "C_BasePlayerPawn.m_flDeathTime": 5208,
     "CPlayer_ObserverServices.m_hObserverTarget": 76,
+    "CPlayer_ObserverServices.m_iObserverMode": 72,
     "C_BaseCSGrenade.m_bPinPulled": 8035
   },
   "relative": {

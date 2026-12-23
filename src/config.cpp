@@ -242,6 +242,8 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "trails", next.trails) &&                      // 1.17.0
         read_bool(j, "nade_warning", next.nade_warning) &&          // 1.17.0
         read_bool(j, "radar_timers", next.radar_timers) &&          // 1.17.0
+        read_bool(j, "radar_last_seen", next.radar_last_seen) &&    // 1.18.0
+        read_bool(j, "spectator_mode", next.spectator_mode) &&      // 1.18.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -347,6 +349,8 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"trails", trails},                      // 1.17.0
         {"nade_warning", nade_warning},          // 1.17.0
         {"radar_timers", radar_timers},          // 1.17.0
+        {"radar_last_seen", radar_last_seen},    // 1.18.0
+        {"spectator_mode", spectator_mode},      // 1.18.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0

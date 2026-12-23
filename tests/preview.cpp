@@ -240,6 +240,7 @@ int main(int argc, char** argv) {
     bool radar_health = false;
     bool trails = false;
     bool nade_warning = false;
+    bool last_seen = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -281,6 +282,11 @@ int main(int argc, char** argv) {
             radar = true;
             nade_warning = true;
         }
+        else if (a == "--last-seen") {
+            radar = true;
+            spotted = true;
+            last_seen = true;
+        }
         else out_path = a;
     }
 
@@ -303,7 +309,7 @@ int main(int argc, char** argv) {
     }
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
         ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health ||
-        trails || nade_warning) {
+        trails || nade_warning || last_seen) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -326,6 +332,7 @@ int main(int argc, char** argv) {
     if (areas) cfg.distance = false;
     if (trails) cfg.trails = true;
     if (nade_warning) cfg.nade_warning = true;
+    if (last_seen) cfg.radar_last_seen = true;
     if (kit) {
         cfg.grenades = false;
     }
@@ -585,8 +592,10 @@ int main(int argc, char** argv) {
     }
     if (spectators) {
         const char* names[] = {"Vitaliy", "s1mple", "device", "NiKo", "ropz", "rofl"};
-        for (const char* n : names) {
-            std::snprintf(snap.spectators[snap.spectator_count], 33, "%s", n);
+        const uint8_t modes[] = {2, 3, 2, 4, 3, 2};
+        for (int i = 0; i < 6; ++i) {
+            std::snprintf(snap.spectators[snap.spectator_count], 33, "%s", names[i]);
+            snap.spectator_mode[snap.spectator_count] = modes[i];
             ++snap.spectator_count;
         }
     }
@@ -615,6 +624,17 @@ int main(int argc, char** argv) {
                 a.trail[t] = Vec3{o.x - 0.035f * static_cast<float>(t),
                                   o.y - 0.010f * static_cast<float>(t), o.z};
             }
+        }
+    }
+    if (last_seen) {
+        for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
+            const PlayerEsp& p = snap.players[i];
+            if (p.spotted || p.teammate) continue;
+            if (p.index < 0 || p.index >= kMaxPlayers) continue;
+            LastSeen& ls = anim.last_seen[p.index];
+            ls.pos = Vec3{p.origin.x + 150.0f, p.origin.y - 100.0f, p.origin.z};
+            ls.time = snap.curtime - 1.5f - 0.6f * static_cast<float>(i % 3);
+            ls.valid = true;
         }
     }
 

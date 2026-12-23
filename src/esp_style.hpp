@@ -486,8 +486,16 @@ inline constexpr float kNadeWarnSeconds = 3.0f;
 inline bool nade_danger(const WorldEsp& w, const Vec3& local, float curtime) {
     const float range = nade_warn_range(w.kind);
     if (!(range > 0.0f)) return false;
+    if (w.kind == WorldKind::Fire) {
+        if (!w.active_effect) return false;
+        if (distance_3d(w.origin, local) <= range) return true;
+        for (int c = 0; c < w.fire_cells && c < kMaxFireCells; ++c) {
+            if (w.fire_burning[c] == 0) continue;
+            if (distance_3d(w.fire_pos[c], local) <= range) return true;
+        }
+        return false;
+    }
     if (distance_3d(w.origin, local) > range) return false;
-    if (w.kind == WorldKind::Fire) return w.active_effect;
     const float left = world_time_left(w, curtime);
     return left > 0.0f && left <= kNadeWarnSeconds;
 }
@@ -502,6 +510,20 @@ inline std::wstring radar_timer_text(float seconds) {
     }
     return buf;
 }
+
+// 1.18.0: spectator camera mode text. 0 none, 1 fixed, 2 in eye, 3 chase, 4 roaming.
+inline std::wstring spectator_mode_text(uint8_t mode) {
+    switch (mode) {
+        case 1: return L"fixed";
+        case 2: return L"eye";
+        case 3: return L"chase";
+        case 4: return L"free";
+        default: return L"";
+    }
+}
+
+// 1.18.0: how long the radar keeps the last seen spot of a hidden enemy.
+inline constexpr float kLastSeenSeconds = 5.0f;
 
 // 1.9.0: radar layout and world -> radar mapping. The radar turns with the
 // local player: the player faces up and north (+Y) is marked on the rim.
@@ -674,11 +696,19 @@ struct PlayerAnim {
     float trail_timer = 0.0f;
 };
 
+// 1.18.0: last spotted spot of an enemy, kept for the radar.
+struct LastSeen {
+    Vec3 pos{};
+    float time = -1000.0f;
+    bool valid = false;
+};
+
 // Visual state for one player, keyed by controller slot. Fades players in
 // and out, moves bars smoothly, blends the spotted color, fades the firing
 // glow and slides chips. With cfg.animations off, every value jumps to target.
 struct EspAnimator {
     std::array<PlayerAnim, kMaxPlayers> players{};
+    std::array<LastSeen, kMaxPlayers> last_seen{};  // 1.18.0: last spotted spot per enemy
     BombEsp last_bomb{};
     float last_curtime = 0.0f;
     char defuser_name[48]{};  // 1.6.0: shown on the bomb card while defusing
@@ -712,6 +742,12 @@ struct EspAnimator {
         for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
             const PlayerEsp& p = snap.players[i];
             if (p.index < 0 || p.index >= kMaxPlayers) continue;
+            // 1.18.0: remember the last spotted spot of each enemy for the radar.
+            if (p.spotted && !p.teammate) {
+                last_seen[p.index].pos = p.origin;
+                last_seen[p.index].time = snap.curtime;
+                last_seen[p.index].valid = true;
+            }
             const float dist = distance_3d(p.origin, snap.local_origin);
             const bool in_range = dist <= cfg.max_distance;
             Vec2 feet{};

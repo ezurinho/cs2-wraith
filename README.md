@@ -34,8 +34,8 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Grenade warning: when a damaging grenade is close to you and about to pop, its marker turns red with a pulsing ring on screen and on the radar. Ranges: HE 350 units, flash 600 units, molotov and fire 300 units. A burning fire warns while it burns and you stand near it. Smoke and decoy never warn (config: `nade_warning`, default true, Advanced)
 - Area effects: a soft circle on the ground shows the smoke radius (144 units) and the fire shape. The fire circle uses the real radius (150 units for a molotov, 110 for an incendiary) and a soft dot marks each burning cell from the game's fire positions; cells that are out do not draw (config: `area_effects`, default true, Advanced)
 - Off-screen arrows: enemies outside the view get an arrow at the screen edge with their name and distance; they fade in and out (config: `offscreen_arrows`)
-- Radar: a round radar at the top right that turns with the local player (or stays north-up with `radar_rotate: false`). The player is at the center, with a north tick on the rim. It shows enemies, teammates (when `show_team` is on), the planted bomb (pulsing, colored by state), smokes, fires, grenades, dropped items and dropped weapons. A player holding the C4 gets an orange ring and a defusing player gets a red ring. A short tick on each dot shows where the player looks (config: `radar_look`, default true), the player name can sit next to the dot (config: `radar_names`, default false), and the health number can sit next to the dot too (config: `radar_health`, default false; with names on it reads `Name 100`, with names off just `100`). The seconds left show under the smoke, fire and bomb icons (config: `radar_timers`, default true). Labels show for dots with room inside the circle and skip a spot that would overlap another label, a dot or the bomb. Far points clamp to the rim and every marker stays inside the circle. Range is `radar_range` (600..4000 units, default 1800) and size is `radar_size` (140..260 px, default 184) (config: `radar`)
-- Spectator list: a small card under the header shows the players watching you, with an eye icon and the count (config: `spectators`)
+- Radar: a round radar at the top right that turns with the local player (or stays north-up with `radar_rotate: false`). The player is at the center, with a north tick on the rim. It shows enemies, teammates (when `show_team` is on), the planted bomb (pulsing, colored by state), smokes, fires, grenades, dropped items and dropped weapons. A player holding the C4 gets an orange ring and a defusing player gets a red ring. A short tick on each dot shows where the player looks (config: `radar_look`, default true), the player name can sit next to the dot (config: `radar_names`, default false), and the health number can sit next to the dot too (config: `radar_health`, default false; with names on it reads `Name 100`, with names off just `100`). The seconds left show under the smoke, fire and bomb icons (config: `radar_timers`, default true). With the spotted-only filter on, an enemy that is no longer spotted leaves a fading hollow dot at the last spot they were seen for 5 seconds (config: `radar_last_seen`, default true). Labels show for dots with room inside the circle and skip a spot that would overlap another label, a dot or the bomb. Far points clamp to the rim and every marker stays inside the circle. Range is `radar_range` (600..4000 units, default 1800) and size is `radar_size` (140..260 px, default 184) (config: `radar`)
+- Spectator list: a small card under the header shows the players watching you, with an eye icon and the count. Each name shows the camera mode too: `eye`, `chase`, `free` or `fixed` (config: `spectators`; mode text: `spectator_mode`, default true, Advanced)
 - Dropped defuse kit marker: a `KIT` marker with distance on a dropped defuse kit (config: `kits`)
 - Dropped weapon markers: a small weapon group icon, the weapon name and the distance on dropped guns and utility (AK-47, M4A4, M4A1-S, AWP, pistols, grenades and more) (config: `weapons`)
 - Simple and Advanced modes: Simple keeps the core ESP clean and hides the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, nade warning, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers, ghost trails). Advanced shows everything as configured. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
@@ -83,7 +83,9 @@ with their group icons), `--ammo` (ammo bar with low and normal clips),
 `--areas` (smoke radius and fire shape on the ground), `--radar-health`
 (radar with names and health numbers), `--trails` (ghost trails behind
 players), `--nade-warning` (red warning on close grenades, screen and
-radar) and `--no-bg` (transparent PNG).
+radar), `--last-seen` (spotted-only filter with last seen dots on the
+radar) and `--no-bg` (transparent PNG). `--spectators` shows the camera
+mode next to each name.
 
 ## Auto-update
 
@@ -107,7 +109,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.17.0 ready` and the
+- When an update is ready the header shows `update 1.18.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -155,8 +157,8 @@ The 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`), the
 `m_hObserverTarget`), the 1.13.0 fields (`m_bIsInStealthReload`,
 `m_bPinPulled`), the 1.14.0 fields (`m_flFlashBangTime`,
 `m_flEmitSoundTime`, `m_bIsWalking`), the 1.15.0 fields
-(`m_vRagdollServerOrigin`, `m_bKilledByHeadshot`, `m_flDeathTime`) and the
-1.16.0 field (`m_nInfernoType`) are
+(`m_vRagdollServerOrigin`, `m_bKilledByHeadshot`, `m_flDeathTime`), the
+1.16.0 field (`m_nInfernoType`) and the 1.18.0 field (`m_iObserverMode`) are
 optional on load: a stale dump without them turns those features off
 instead of refusing to start. The generator follows the same rule and
 prints a warning for each skipped optional field.
@@ -206,6 +208,8 @@ Ranges are checked on load.
   "trails": false,
   "nade_warning": true,
   "radar_timers": true,
+  "radar_last_seen": true,
+  "spectator_mode": true,
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
@@ -245,7 +249,10 @@ spot where a player died for 10 seconds. `area_effects` draws the smoke
 radius circle and the fire shape on the ground. `nade_warning` turns the
 marker red with a pulsing ring when a damaging grenade is close to you and
 about to pop. `radar_timers` shows the seconds left under the smoke, fire
-and bomb icons on the radar. `trails` (default `false`) draws a ghost trail
+and bomb icons on the radar. `radar_last_seen` (default `true`) keeps a
+fading dot at the last spot a hidden enemy was seen when the spotted-only
+filter is on. `spectator_mode` (default `true`) shows the camera mode next
+to each spectator name. `trails` (default `false`) draws a ghost trail
 behind each player. `spotted_only` (default
 `false`) draws only enemies the
 game marks as spotted; it works in Simple and Advanced mode. `radar_names`
@@ -310,7 +317,8 @@ view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
   `CCSPlayerController::m_bPawnHasHelmet`.
 - Spectator list: for each dead player, `C_BasePlayerPawn::m_pObserverServices`
   points to `CPlayer_ObserverServices`; `m_hObserverTarget` is resolved through
-  the entity list and compared to the local pawn.
+  the entity list and compared to the local pawn. `m_iObserverMode` gives the
+  camera mode shown next to the name.
 
 ## Detection
 
@@ -361,7 +369,7 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **743 checks, 0 failures** at 1.17.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **766 checks, 0 failures** at 1.18.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -370,7 +378,8 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   label, the units-to-meters rule, the smoke radius, the fire radius by type,
   the ground circle points, the radar health label, the ghost trail points,
   the grenade warning ranges, the radar timer text, the burning fire cells,
-  the ammo bar fractions,
+  the radar last seen spot, the spectator camera mode text, the fire warning
+  cells, the ammo bar fractions,
   colors and magazine table, the clip segment rule for grenades, knives and
   the C4, bomb text, defuse outcome (DEFUSE OK /
   TOO LATE), defuser name, KIT / NO KIT / NO DEFUSE tags, defused state, the

@@ -103,6 +103,9 @@ struct Offsets {
     // 1.16.0: optional field — inferno type (0 molotov, 1 incendiary).
     bool haveInfernoType = false;
     uint32_t infernoType = 0;
+    // 1.18.0: optional field — spectator camera mode.
+    bool haveObserverMode = false;
+    uint32_t observerMode = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

@@ -1530,6 +1530,29 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         }
     }
 
+    // 1.18.0: last seen spot for enemies hidden by the spotted-only filter.
+    if (cfg.radar_last_seen && cfg.spotted_only && cfg.show_enemies) {
+        for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
+            const PlayerEsp& p = snap.players[i];
+            if (p.teammate || p.spotted) continue;
+            if (p.index < 0 || p.index >= kMaxPlayers) continue;
+            const LastSeen& ls = anim.last_seen[p.index];
+            if (!ls.valid) continue;
+            const float age = snap.curtime - ls.time;
+            if (age < 0.0f || age > kLastSeenSeconds) continue;
+            const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, ls.pos, range);
+            if (!rp.show) continue;
+            const float fade = animate ? clamp01((kLastSeenSeconds - age) / 1.5f) : 1.0f;
+            const Rgba c = cfg.enemy_color;
+            const float dr = 3.0f;
+            SolidBrush fill(rgba(c, alpha * 0.16f * fade));
+            g.FillEllipse(&fill, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
+            Pen pen(rgba(c, alpha * 0.75f * fade), 1.3f);
+            g.DrawEllipse(&pen, rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f);
+            taken.push_back(EspRect{rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f});
+        }
+    }
+
     // Players: teammates and enemies, clamped to the rim when far away.
     struct RadarPlayer {
         const PlayerEsp* p;
@@ -1657,15 +1680,19 @@ void draw_spectators(Graphics& g, const Snapshot& snap, const Config& cfg, const
     const float title_w = eye_w + 5.0f + title_sz.Width + 6.0f + count_sz.Width;
     float name_w = 0.0f;
     for (int i = 0; i < shown; ++i) {
-        name_w = std::max(name_w,
-                          measure_text(g, widen_ascii(snap.spectators[i]), fonts.small_font).Width);
+        float row_w = measure_text(g, widen_ascii(snap.spectators[i]), fonts.small_font).Width;
+        if (cfg.spectator_mode) {
+            const std::wstring mt = spectator_mode_text(snap.spectator_mode[i]);
+            if (!mt.empty()) row_w += 8.0f + measure_text(g, mt, fonts.small_font).Width;
+        }
+        name_w = std::max(name_w, row_w);
     }
     std::wstring more;
     if (extra > 0) {
         more = L"+" + std::to_wstring(extra) + L" more";
         name_w = std::max(name_w, measure_text(g, more, fonts.small_font).Width);
     }
-    const float inner_w = std::clamp(std::max(title_w, name_w), 96.0f, 220.0f);
+    const float inner_w = std::clamp(std::max(title_w, name_w), 96.0f, 260.0f);
     const float w = inner_w + pad_x * 2.0f;
     const int rows = shown + (extra > 0 ? 1 : 0);
     const float h = pad_y * 2.0f + title_h + static_cast<float>(rows) * row_h;
@@ -1697,9 +1724,17 @@ void draw_spectators(Graphics& g, const Snapshot& snap, const Config& cfg, const
     float y = card.y + pad_y + title_h;
     for (int i = 0; i < shown; ++i) {
         const std::wstring name = widen_ascii(snap.spectators[i]);
+        const std::wstring mt = cfg.spectator_mode ? spectator_mode_text(snap.spectator_mode[i]) : L"";
+        const float mw = mt.empty() ? 0.0f : measure_text(g, mt, fonts.small_font).Width;
+        const float name_room = inner_w - (mw > 0.0f ? mw + 8.0f : 0.0f);
         draw_text(g, name, fonts.small_font, rgba(cfg.text_color, alpha),
-                  EspRect{card.x + pad_x, y, inner_w, row_h}, StringAlignmentNear,
+                  EspRect{card.x + pad_x, y, name_room, row_h}, StringAlignmentNear,
                   StringAlignmentCenter, true, true);
+        if (mw > 0.0f) {
+            draw_text(g, mt, fonts.small_font, rgba(muted, alpha),
+                      EspRect{card.x + pad_x + inner_w - mw, y, mw + 1.0f, row_h},
+                      StringAlignmentFar, StringAlignmentCenter, false);
+        }
         y += row_h;
     }
     if (extra > 0) {

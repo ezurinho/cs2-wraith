@@ -131,6 +131,7 @@ struct Snapshot {
     int world_count = 0;
     // 1.10.0: dead players whose observer target is the local player.
     char spectators[kMaxSpectators][33]{};
+    uint8_t spectator_mode[kMaxSpectators]{};  // 1.18.0: m_iObserverMode per spectator
     int spectator_count = 0;
     // 1.15.0: recent death spots.
     DeadEsp dead[kMaxPlayers]{};

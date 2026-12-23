@@ -54,6 +54,8 @@ struct Config {
     bool trails = false;         // 1.17.0: ghost trail behind each player (Advanced)
     bool nade_warning = true;    // 1.17.0: red warning on a close grenade about to pop (Advanced)
     bool radar_timers = true;    // 1.17.0: seconds left under smoke, fire and bomb on the radar (Advanced)
+    bool radar_last_seen = true; // 1.18.0: last seen spot for hidden enemies on the radar (Advanced)
+    bool spectator_mode = true;  // 1.18.0: camera mode next to each spectator name (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse
