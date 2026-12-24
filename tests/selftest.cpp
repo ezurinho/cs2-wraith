@@ -233,7 +233,7 @@ __declspec(noinline) void test_ui_round() {
     check(anim.paused_alpha < 0.05f, "paused pill hidden outside a match");
 
     PlayerEsp p{};
-    ChipDef chips[20];
+    ChipDef chips[24];
     p.flashed = true;
     check(player_chips(p, true, chips) == 1 && chips[0].icon == 0, "flash chip has the star icon");
     p.flashed = false;
@@ -497,7 +497,7 @@ __declspec(noinline) void test_aware_round() {
     check(aiming_at(eye, 45.0f, 0.0f, Vec3{500.0f, 0.0f, 64.0f - 500.0f}, kAimWarnRange),
           "pitch down at a lower target warns");
 
-    ChipDef chips[20];
+    ChipDef chips[24];
     PlayerEsp p{};
     p.aiming_at_you = true;
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"AIMING" &&
@@ -795,7 +795,7 @@ __declspec(noinline) void test_ammo_round() {
 
     PlayerEsp p{};
     p.stealth_reload = true;
-    ChipDef chips[20];
+    ChipDef chips[24];
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"SILENT" &&
               chips[0].slot == 3 && chips[0].icon == 3,
           "silent reload chip uses the reload slot and icon");
@@ -884,7 +884,7 @@ __declspec(noinline) void test_alert_round() {
     check(flash_chip_label(0.06f) == L"FLASH 0.1s", "flash label rounds to one decimal");
 
     PlayerEsp p{};
-    ChipDef chips[20];
+    ChipDef chips[24];
     p.flashed = true;
     p.flash_remaining = 2.4f;
     check(player_chips(p, true, chips) == 1 && chips[0].label == L"FLASH 2.4s" &&
@@ -1290,7 +1290,7 @@ __declspec(noinline) void test_focus_round() {
     PlayerEsp p{};
     p.health = 100;
     p.armor = 100;
-    ChipDef chips[20];
+    ChipDef chips[24];
     check(player_chips(p, true, chips) == 0, "full health has no low chip");
     p.health = 26;
     check(player_chips(p, true, chips) == 0, "health 26 has no low chip");
@@ -1424,7 +1424,7 @@ __declspec(noinline) void test_smoke_round() {
     PlayerEsp p{};
     p.health = 100;
     p.armor = 100;
-    ChipDef chips[20];
+    ChipDef chips[24];
     check(player_chips(p, true, chips) == 0, "no smoke or refire chip by default");
     p.behind_smoke = true;
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"SMOKE" &&
@@ -1571,7 +1571,7 @@ __declspec(noinline) void test_fade_round() {
     PlayerEsp p{};
     p.health = 100;
     p.armor = 100;
-    ChipDef chips[20];
+    ChipDef chips[24];
     check(player_chips(p, true, chips) == 0, "armored player has no no-armor chip");
     p.armor = 0;
     check(player_chips(p, true, chips) == 1 && std::wstring(chips[0].label) == L"NO ARMOR" &&
@@ -4892,7 +4892,7 @@ __declspec(noinline) void test_hurt_tagged_round() {
     PlayerEsp p{};
     p.health = 100;
     p.armor = 100;
-    ChipDef chips[20];
+    ChipDef chips[24];
     check(player_chips(p, true, chips) == 0, "no hurt or tagged chip by default");
     p.hurt = true;
     check(player_chips(p, true, chips) == 1 && chips[0].label == L"HURT" &&
@@ -4934,14 +4934,21 @@ __declspec(noinline) void test_hurt_tagged_round() {
     all.armor = 0;
     std::snprintf(all.place, sizeof(all.place), "A");
     all.airborne = true;
+    all.resume_zoom = true;
+    all.boost_remaining = 3.2f;
+    all.grabbing_hostage = true;
+    all.burning = true;
+    all.gun_game_immunity = true;
+    all.dominated = true;
+    all.dominating_me = true;
     const int n = player_chips(all, true, chips, true, true);
-    bool seen[17] = {};
+    bool seen[24] = {};
     for (int i = 0; i < n; ++i) {
-        if (chips[i].slot >= 0 && chips[i].slot < 17) seen[chips[i].slot] = true;
+        if (chips[i].slot >= 0 && chips[i].slot < 24) seen[chips[i].slot] = true;
     }
-    bool all_slots = n == 17;
-    for (int i = 0; i < 17; ++i) all_slots = all_slots && seen[i];
-    check(all_slots, "all 17 chips fit in the chip array");
+    bool all_slots = n == 24;
+    for (int i = 0; i < 24; ++i) all_slots = all_slots && seen[i];
+    check(all_slots, "all 24 chips fit in the chip array");
 
     Snapshot snap;
     snap.in_game = true;
@@ -5515,7 +5522,7 @@ __declspec(noinline) void test_state_chips_round() {
     check(boost_chip_label(0.0f) == L"BOOST", "boost chip label without seconds");
     PlayerEsp p;
     p.resume_zoom = true;
-    ChipDef chips[20];
+    ChipDef chips[24];
     check(player_chips(p, true, chips) == 1 && chips[0].label == L"RESCOPE" &&
               chips[0].slot == 17 && chips[0].icon == 18,
           "rescope chip has the scope arrow icon");
@@ -5592,6 +5599,154 @@ __declspec(noinline) void test_pred_rating_round() {
     snap.local_team = 2;
     snap.pred_win = 0;
     check(match_summary_rating_text(snap, m) == L"0", "zero rating delta shows 0");
+}
+
+// 1.42.0: burning, immune and domination chips.
+__declspec(noinline) void test_burning_immune_chips_round() {
+    using namespace wraith;
+    PlayerEsp p;
+    p.burning = true;
+    ChipDef chips[24];
+    check(player_chips(p, true, chips) == 1 && chips[0].label == L"BURNING" &&
+              chips[0].slot == 20 && chips[0].icon == 21,
+          "burning chip has the flame icon");
+    check(chips[0].color.r == 255 && chips[0].color.g == 120 && chips[0].color.b == 60,
+          "burning chip is orange red");
+    p = PlayerEsp{};
+    p.gun_game_immunity = true;
+    check(player_chips(p, true, chips) == 1 && chips[0].label == L"IMMUNE" &&
+              chips[0].slot == 21 && chips[0].icon == 22,
+          "immune chip has the shield check icon");
+    p = PlayerEsp{};
+    p.dominated = true;
+    check(player_chips(p, true, chips) == 1 && chips[0].label == L"DOM" &&
+              chips[0].slot == 22 && chips[0].icon == 23,
+          "dom chip has the star icon");
+    p = PlayerEsp{};
+    p.dominating_me = true;
+    check(player_chips(p, true, chips) == 1 && chips[0].label == L"DOM'D" &&
+              chips[0].slot == 23 && chips[0].icon == 24,
+          "dom'd chip has the skull icon");
+    p = PlayerEsp{};
+    p.hurt = true;
+    p.burning = true;
+    p.boost_remaining = 3.2f;
+    p.gun_game_immunity = true;
+    check(player_chips(p, true, chips) == 4 && chips[0].label == L"HURT" &&
+              chips[1].label == L"BURNING" && chips[2].label == L"BOOST 3.2s" &&
+              chips[3].label == L"IMMUNE",
+          "burning sits after hurt and immune sits after boost");
+    p = PlayerEsp{};
+    p.airborne = true;
+    p.dominated = true;
+    p.dominating_me = true;
+    check(player_chips(p, true, chips) == 3 && chips[0].label == L"AIR" &&
+              chips[1].label == L"DOM" && chips[2].label == L"DOM'D",
+          "dom chips sit after air");
+    p = PlayerEsp{};
+    p.burning = true;
+    p.gun_game_immunity = true;
+    p.dominated = true;
+    p.dominating_me = true;
+    check(player_chips(p, false, chips) == 0, "status flags off hides the 1.42.0 chips");
+}
+
+// 1.42.0: bot tag in the player table.
+__declspec(noinline) void test_bot_domination_round() {
+    using namespace wraith;
+    Snapshot snap;
+    snap.has_local = true;
+    snap.local_has_info = true;
+    std::snprintf(snap.local_name, sizeof(snap.local_name), "YOU");
+    snap.local_team = 2;
+    PlayerEsp bot{};
+    bot.index = 1;
+    bot.team = 3;
+    bot.health = 100;
+    std::snprintf(bot.name, sizeof(bot.name), "Carter");
+    bot.is_bot = true;
+    bot.kills = 3;
+    bot.deaths = 2;
+    bot.assists = 1;
+    snap.players[snap.player_count++] = bot;
+    PlayerEsp human{};
+    human.index = 2;
+    human.team = 3;
+    human.health = 100;
+    std::snprintf(human.name, sizeof(human.name), "s1mple");
+    human.kills = 5;
+    human.deaths = 1;
+    human.assists = 0;
+    snap.players[snap.player_count++] = human;
+    const std::vector<PlayerTableRow> rows = player_table_rows(snap);
+    check(rows.size() == 3, "table rows include the local player and both enemies");
+    bool bot_row = false;
+    bool human_row = false;
+    for (const PlayerTableRow& r : rows) {
+        if (std::strcmp(r.name, "Carter") == 0) bot_row = r.is_bot;
+        if (std::strcmp(r.name, "s1mple") == 0) human_row = r.is_bot;
+    }
+    check(bot_row, "bot row carries the bot flag");
+    check(!human_row, "human row has no bot flag");
+    check(!rows[0].is_bot, "local row is never a bot");
+}
+
+// 1.42.0: match duration, domination counts and ranked wins in the match summary.
+__declspec(noinline) void test_match_summary_extra_round() {
+    using namespace wraith;
+    Snapshot snap;
+    MatchInfo m;
+    m.valid = true;
+    m.have_scores = true;
+    m.score_t = 13;
+    m.score_ct = 11;
+    snap.curtime = 3000.0f;
+    check(match_summary_time_text(snap, m).empty(), "no match time without the game value");
+    m.have_game_start = true;
+    m.game_start_time = 3000.0f - 2535.0f;
+    check(match_summary_time_text(snap, m) == L"42:15", "match time shows minutes and seconds");
+    m.game_start_time = 3000.0f - 65.0f;
+    check(match_summary_time_text(snap, m) == L"1:05", "match time pads the seconds");
+    m.game_start_time = 3000.0f - 3600.0f;
+    check(match_summary_time_text(snap, m) == L"60:00", "match time over one hour");
+    m.game_start_time = 3000.0f + 5.0f;
+    check(match_summary_time_text(snap, m).empty(), "future match start time is hidden");
+    m.game_start_time = 3000.0f - 5.0f * 3600.0f;
+    check(match_summary_time_text(snap, m).empty(), "match time over four hours is hidden");
+    snap.curtime = 0.0f;
+    m.game_start_time = 0.0f;
+    check(match_summary_time_text(snap, m).empty(), "no match time without curtime");
+    int dom = 0;
+    int dom_me = 0;
+    match_summary_domination_counts(snap, dom, dom_me);
+    check(dom == 0 && dom_me == 0, "no domination counts without the masks");
+    check(match_summary_domination_text(snap).empty(), "no domination text without the masks");
+    snap.have_domination = true;
+    snap.local_dominated = (1ull << 1) | (1ull << 3);
+    snap.local_dominating_me = (1ull << 4);
+    match_summary_domination_counts(snap, dom, dom_me);
+    check(dom == 2 && dom_me == 1, "domination counts from the bitmasks");
+    check(match_summary_domination_text(snap) == L"DOMINATING 2 \u00B7 DOMINATED 1",
+          "domination text shows both counts");
+    snap.local_dominating_me = 0;
+    check(match_summary_domination_text(snap) == L"DOMINATING 2",
+          "domination text shows only the dominating count");
+    snap.local_dominated = 0;
+    snap.local_dominating_me = (1ull << 4) | (1ull << 5) | (1ull << 6);
+    check(match_summary_domination_text(snap) == L"DOMINATED 3",
+          "domination text shows only the dominated count");
+    snap.local_dominated = 0;
+    snap.local_dominating_me = 0;
+    check(match_summary_domination_text(snap).empty(), "no domination text with zero counts");
+    snap.have_competitive_wins = false;
+    check(match_summary_wins_text(snap).empty(), "no wins text without the game value");
+    snap.have_competitive_wins = true;
+    snap.local_competitive_wins = 120;
+    check(match_summary_wins_text(snap) == L"120 WINS", "wins text");
+    snap.local_competitive_wins = 0;
+    check(match_summary_wins_text(snap) == L"0 WINS", "zero wins text");
+    snap.local_competitive_wins = -5;
+    check(match_summary_wins_text(snap) == L"0 WINS", "negative wins clamp to zero");
 }
 
 }  // namespace
@@ -5757,6 +5912,14 @@ int main(int argc, char** argv) {
     check(off.havePredWin && off.predWin > 0, "predicted win rating offset present");
     check(off.havePredLoss && off.predLoss > 0, "predicted loss rating offset present");
     check(off.havePredTie && off.predTie > 0, "predicted tie rating offset present");
+    // 1.42.0: burning, immunity, bot tag, domination, match time and wins fields.
+    check(off.haveMolotovDamage && off.molotovDamage > 0, "molotov damage time offset present");
+    check(off.haveGunGameImmunity && off.gunGameImmunity > 0, "gun game immunity offset present");
+    check(off.haveSteamId && off.steamId > 0, "steam id offset present");
+    check(off.haveDominated && off.dominated > 0, "dominated mask offset present");
+    check(off.haveDominatingMe && off.dominatingMe > 0, "dominating me mask offset present");
+    check(off.haveGameStartTime && off.gameStartTime > 0, "game start time offset present");
+    check(off.haveCompetitiveWins && off.competitiveWins > 0, "competitive wins offset present");
     // An offsets file without the optional fields still loads, features off.
     {
         std::ifstream src(offsets_path);
@@ -6209,6 +6372,46 @@ int main(int argc, char** argv) {
                       no_pred_tie.havePredWin,
                   "missing predicted tie loads with the rating line off");
         }
+        {
+            const std::string no_molotov_text =
+                strip_field(original, "C_CSPlayerPawn.m_fMolotovDamageTime");
+            const auto no_molotov_path = tmp_dir / "no-molotov-offsets.json";
+            std::ofstream(no_molotov_path) << no_molotov_text;
+            Offsets no_molotov;
+            check(no_molotov.load(no_molotov_path, soft_err) && !no_molotov.haveMolotovDamage &&
+                      no_molotov.haveGunGameImmunity,
+                  "missing molotov damage time loads with the burning chip off");
+        }
+        {
+            const std::string no_steam_text =
+                strip_field(original, "CBasePlayerController.m_steamID");
+            const auto no_steam_path = tmp_dir / "no-steam-offsets.json";
+            std::ofstream(no_steam_path) << no_steam_text;
+            Offsets no_steam;
+            check(no_steam.load(no_steam_path, soft_err) && !no_steam.haveSteamId &&
+                      no_steam.haveDominated,
+                  "missing steam id loads with the bot tag off");
+        }
+        {
+            const std::string no_dom_text =
+                strip_field(original, "CCSPlayerController.m_nPlayerDominated");
+            const auto no_dom_path = tmp_dir / "no-dom-offsets.json";
+            std::ofstream(no_dom_path) << no_dom_text;
+            Offsets no_dom;
+            check(no_dom.load(no_dom_path, soft_err) && !no_dom.haveDominated &&
+                      no_dom.haveDominatingMe,
+                  "missing dominated mask loads with the domination chips off");
+        }
+        {
+            const std::string no_start_text =
+                strip_field(original, "C_CSGameRules.m_flGameStartTime");
+            const auto no_start_path = tmp_dir / "no-start-offsets.json";
+            std::ofstream(no_start_path) << no_start_text;
+            Offsets no_start;
+            check(no_start.load(no_start_path, soft_err) && !no_start.haveGameStartTime &&
+                      no_start.haveCompetitiveWins,
+                  "missing game start time loads with the match time off");
+        }
 
         std::string none_text = original;
         for (const char* key : {"C_CSPlayerPawn.m_flFlashDuration", "C_CSPlayerPawn.m_bIsScoped",
@@ -6294,7 +6497,14 @@ int main(int argc, char** argv) {
                                 "C_CSGameRules.m_vMinimapMaxs",
                                 "CCSPlayerController.m_iCompetitiveRankingPredicted_Win",
                                 "CCSPlayerController.m_iCompetitiveRankingPredicted_Loss",
-                                "CCSPlayerController.m_iCompetitiveRankingPredicted_Tie"}) {
+                                "CCSPlayerController.m_iCompetitiveRankingPredicted_Tie",
+                                "C_CSPlayerPawn.m_fMolotovDamageTime",
+                                "C_CSPlayerPawn.m_bGunGameImmunity",
+                                "CBasePlayerController.m_steamID",
+                                "CCSPlayerController.m_nPlayerDominated",
+                                "CCSPlayerController.m_nPlayerDominatingMe",
+                                "C_CSGameRules.m_flGameStartTime",
+                                "CCSPlayerController.m_iCompetitiveWins"}) {
             none_text = strip_field(none_text, key);
         }
         {
@@ -6338,7 +6548,9 @@ int main(int argc, char** argv) {
                   !none.haveResumeZoom && !none.haveHealthShotBoost &&
                   !none.haveGrabbingHostage && !none.haveMinimapMins &&
                   !none.haveMinimapMaxs && !none.havePredWin && !none.havePredLoss &&
-                  !none.havePredTie,
+                  !none.havePredTie && !none.haveMolotovDamage && !none.haveGunGameImmunity &&
+                  !none.haveSteamId && !none.haveDominated && !none.haveDominatingMe &&
+                  !none.haveGameStartTime && !none.haveCompetitiveWins,
               "all optional fields absent loads with features off");
         check(none.pawnHealth == off.pawnHealth && none.entityStride == off.entityStride,
               "core fields still load without optional fields");
@@ -6726,7 +6938,7 @@ int main(int argc, char** argv) {
         check(segs.size() == 1 && segs[0].text == L"AK-47", "unknown clip omits the clip segment");
 
         // Chips.
-        ChipDef chips[20];
+        ChipDef chips[24];
         check(player_chips(p, true, chips) == 0, "clean player has no chips");
         p.flashed = true;
         p.scoped = true;
@@ -7066,6 +7278,9 @@ int main(int argc, char** argv) {
     test_minimap_round();
     test_state_chips_round();
     test_pred_rating_round();
+    test_burning_immune_chips_round();
+    test_bot_domination_round();
+    test_match_summary_extra_round();
 
     // ---- world to screen ----
     {
@@ -7590,7 +7805,7 @@ int main(int argc, char** argv) {
         const std::string good_hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         const std::string good_digest = "sha256:" + good_hex;
         nlohmann::json rel = {
-            {"tag_name", "v1.41.0"},
+            {"tag_name", "v1.42.0"},
             {"draft", false},
             {"prerelease", false},
             {"body", "notes"},
@@ -7602,7 +7817,7 @@ int main(int argc, char** argv) {
         ReleaseInfo info;
         std::string uerr;
         check(parse_release_json(rel.dump(), info, uerr), ("release json parses: " + uerr).c_str());
-        check(info.version == "1.41.0" && info.tag == "v1.41.0", "release version from tag");
+        check(info.version == "1.42.0" && info.tag == "v1.42.0", "release version from tag");
         check(info.find_asset("cs2-wraith.exe") && info.find_asset("cs2-wraith.exe")->sha256 == good_hex,
               "release asset digest parsed");
         check(info.find_asset("SHA256SUMS.txt") && info.find_asset("SHA256SUMS.txt")->sha256.empty(),
@@ -7680,16 +7895,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.41.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.42.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.41.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.42.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.41.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.42.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -7722,13 +7937,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.41.0",
+            check(res.state == UpdateResult::State::Staged && res.version == "1.42.0",
                   ("check_and_stage stages 1.33.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.41.0", "staged_update_version reads 1.33.0");
+            check(staged_update_version(stage_dir) == "1.42.0", "staged_update_version reads 1.33.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.41.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.42.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -7882,7 +8097,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.41.0";
+            uopt.current_version = "1.42.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -7894,7 +8109,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.42.0";
+            uopt.current_version = "1.43.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -7911,13 +8126,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.41.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.42.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.41.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.42.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -7926,39 +8141,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.41.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.42.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.41.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.42.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.41.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.42.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.42.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.43.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.41.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.42.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.41.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.42.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.41.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.42.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

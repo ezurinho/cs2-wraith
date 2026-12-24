@@ -255,6 +255,21 @@ struct Offsets {
     uint32_t predLoss = 0;
     bool havePredTie = false;
     uint32_t predTie = 0;
+    // 1.42.0: optional fields — burning, gun game immunity, bot tag, domination, match time and wins.
+    bool haveMolotovDamage = false;
+    uint32_t molotovDamage = 0;
+    bool haveGunGameImmunity = false;
+    uint32_t gunGameImmunity = 0;
+    bool haveSteamId = false;
+    uint32_t steamId = 0;
+    bool haveDominated = false;
+    uint32_t dominated = 0;
+    bool haveDominatingMe = false;
+    uint32_t dominatingMe = 0;
+    bool haveGameStartTime = false;
+    uint32_t gameStartTime = 0;
+    bool haveCompetitiveWins = false;
+    uint32_t competitiveWins = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

@@ -99,7 +99,12 @@ OPTIONAL_FIELDS = {
         "m_bResumeZoom",
         "m_flHealthShotBoostExpirationTime",
         "m_bIsGrabbingHostage",
+        # 1.42.0: burning and gun game immunity chips.
+        "m_fMolotovDamageTime",
+        "m_bGunGameImmunity",
     ),
+    # 1.42.0: bot tag from the controller SteamID (bots have SteamID 0).
+    "CBasePlayerController": ("m_steamID",),
     "C_CSWeaponBase": ("m_bInReload", "m_bIsInStealthReload"),
     # 1.29.0: reserve ammo for the info pill.
     "C_BasePlayerWeapon": ("m_pReserveAmmo",),
@@ -122,6 +127,10 @@ OPTIONAL_FIELDS = {
         "m_iCompetitiveRankingPredicted_Win",
         "m_iCompetitiveRankingPredicted_Loss",
         "m_iCompetitiveRankingPredicted_Tie",
+        # 1.42.0: domination masks and ranked wins for the summary card.
+        "m_nPlayerDominated",
+        "m_nPlayerDominatingMe",
+        "m_iCompetitiveWins",
     ),
     # 1.37.0: cash spent this round for the enemy economy pill.
     "CCSPlayerController_InGameMoneyServices": ("m_iCashSpentThisRound",),
@@ -196,6 +205,8 @@ OPTIONAL_FIELDS = {
         # 1.41.0: minimap bounds for the full-map radar.
         "m_vMinimapMins",
         "m_vMinimapMaxs",
+        # 1.42.0: match start time for the match summary card.
+        "m_flGameStartTime",
     ),
     "C_CSPlayerResource": ("m_bombsiteCenterA", "m_bombsiteCenterB"),
     "C_Team": ("m_iScore",),

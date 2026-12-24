@@ -407,6 +407,44 @@ void draw_chip_icon(Graphics& g, int icon, float cx, float cy, float r, const Rg
             g.FillEllipse(&br, cx - r * 0.62f, cy - r * 0.06f, r * 1.24f, r * 1.0f);
             break;
         }
+        case 21: {  // burning: flame
+            g.FillEllipse(&br, cx - r * 0.66f, cy - r * 0.05f, r * 1.32f, r * 1.05f);
+            PointF tip[3] = {PointF(cx - r * 0.44f, cy + r * 0.10f),
+                             PointF(cx + r * 0.44f, cy + r * 0.10f),
+                             PointF(cx + r * 0.28f, cy - r * 0.95f)};
+            g.FillPolygon(&br, tip, 3);
+            break;
+        }
+        case 22: {  // immune: shield with a check
+            const float s = r * 0.82f;
+            PointF shield[5] = {PointF(cx - s, cy - s * 0.78f), PointF(cx + s, cy - s * 0.78f),
+                                PointF(cx + s * 0.86f, cy + s * 0.12f), PointF(cx, cy + s),
+                                PointF(cx - s * 0.86f, cy + s * 0.12f)};
+            pen.SetLineJoin(LineJoinRound);
+            g.DrawPolygon(&pen, shield, 5);
+            g.DrawLine(&pen, cx - s * 0.42f, cy + s * 0.02f, cx - s * 0.08f, cy + s * 0.36f);
+            g.DrawLine(&pen, cx - s * 0.08f, cy + s * 0.36f, cx + s * 0.46f, cy - s * 0.30f);
+            break;
+        }
+        case 23: {  // dom: star
+            PointF star[10];
+            for (int i = 0; i < 10; ++i) {
+                const float a = -1.5707963f + static_cast<float>(i) * 0.6283185f;
+                const float rr = (i % 2 == 0) ? r : r * 0.44f;
+                star[i] = PointF(cx + rr * std::cos(a), cy + rr * std::sin(a));
+            }
+            g.FillPolygon(&br, star, 10);
+            break;
+        }
+        case 24: {  // dom'd: skull
+            g.DrawEllipse(&pen, cx - r * 0.70f, cy - r * 0.88f, r * 1.40f, r * 1.24f);
+            g.FillEllipse(&br, cx - r * 0.44f, cy - r * 0.36f, r * 0.30f, r * 0.30f);
+            g.FillEllipse(&br, cx + r * 0.14f, cy - r * 0.36f, r * 0.30f, r * 0.30f);
+            g.DrawLine(&pen, cx - r * 0.30f, cy + r * 0.36f, cx - r * 0.30f, cy + r * 0.82f);
+            g.DrawLine(&pen, cx + r * 0.30f, cy + r * 0.36f, cx + r * 0.30f, cy + r * 0.82f);
+            g.DrawLine(&pen, cx - r * 0.30f, cy + r * 0.82f, cx + r * 0.30f, cy + r * 0.82f);
+            break;
+        }
         default: {
             g.FillEllipse(&br, cx - r * 0.5f, cy - r * 0.5f, r, r);
             break;
@@ -879,12 +917,12 @@ void draw_corners(Graphics& g, const Pen& pen, float left, float top, float widt
 
 // 1.21.0: name pill with a small team dot and the player name.
 void draw_name_pill(Graphics& g, const RenderFonts& fonts, const char* name, const char* clan_tag,
-                    const Config& cfg, const Rgba& accent, const Rgba& text, float alpha, float cx,
-                    float bottom_y) {
+                    bool is_bot, const Config& cfg, const Rgba& accent, const Rgba& text,
+                    float alpha, float cx, float bottom_y) {
     if (!name || name[0] == '\0') return;
     const std::wstring wname = widen_ascii(name);
-    // 1.41.0: clan tag prefix before the name.
-    const std::wstring wtag = player_table_clan_text(clan_tag);
+    // 1.41.0: clan tag prefix before the name. 1.42.0: BOT tag for bots.
+    const std::wstring wtag = is_bot ? std::wstring(L"BOT") : player_table_clan_text(clan_tag);
     const SizeF ts = measure_text(g, wname, fonts.name);
     const SizeF tag_sz = wtag.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, wtag, fonts.name);
     const float dot = 4.0f;
@@ -900,7 +938,8 @@ void draw_name_pill(Graphics& g, const RenderFonts& fonts, const char* name, con
     float name_w = text_w;
     if (!wtag.empty()) {
         const float tw = std::min(tag_w, std::max(0.0f, text_w - 24.0f));
-        draw_text(g, wtag, fonts.name, rgba(muted_text(cfg), alpha),
+        const Rgba tag_color = is_bot ? Rgba{150, 190, 230, 255} : muted_text(cfg);
+        draw_text(g, wtag, fonts.name, rgba(tag_color, alpha),
                   EspRect{text_x, pill.y, tw, pill.h}, StringAlignmentNear,
                   StringAlignmentCenter, true, true);
         name_x = text_x + tw;
@@ -947,7 +986,8 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         Pen ring(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 1.2f);
         g.DrawEllipse(&ring, cx - 4.0f, cy - 4.0f, 8.0f, 8.0f);
         if (cfg.name) {
-            draw_name_pill(g, fonts, p.name, p.clan_tag, cfg, accent, text, alpha, cx, cy - 10.0f);
+            draw_name_pill(g, fonts, p.name, p.clan_tag, p.is_bot, cfg, accent, text, alpha, cx,
+                           cy - 10.0f);
         }
         return;
     }
@@ -1182,7 +1222,8 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
     }
 
     if (cfg.name) {
-        draw_name_pill(g, fonts, p.name, p.clan_tag, cfg, accent, text, alpha, cx, top - 8.0f);
+        draw_name_pill(g, fonts, p.name, p.clan_tag, p.is_bot, cfg, accent, text, alpha, cx,
+                       top - 8.0f);
     }
 
     // 1.22.0: floating damage number when this enemy lost health.
@@ -1245,7 +1286,7 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
 
     float chips_bottom = info_bottom;
     if (cfg.status_flags) {
-        ChipDef chips[17];
+        ChipDef chips[24];
         const int n = player_chips(p, true, chips, cfg.aim_warning, cfg.callout);
         struct ChipLayout {
             const ChipDef* def;
@@ -2620,6 +2661,8 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
 
     float y = header_y + header_h;
     int last_team = -1;
+    const std::wstring bot_label = L"BOT";
+    const float bot_w = measure_text(g, bot_label, fonts.chip).Width;
     for (const PlayerTableRow& row : rows) {
         if (row.team != last_team) {
             last_team = row.team;
@@ -2649,14 +2692,16 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
         const std::wstring clan = player_table_clan_text(row.clan_tag);
         float name_draw_x = name_x;
         float name_draw_w = name_w;
+        // 1.42.0: BOT badge at the right edge of the name column.
+        if (row.is_bot) name_draw_w = std::max(0.0f, name_draw_w - bot_w - 4.0f);
         if (!clan.empty()) {
             const float clan_w = measure_text(g, clan, fonts.small_font).Width;
-            if (clan_w < name_w - 21.0f) {
+            if (clan_w < name_draw_w - 21.0f) {
                 draw_text(g, clan, fonts.small_font, rgba(muted, alpha),
                           EspRect{name_x, y, clan_w + 2.0f, row_h}, StringAlignmentNear,
                           StringAlignmentCenter, false);
                 name_draw_x = name_x + clan_w + 3.0f;
-                name_draw_w = name_w - clan_w - 3.0f;
+                name_draw_w = name_draw_w - clan_w - 3.0f;
             }
         }
         const std::wstring kda = player_table_kda_text(row.kills, row.deaths, row.assists);
@@ -2669,6 +2714,11 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
         draw_text(g, name, fonts.small_font, rgba(name_color, alpha),
                   EspRect{name_draw_x, y, name_draw_w, row_h}, StringAlignmentNear,
                   StringAlignmentCenter, true, true);
+        if (row.is_bot) {
+            draw_text(g, bot_label, fonts.chip, rgba(Rgba{150, 190, 230, 255}, alpha),
+                      EspRect{name_x + name_w - bot_w - 1.0f, y, bot_w + 2.0f, row_h},
+                      StringAlignmentNear, StringAlignmentCenter, false);
+        }
         draw_text(g, kda, fonts.small_font, rgba(cfg.text_color, alpha),
                   EspRect{kda_x, y, kda_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
                   true, true);
@@ -3522,11 +3572,19 @@ void draw_match_summary(Graphics& g, const Snapshot& snap, const RenderFonts& fo
     const std::wstring local_stats = match_summary_local_text(snap, rounds);
     const std::wstring halves = match_summary_halves_text(m);
     const std::wstring rating = match_summary_rating_text(snap, m);
+    const std::wstring wins = match_summary_wins_text(snap);
+    const std::wstring match_time = match_summary_time_text(snap, m);
+    int dom_n = 0;
+    int dom_me_n = 0;
+    match_summary_domination_counts(snap, dom_n, dom_me_n);
+    const bool have_dom = dom_n > 0 || dom_me_n > 0;
     int lines = 0;
     if (!halves.empty()) ++lines;
     if (!top_name.empty()) ++lines;
     if (!local_stats.empty()) ++lines;
-    if (!rating.empty()) ++lines;
+    if (!rating.empty() || !wins.empty()) ++lines;
+    if (!match_time.empty()) ++lines;
+    if (have_dom) ++lines;
     const float card_w = 360.0f;
     const float card_h = 70.0f + static_cast<float>(lines) * 16.0f;
     const float x = W * 0.5f - card_w * 0.5f;
@@ -3633,13 +3691,19 @@ void draw_match_summary(Graphics& g, const Snapshot& snap, const RenderFonts& fo
                   StringAlignmentCenter, false);
         line_y += 16.0f;
     }
-    if (!rating.empty()) {
-        // 1.41.0: predicted rating delta for the local player.
-        const std::wstring label = L"RATING";
+    if (!rating.empty() || !wins.empty()) {
+        // 1.41.0: predicted rating delta for the local player. 1.42.0: ranked wins.
+        const std::wstring sep = L"\u00B7";
+        const bool both = !rating.empty() && !wins.empty();
+        const std::wstring label = rating.empty() ? L"WINS" : L"RATING";
+        const std::wstring value = rating.empty() ? wins : rating;
         const SizeF l_sz = measure_text(g, label, fonts.chip);
-        const SizeF v_sz = measure_text(g, rating, fonts.small_font);
+        const SizeF v_sz = measure_text(g, value, fonts.small_font);
+        const SizeF s_sz = both ? measure_text(g, sep, fonts.small_font) : SizeF(0.0f, 0.0f);
+        const SizeF w_sz = both ? measure_text(g, wins, fonts.small_font) : SizeF(0.0f, 0.0f);
         const float gap = 6.0f;
-        const float total = l_sz.Width + gap + v_sz.Width;
+        const float total = l_sz.Width + gap + v_sz.Width +
+                            (both ? gap + s_sz.Width + gap + w_sz.Width : 0.0f);
         float sx = x + (card_w - total) * 0.5f;
         const int delta = match_summary_rating_delta(snap, m);
         const Rgba rc = delta > 0 ? Rgba{120, 230, 140, 255}
@@ -3648,9 +3712,71 @@ void draw_match_summary(Graphics& g, const Snapshot& snap, const RenderFonts& fo
                   EspRect{sx, line_y, l_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
                   StringAlignmentCenter, false);
         sx += l_sz.Width + gap;
-        draw_text(g, rating, fonts.small_font, rgba(rc, alpha),
+        draw_text(g, value, fonts.small_font, rgba(rating.empty() ? white : rc, alpha),
                   EspRect{sx, line_y, v_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
                   StringAlignmentCenter, false);
+        sx += v_sz.Width;
+        if (both) {
+            sx += gap;
+            draw_text(g, sep, fonts.small_font, rgba(muted, alpha),
+                      EspRect{sx, line_y, s_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+            sx += s_sz.Width + gap;
+            draw_text(g, wins, fonts.small_font, rgba(muted, alpha),
+                      EspRect{sx, line_y, w_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+        }
+        line_y += 16.0f;
+    }
+    if (!match_time.empty()) {
+        // 1.42.0: match duration.
+        const std::wstring label = L"TIME";
+        const SizeF l_sz = measure_text(g, label, fonts.chip);
+        const SizeF v_sz = measure_text(g, match_time, fonts.small_font);
+        const float gap = 6.0f;
+        const float total = l_sz.Width + gap + v_sz.Width;
+        float sx = x + (card_w - total) * 0.5f;
+        draw_text(g, label, fonts.chip, rgba(muted, alpha),
+                  EspRect{sx, line_y, l_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += l_sz.Width + gap;
+        draw_text(g, match_time, fonts.small_font, rgba(white, alpha),
+                  EspRect{sx, line_y, v_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        line_y += 16.0f;
+    }
+    if (have_dom) {
+        // 1.42.0: domination counts.
+        const std::wstring dom_text = dom_n > 0 ? L"DOMINATING " + std::to_wstring(dom_n) : L"";
+        const std::wstring dom_me_text =
+            dom_me_n > 0 ? L"DOMINATED " + std::to_wstring(dom_me_n) : L"";
+        const std::wstring sep = L"\u00B7";
+        const bool both = !dom_text.empty() && !dom_me_text.empty();
+        const SizeF a_sz = dom_text.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, dom_text, fonts.chip);
+        const SizeF b_sz = dom_me_text.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, dom_me_text, fonts.chip);
+        const SizeF s_sz = both ? measure_text(g, sep, fonts.chip) : SizeF(0.0f, 0.0f);
+        const float gap = 6.0f;
+        const float total = a_sz.Width + b_sz.Width + (both ? gap * 2.0f + s_sz.Width : 0.0f);
+        float sx = x + (card_w - total) * 0.5f;
+        if (!dom_text.empty()) {
+            draw_text(g, dom_text, fonts.chip, rgba(amber, alpha),
+                      EspRect{sx, line_y, a_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+            sx += a_sz.Width;
+        }
+        if (both) {
+            sx += gap;
+            draw_text(g, sep, fonts.chip, rgba(muted, alpha),
+                      EspRect{sx, line_y, s_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+            sx += s_sz.Width + gap;
+        }
+        if (!dom_me_text.empty()) {
+            draw_text(g, dom_me_text, fonts.chip, rgba(Rgba{255, 107, 94, 255}, alpha),
+                      EspRect{sx, line_y, b_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+        }
+        line_y += 16.0f;
     }
 }
 

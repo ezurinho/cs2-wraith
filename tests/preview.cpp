@@ -320,6 +320,10 @@ int main(int argc, char** argv) {
     bool radar_enemy_fov = false;
     bool radar_map = false;
     bool state_chips = false;
+    bool burning = false;
+    bool immune = false;
+    bool bot_tag = false;
+    bool domination = false;
     bool jump = false;
     bool clutch = false;
     bool stats = false;
@@ -462,6 +466,10 @@ int main(int argc, char** argv) {
             radar_fov = true;
         }
         else if (a == "--state-chips") state_chips = true;
+        else if (a == "--burning") burning = true;
+        else if (a == "--immune") immune = true;
+        else if (a == "--bot-tag") bot_tag = true;
+        else if (a == "--domination") domination = true;
         else if (a == "--jump") jump = true;
         else if (a == "--clutch") clutch = true;
         else if (a == "--stats") stats = true;
@@ -592,6 +600,12 @@ int main(int argc, char** argv) {
         cfg.radar_rotate = false;
     }
     if (state_chips) cfg.status_flags = true;
+    if (burning || immune || domination) cfg.status_flags = true;
+    if (bot_tag) {
+        // 1.42.0: BOT tag in the name pill and the player table.
+        cfg.player_table = true;
+        cfg.show_team = true;
+    }
     if (clutch) {
         cfg.clutch_esp = true;
         cfg.legit_mode = true;
@@ -969,6 +983,26 @@ int main(int argc, char** argv) {
         snap.players[1].boost_remaining = 3.2f;
         snap.players[3].grabbing_hostage = true;
     }
+    if (burning) {
+        // 1.42.0: burning chip.
+        snap.players[1].burning = true;
+    }
+    if (immune) {
+        // 1.42.0: gun game immunity chip.
+        snap.players[2].gun_game_immunity = true;
+    }
+    if (bot_tag) {
+        // 1.42.0: bot tag in the name pill and the player table.
+        snap.players[0].is_bot = true;
+        snap.players[2].is_bot = true;
+        snap.players[4].is_bot = true;
+    }
+    if (domination) {
+        // 1.42.0: domination chips.
+        snap.players[0].dominated = true;
+        snap.players[1].dominating_me = true;
+        snap.players[3].dominated = true;
+    }
     if (chips) {
         snap.players[1].stealth_reload = true;
         snap.players[2].reloading = true;
@@ -1310,6 +1344,13 @@ int main(int argc, char** argv) {
         snap.pred_win = 24;
         snap.pred_loss = -18;
         snap.pred_tie = 0;
+        snap.have_competitive_wins = true;
+        snap.local_competitive_wins = 120;
+        snap.match.have_game_start = true;
+        snap.match.game_start_time = snap.curtime - 2535.0f;
+        snap.have_domination = true;
+        snap.local_dominated = (1ull << 1) | (1ull << 3);
+        snap.local_dominating_me = (1ull << 4);
         const int kills[6] = {24, 21, 17, 14, 9, 12};
         const int deaths[6] = {15, 14, 13, 16, 17, 15};
         const int assists[6] = {4, 6, 5, 3, 4, 6};

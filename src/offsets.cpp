@@ -316,6 +316,14 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     havePredWin = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveRankingPredicted_Win", predWin);
     havePredLoss = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveRankingPredicted_Loss", predLoss);
     havePredTie = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveRankingPredicted_Tie", predTie);
+    // 1.42.0: optional fields — burning, gun game immunity, bot tag, domination, match time and wins.
+    haveMolotovDamage = pullFieldOptional(fields, "C_CSPlayerPawn.m_fMolotovDamageTime", molotovDamage);
+    haveGunGameImmunity = pullFieldOptional(fields, "C_CSPlayerPawn.m_bGunGameImmunity", gunGameImmunity);
+    haveSteamId = pullFieldOptional(fields, "CBasePlayerController.m_steamID", steamId);
+    haveDominated = pullFieldOptional(fields, "CCSPlayerController.m_nPlayerDominated", dominated);
+    haveDominatingMe = pullFieldOptional(fields, "CCSPlayerController.m_nPlayerDominatingMe", dominatingMe);
+    haveGameStartTime = pullFieldOptional(fields, "C_CSGameRules.m_flGameStartTime", gameStartTime);
+    haveCompetitiveWins = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveWins", competitiveWins);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

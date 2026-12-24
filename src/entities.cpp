@@ -428,6 +428,14 @@ bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& of
             m.have_timeouts_ct = true;
         }
     }
+    // 1.42.0: match start time for the match summary card.
+    if (off.haveGameStartTime) {
+        float start = 0.0f;
+        if (proc.read(rules + off.gameStartTime, start) && std::isfinite(start) && start > 0.0f) {
+            m.game_start_time = start;
+            m.have_game_start = true;
+        }
+    }
     // 1.41.0: world-space minimap bounds for the full-map radar.
     if (off.haveMinimapMins && off.haveMinimapMaxs) {
         Vec3 mins{};
@@ -759,6 +767,24 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             out.have_pred_rating = true;
         }
     }
+    // 1.42.0: ranked wins and domination masks for the match summary card.
+    if (off.haveCompetitiveWins) {
+        int wins = 0;
+        if (proc.read(local_controller + off.competitiveWins, wins) && wins >= 0 && wins <= 100000) {
+            out.local_competitive_wins = wins;
+            out.have_competitive_wins = true;
+        }
+    }
+    if (off.haveDominated && off.haveDominatingMe) {
+        uint64_t dom = 0;
+        uint64_t dom_me = 0;
+        if (proc.read(local_controller + off.dominated, dom) &&
+            proc.read(local_controller + off.dominatingMe, dom_me)) {
+            out.local_dominated = dom;
+            out.local_dominating_me = dom_me;
+            out.have_domination = true;
+        }
+    }
     if (off.haveActionTracking && off.haveRoundDamage) {
         uintptr_t tracking = 0;
         if (proc.read(local_controller + off.actionTracking, tracking) && tracking != 0) {
@@ -989,6 +1015,26 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             if (proc.read(pawn + off.grabbingHostage, grabbing)) {
                 p.grabbing_hostage = grabbing != 0;
             }
+        }
+        // 1.42.0: burning, gun game immunity, bot tag and domination chips.
+        if (off.haveMolotovDamage && out.curtime > 0.0f) {
+            float burn = 0.0f;
+            if (proc.read(pawn + off.molotovDamage, burn) && std::isfinite(burn) && burn > 0.0f) {
+                const float age = out.curtime - burn;
+                if (age >= -1.0f && age <= kBurnSeconds) p.burning = true;
+            }
+        }
+        if (off.haveGunGameImmunity) {
+            uint8_t immune = 0;
+            if (proc.read(pawn + off.gunGameImmunity, immune)) p.gun_game_immunity = immune != 0;
+        }
+        if (off.haveSteamId) {
+            uint64_t sid = 0;
+            if (proc.read(controller + off.steamId, sid)) p.is_bot = sid == 0;
+        }
+        if (out.have_domination && p.index >= 0 && p.index < 64) {
+            p.dominated = ((out.local_dominated >> p.index) & 1ull) != 0;
+            p.dominating_me = ((out.local_dominating_me >> p.index) & 1ull) != 0;
         }
         if (off.havePawnShots) {
             int shots = 0;

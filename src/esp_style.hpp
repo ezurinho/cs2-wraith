@@ -607,14 +607,14 @@ inline std::wstring edge_arrow_label(const char* name, float dist, bool aiming =
 struct ChipDef {
     std::wstring label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor, 13 callout, 14 air, 15 hurt, 16 tagged, 17 rescope, 18 boost, 19 hostage
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash, 14 map pin, 15 up arrow, 16 drop, 17 weight, 18 rescope, 19 bolt, 20 person
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor, 13 callout, 14 air, 15 hurt, 16 tagged, 17 rescope, 18 boost, 19 hostage, 20 burning, 21 immune, 22 dom, 23 dom'd
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash, 14 map pin, 15 up arrow, 16 drop, 17 weight, 18 rescope, 19 bolt, 20 person, 21 flame, 22 shield check, 23 star, 24 skull
 };
 
 // 1.19.0: a player at or under this health gets the LOW chip.
 inline constexpr int kLowHealth = 25;
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[20], bool aim_enabled = true,
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[24], bool aim_enabled = true,
                         bool callout_enabled = false) {
     if (!enabled) return 0;
     int n = 0;
@@ -642,9 +642,11 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[20], bool 
         out[n++] = ChipDef{L"LOW", Rgba{255, 90, 90, 255}, 9, 10};
     }
     if (p.hurt) out[n++] = ChipDef{L"HURT", Rgba{255, 107, 94, 255}, 15, 16};
+    if (p.burning) out[n++] = ChipDef{L"BURNING", Rgba{255, 120, 60, 255}, 20, 21};
     if (p.boost_remaining > 0.05f) {
         out[n++] = ChipDef{boost_chip_label(p.boost_remaining), Rgba{120, 230, 140, 255}, 18, 19};
     }
+    if (p.gun_game_immunity) out[n++] = ChipDef{L"IMMUNE", Rgba{150, 220, 255, 255}, 21, 22};
     if (p.behind_smoke) out[n++] = ChipDef{L"SMOKE", Rgba{196, 210, 228, 255}, 10, 11};
     if (p.refire_remaining > 0.05f) {
         out[n++] = ChipDef{refire_chip_label(p.refire_remaining), Rgba{255, 196, 110, 255}, 11, 12};
@@ -658,6 +660,8 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[20], bool 
     if (p.airborne) {
         out[n++] = ChipDef{L"AIR", Rgba{111, 211, 255, 255}, 14, 15};
     }
+    if (p.dominated) out[n++] = ChipDef{L"DOM", Rgba{255, 205, 74, 255}, 22, 23};
+    if (p.dominating_me) out[n++] = ChipDef{L"DOM'D", Rgba{255, 107, 94, 255}, 23, 24};
     return n;
 }
 
@@ -740,6 +744,7 @@ struct PlayerTableRow {
     int utility_damage = -1; // 1.39.0: match utility damage
     int enemies_flashed = -1;  // 1.39.0: match enemies flashed
     char clan_tag[16]{};       // 1.40.0: m_sSanitizedClanTag
+    bool is_bot = false;       // 1.42.0: controller m_steamID is 0
 };
 
 inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
@@ -793,6 +798,7 @@ inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
         r.utility_damage = p.utility_damage;
         r.enemies_flashed = p.enemies_flashed;
         std::snprintf(r.clan_tag, sizeof(r.clan_tag), "%s", p.clan_tag);
+        r.is_bot = p.is_bot;
         rows.push_back(r);
     }
     auto team_rank = [](int team) { return team == 2 ? 0 : (team == 3 ? 1 : 2); };
@@ -2236,6 +2242,56 @@ inline std::wstring match_summary_rating_text(const Snapshot& snap, const MatchI
     return std::to_wstring(d);
 }
 
+// 1.42.0: match duration from m_flGameStartTime and curtime.
+inline std::wstring match_summary_time_text(const Snapshot& snap, const MatchInfo& m) {
+    if (!m.have_game_start || snap.curtime <= 0.0f) return L"";
+    const float elapsed = snap.curtime - m.game_start_time;
+    if (!std::isfinite(elapsed) || elapsed < 0.0f || elapsed > 4.0f * 3600.0f) return L"";
+    const int total = static_cast<int>(elapsed);
+    const int mins = total / 60;
+    const int secs = total % 60;
+    std::wstring out = std::to_wstring(mins) + L":";
+    if (secs < 10) out += L"0";
+    out += std::to_wstring(secs);
+    return out;
+}
+
+// 1.42.0: domination counts from the local controller masks.
+inline void match_summary_domination_counts(const Snapshot& snap, int& dominating, int& dominated) {
+    dominating = 0;
+    dominated = 0;
+    if (!snap.have_domination) return;
+    uint64_t a = snap.local_dominated;
+    uint64_t b = snap.local_dominating_me;
+    while (a != 0) {
+        a &= a - 1;
+        ++dominating;
+    }
+    while (b != 0) {
+        b &= b - 1;
+        ++dominated;
+    }
+}
+
+inline std::wstring match_summary_domination_text(const Snapshot& snap) {
+    int dominating = 0;
+    int dominated = 0;
+    match_summary_domination_counts(snap, dominating, dominated);
+    std::wstring out;
+    if (dominating > 0) out += L"DOMINATING " + std::to_wstring(dominating);
+    if (dominated > 0) {
+        if (!out.empty()) out += L" \u00B7 ";
+        out += L"DOMINATED " + std::to_wstring(dominated);
+    }
+    return out;
+}
+
+// 1.42.0: ranked wins on the local account.
+inline std::wstring match_summary_wins_text(const Snapshot& snap) {
+    if (!snap.have_competitive_wins) return L"";
+    return std::to_wstring(std::clamp(snap.local_competitive_wins, 0, 99999)) + L" WINS";
+}
+
 // 1.38.0: overlay FPS for the header.
 inline std::wstring fps_header_text(float fps) {
     if (!std::isfinite(fps) || fps <= 0.5f) return L"";
@@ -2631,8 +2687,8 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[20] = {};
-    float chip_slide[20] = {};
+    float chip_alpha[24] = {};
+    float chip_slide[24] = {};
     float refire_until = -1000.0f;  // 1.20.0: game time when the gun can shoot again
     float sound_pulse = 0.0f;  // 1.14.0: sound ring, 1 -> 0
     int sound_kind = 0;        // 1.26.0: sound source for the ring color
@@ -3234,7 +3290,7 @@ struct EspAnimator {
                 a.trail_timer = 0.0f;
             }
 
-            const bool flags[20] = {p.flashed, p.scoped, p.defusing,
+            const bool flags[24] = {p.flashed, p.scoped, p.defusing,
                                     p.reloading || p.stealth_reload, p.has_c4 || p.planting,
                                     p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking,
                                     p.health > 0 && p.health <= kLowHealth,
@@ -3242,8 +3298,10 @@ struct EspAnimator {
                                     p.armor <= 0 && p.health > 0,
                                     cfg.callout && p.place[0] != '\0', p.airborne,
                                     p.hurt, p.tagged, p.resume_zoom,
-                                    p.boost_remaining > 0.05f, p.grabbing_hostage};
-            for (int c = 0; c < 20; ++c) {
+                                    p.boost_remaining > 0.05f, p.grabbing_hostage,
+                                    p.burning, p.gun_game_immunity, p.dominated,
+                                    p.dominating_me};
+            for (int c = 0; c < 24; ++c) {
                 const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
                                        : (cfg.status_flags && flags[c]);
                 const float target = on ? 1.0f : 0.0f;
@@ -3290,7 +3348,7 @@ struct EspAnimator {
             a.speed_tracker.reset();
             a.speed = 0.0f;
             a.player.speed = 0.0f;
-            for (int c = 0; c < 20; ++c) {
+            for (int c = 0; c < 24; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }

@@ -27,6 +27,7 @@ constexpr uint8_t kUtilKit = 1u << 5;
 constexpr uint8_t kUtilC4 = 1u << 6;
 constexpr float kDeathMarkerSeconds = 10.0f;  // 1.15.0: how long a death marker stays
 constexpr float kHurtSeconds = 2.0f;          // 1.38.0: HURT chip window after an injury
+constexpr float kBurnSeconds = 0.75f;         // 1.42.0: BURNING chip window after fire damage
 constexpr float kTaggedVelocity = 0.9f;       // 1.38.0: TAGGED chip below this speed modifier
 
 // 1.40.0: CUtlString is an 8-byte pointer to the text (m_pString). Read the
@@ -122,6 +123,11 @@ struct PlayerEsp {
     bool resume_zoom = false;       // 1.41.0: m_bResumeZoom
     float boost_remaining = 0.0f;   // 1.41.0: health shot boost seconds left
     bool grabbing_hostage = false;  // 1.41.0: m_bIsGrabbingHostage
+    bool burning = false;           // 1.42.0: m_fMolotovDamageTime within the last 0.75s
+    bool gun_game_immunity = false; // 1.42.0: m_bGunGameImmunity
+    bool is_bot = false;            // 1.42.0: controller m_steamID is 0
+    bool dominated = false;         // 1.42.0: the local player dominates this player
+    bool dominating_me = false;     // 1.42.0: this player dominates the local player
 
     bool has_bones = false;
     int health = 0;
@@ -252,6 +258,9 @@ struct MatchInfo {
     float minimap_min_y = 0.0f;
     float minimap_max_x = 0.0f;
     float minimap_max_y = 0.0f;
+    // 1.42.0: match start time for the match summary card.
+    bool have_game_start = false;
+    float game_start_time = 0.0f;   // m_flGameStartTime
 };
 
 // 1.38.0: the round number. m_totalRoundsPlayed counts completed rounds, so
@@ -303,6 +312,11 @@ struct Snapshot {
     int pred_win = 0;               // 1.41.0: m_iCompetitiveRankingPredicted_Win
     int pred_loss = 0;              // 1.41.0: m_iCompetitiveRankingPredicted_Loss
     int pred_tie = 0;               // 1.41.0: m_iCompetitiveRankingPredicted_Tie
+    bool have_domination = false;   // 1.42.0: local controller domination masks
+    uint64_t local_dominated = 0;   // 1.42.0: m_nPlayerDominated
+    uint64_t local_dominating_me = 0;  // 1.42.0: m_nPlayerDominatingMe
+    bool have_competitive_wins = false;  // 1.42.0: m_iCompetitiveWins read ok
+    int local_competitive_wins = 0;      // 1.42.0: m_iCompetitiveWins
     float local_round_damage = -1.0f;  // 1.35.0: damage dealt this round
     int local_round_kills = -1;        // 1.35.0: kills this round
     int local_round_hs = -1;           // 1.35.0: headshot kills this round
