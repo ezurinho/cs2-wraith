@@ -307,6 +307,15 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveScoreFirstHalf = pullFieldOptional(fields, "C_CSTeam.m_scoreFirstHalf", scoreFirstHalf);
     haveScoreSecondHalf = pullFieldOptional(fields, "C_CSTeam.m_scoreSecondHalf", scoreSecondHalf);
     haveScoreOvertime = pullFieldOptional(fields, "C_CSTeam.m_scoreOvertime", scoreOvertime);
+    // 1.41.0: optional fields — rescope, boost, hostage, minimap bounds and predicted rating.
+    haveResumeZoom = pullFieldOptional(fields, "C_CSPlayerPawn.m_bResumeZoom", resumeZoom);
+    haveHealthShotBoost = pullFieldOptional(fields, "C_CSPlayerPawn.m_flHealthShotBoostExpirationTime", healthShotBoost);
+    haveGrabbingHostage = pullFieldOptional(fields, "C_CSPlayerPawn.m_bIsGrabbingHostage", grabbingHostage);
+    haveMinimapMins = pullFieldOptional(fields, "C_CSGameRules.m_vMinimapMins", minimapMins);
+    haveMinimapMaxs = pullFieldOptional(fields, "C_CSGameRules.m_vMinimapMaxs", minimapMaxs);
+    havePredWin = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveRankingPredicted_Win", predWin);
+    havePredLoss = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveRankingPredicted_Loss", predLoss);
+    havePredTie = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveRankingPredicted_Tie", predTie);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

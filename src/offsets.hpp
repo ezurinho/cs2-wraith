@@ -238,6 +238,23 @@ struct Offsets {
     uint32_t scoreSecondHalf = 0;
     bool haveScoreOvertime = false;
     uint32_t scoreOvertime = 0;
+    // 1.41.0: optional fields — rescope, boost, hostage, minimap bounds and predicted rating.
+    bool haveResumeZoom = false;
+    uint32_t resumeZoom = 0;
+    bool haveHealthShotBoost = false;
+    uint32_t healthShotBoost = 0;
+    bool haveGrabbingHostage = false;
+    uint32_t grabbingHostage = 0;
+    bool haveMinimapMins = false;
+    uint32_t minimapMins = 0;
+    bool haveMinimapMaxs = false;
+    uint32_t minimapMaxs = 0;
+    bool havePredWin = false;
+    uint32_t predWin = 0;
+    bool havePredLoss = false;
+    uint32_t predLoss = 0;
+    bool havePredTie = false;
+    uint32_t predTie = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

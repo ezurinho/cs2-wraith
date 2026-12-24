@@ -272,6 +272,7 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "equipment", next.equipment) &&                  // 1.30.0
         read_bool(j, "dropped_ammo", next.dropped_ammo) &&            // 1.30.0
         read_bool(j, "radar_enemy_fov", next.radar_enemy_fov) &&      // 1.30.0
+        read_bool(j, "radar_map", next.radar_map) &&                  // 1.41.0
         read_bool(j, "clutch_esp", next.clutch_esp) &&                // 1.31.0
         read_bool(j, "player_stats", next.player_stats) &&            // 1.31.0
         read_bool(j, "player_table", next.player_table) &&            // 1.32.0
@@ -421,6 +422,7 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"equipment", equipment},                // 1.30.0
         {"dropped_ammo", dropped_ammo},          // 1.30.0
         {"radar_enemy_fov", radar_enemy_fov},    // 1.30.0
+        {"radar_map", radar_map},                // 1.41.0
         {"clutch_esp", clutch_esp},              // 1.31.0
         {"player_stats", player_stats},          // 1.31.0
         {"player_table", player_table},          // 1.32.0

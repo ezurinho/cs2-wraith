@@ -379,6 +379,34 @@ void draw_chip_icon(Graphics& g, int icon, float cx, float cy, float r, const Rg
             g.DrawArc(&pen, cx - r * 0.34f, cy - r * 0.92f, r * 0.68f, r * 0.68f, 180.0f, 180.0f);
             break;
         }
+        case 18: {  // rescope: scope with a return arrow
+            g.DrawEllipse(&pen, cx - r * 0.62f, cy - r * 0.62f, r * 1.24f, r * 1.24f);
+            g.FillEllipse(&br, cx - 1.2f, cy - 1.2f, 2.4f, 2.4f);
+            g.DrawArc(&pen, cx - r * 0.95f, cy - r * 0.95f, r * 1.9f, r * 1.9f, -150.0f,
+                      110.0f);
+            const float a = -150.0f * 3.14159265f / 180.0f;
+            const float ex = cx + r * 0.95f * std::cos(a);
+            const float ey = cy + r * 0.95f * std::sin(a);
+            PointF tri[3] = {PointF(ex - 2.2f, ey - 1.4f), PointF(ex + 1.6f, ey - 2.4f),
+                             PointF(ex + 0.2f, ey + 1.8f)};
+            g.FillPolygon(&br, tri, 3);
+            break;
+        }
+        case 19: {  // boost: lightning bolt
+            PointF bolt[6] = {PointF(cx + r * 0.18f, cy - r * 0.95f),
+                              PointF(cx - r * 0.55f, cy + r * 0.10f),
+                              PointF(cx - r * 0.08f, cy + r * 0.10f),
+                              PointF(cx - r * 0.22f, cy + r * 0.95f),
+                              PointF(cx + r * 0.55f, cy - r * 0.14f),
+                              PointF(cx + r * 0.08f, cy - r * 0.14f)};
+            g.FillPolygon(&br, bolt, 6);
+            break;
+        }
+        case 20: {  // hostage: person
+            g.FillEllipse(&br, cx - r * 0.36f, cy - r * 0.92f, r * 0.72f, r * 0.72f);
+            g.FillEllipse(&br, cx - r * 0.62f, cy - r * 0.06f, r * 1.24f, r * 1.0f);
+            break;
+        }
         default: {
             g.FillEllipse(&br, cx - r * 0.5f, cy - r * 0.5f, r, r);
             break;
@@ -850,19 +878,35 @@ void draw_corners(Graphics& g, const Pen& pen, float left, float top, float widt
 }
 
 // 1.21.0: name pill with a small team dot and the player name.
-void draw_name_pill(Graphics& g, const RenderFonts& fonts, const char* name, const Rgba& accent,
-                    const Rgba& text, float alpha, float cx, float bottom_y) {
+void draw_name_pill(Graphics& g, const RenderFonts& fonts, const char* name, const char* clan_tag,
+                    const Config& cfg, const Rgba& accent, const Rgba& text, float alpha, float cx,
+                    float bottom_y) {
     if (!name || name[0] == '\0') return;
     const std::wstring wname = widen_ascii(name);
+    // 1.41.0: clan tag prefix before the name.
+    const std::wstring wtag = player_table_clan_text(clan_tag);
     const SizeF ts = measure_text(g, wname, fonts.name);
+    const SizeF tag_sz = wtag.empty() ? SizeF(0.0f, 0.0f) : measure_text(g, wtag, fonts.name);
     const float dot = 4.0f;
-    const float pill_w = std::min(ts.Width + 14.0f + dot + 6.0f, 250.0f);
+    const float tag_w = wtag.empty() ? 0.0f : tag_sz.Width + 3.0f;
+    const float pill_w = std::min(ts.Width + tag_w + 14.0f + dot + 6.0f, 250.0f);
     const EspRect pill{cx - pill_w * 0.5f, bottom_y - 20.0f, pill_w, 20.0f};
     draw_pill(g, pill, 6.0f, alpha, accent, 0.35f);
     SolidBrush db(rgba(accent, alpha));
     g.FillEllipse(&db, pill.x + 7.0f, pill.y + (pill.h - dot) * 0.5f, dot, dot);
-    draw_text(g, wname, fonts.name, rgba(text, alpha),
-              EspRect{pill.x + 7.0f + dot + 6.0f, pill.y, pill.w - (7.0f + dot + 6.0f) - 7.0f, pill.h},
+    const float text_x = pill.x + 7.0f + dot + 6.0f;
+    const float text_w = pill.w - (7.0f + dot + 6.0f) - 7.0f;
+    float name_x = text_x;
+    float name_w = text_w;
+    if (!wtag.empty()) {
+        const float tw = std::min(tag_w, std::max(0.0f, text_w - 24.0f));
+        draw_text(g, wtag, fonts.name, rgba(muted_text(cfg), alpha),
+                  EspRect{text_x, pill.y, tw, pill.h}, StringAlignmentNear,
+                  StringAlignmentCenter, true, true);
+        name_x = text_x + tw;
+        name_w = std::max(0.0f, text_w - tw);
+    }
+    draw_text(g, wname, fonts.name, rgba(text, alpha), EspRect{name_x, pill.y, name_w, pill.h},
               StringAlignmentCenter, StringAlignmentCenter, true, true);
 }
 
@@ -902,7 +946,9 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         g.FillEllipse(&dot, cx - 4.0f, cy - 4.0f, 8.0f, 8.0f);
         Pen ring(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 1.2f);
         g.DrawEllipse(&ring, cx - 4.0f, cy - 4.0f, 8.0f, 8.0f);
-        if (cfg.name) draw_name_pill(g, fonts, p.name, accent, text, alpha, cx, cy - 10.0f);
+        if (cfg.name) {
+            draw_name_pill(g, fonts, p.name, p.clan_tag, cfg, accent, text, alpha, cx, cy - 10.0f);
+        }
         return;
     }
 
@@ -1135,7 +1181,9 @@ void draw_player_visual(Graphics& g, const Snapshot& snap, const Config& cfg, co
         draw_ammo_bar(g, track, ammo_frac(p.clip, max_clip), ammo_color(p.clip, max_clip), alpha);
     }
 
-    if (cfg.name) draw_name_pill(g, fonts, p.name, accent, text, alpha, cx, top - 8.0f);
+    if (cfg.name) {
+        draw_name_pill(g, fonts, p.name, p.clan_tag, cfg, accent, text, alpha, cx, top - 8.0f);
+    }
 
     // 1.22.0: floating damage number when this enemy lost health.
     if (cfg.damage_numbers && a.damage_show && a.damage_amount > 0) {
@@ -2009,17 +2057,47 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     const float cy = r.y + r.h * 0.5f;
     const float radius = r.w * 0.5f - 6.0f;
     const float range = std::max(1.0f, cfg.radar_range);
-    const float yaw_used = radar_yaw(snap.local_yaw, cfg.radar_rotate);
     const bool clutch = cfg.clutch_esp && is_clutch(snap);
     const bool square = cfg.radar_square;  // 1.19.0: square radar frame
-    const float corner = square ? std::min(14.0f, r.w * 0.08f) : r.w * 0.5f;
+    // 1.41.0: full-map radar when radar_map is on and the game gives the bounds.
+    const MinimapBounds bounds = minimap_bounds(snap.match);
+    const bool map_mode = cfg.radar_map && bounds.valid;
+    RadarView view;
+    view.panel = r;
+    view.map_mode = map_mode;
+    view.bounds = bounds;
+    view.local = snap.local_origin;
+    view.yaw_used = map_mode ? 90.0f : radar_yaw(snap.local_yaw, cfg.radar_rotate);
+    view.range = range;
+    view.square = square;
+    if (map_mode) view.map = radar_map_rect(r, bounds, 8.0f);
+    const float yaw_used = view.yaw_used;
+    const EspRect area = map_mode ? view.map : r;
+    const float corner = (square || map_mode) ? std::min(14.0f, r.w * 0.08f) : r.w * 0.5f;
 
     draw_shadow(g, r, corner, alpha * 0.9f);
     LinearGradientBrush bg(PointF(r.x, r.y), PointF(r.x, r.y + r.h),
                            Color(alpha_byte((208.0f / 255.0f) * alpha), 16, 20, 30),
                            Color(alpha_byte((188.0f / 255.0f) * alpha), 7, 9, 14));
     Pen border(Color(alpha_byte((66.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
-    if (square) {
+    if (map_mode) {
+        fill_round(g, bg, r, corner);
+        stroke_round(g, border, EspRect{r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f}, corner);
+        SolidBrush map_fill(Color(alpha_byte((40.0f / 255.0f) * alpha), 255, 255, 255));
+        fill_round(g, map_fill, view.map, 6.0f);
+        Pen grid(Color(alpha_byte((26.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+        for (int i = 1; i < 4; ++i) {
+            const float gx = view.map.x + view.map.w * (static_cast<float>(i) / 4.0f);
+            const float gy = view.map.y + view.map.h * (static_cast<float>(i) / 4.0f);
+            g.DrawLine(&grid, gx, view.map.y, gx, view.map.y + view.map.h);
+            g.DrawLine(&grid, view.map.x, gy, view.map.x + view.map.w, gy);
+        }
+        Pen map_border(Color(alpha_byte((48.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+        stroke_round(g, map_border,
+                     EspRect{view.map.x + 0.5f, view.map.y + 0.5f, view.map.w - 1.0f,
+                             view.map.h - 1.0f},
+                     6.0f);
+    } else if (square) {
         fill_round(g, bg, r, corner);
         stroke_round(g, border, EspRect{r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f}, corner);
     } else {
@@ -2027,23 +2105,28 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         g.DrawEllipse(&border, r.x + 0.5f, r.y + 0.5f, r.w - 1.0f, r.h - 1.0f);
     }
 
-    Pen ring(Color(alpha_byte((34.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
-    if (square) {
-        stroke_round(g, ring, EspRect{cx - radius * 0.5f, cy - radius * 0.5f, radius, radius},
-                     corner * 0.5f);
-        stroke_round(g, ring, EspRect{cx - radius, cy - radius, radius * 2.0f, radius * 2.0f},
-                     corner);
-    } else {
-        g.DrawEllipse(&ring, cx - radius * 0.5f, cy - radius * 0.5f, radius, radius);
-        g.DrawEllipse(&ring, cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
+    if (!map_mode) {
+        Pen ring(Color(alpha_byte((34.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+        if (square) {
+            stroke_round(g, ring, EspRect{cx - radius * 0.5f, cy - radius * 0.5f, radius, radius},
+                         corner * 0.5f);
+            stroke_round(g, ring, EspRect{cx - radius, cy - radius, radius * 2.0f, radius * 2.0f},
+                         corner);
+        } else {
+            g.DrawEllipse(&ring, cx - radius * 0.5f, cy - radius * 0.5f, radius, radius);
+            g.DrawEllipse(&ring, cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
+        }
+        Pen cross(Color(alpha_byte((22.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
+        g.DrawLine(&cross, cx - radius, cy, cx + radius, cy);
+        g.DrawLine(&cross, cx, cy - radius, cx, cy + radius);
     }
-    Pen cross(Color(alpha_byte((22.0f / 255.0f) * alpha), 255, 255, 255), 1.0f);
-    g.DrawLine(&cross, cx - radius, cy, cx + radius, cy);
-    g.DrawLine(&cross, cx, cy - radius, cx, cy + radius);
 
     // 1.10.0: keep every marker inside the radar circle (or square).
+    // 1.41.0: the full-map radar clips to the map rect.
     GraphicsPath clip;
-    if (square) {
+    if (map_mode) {
+        build_round_rect(clip, view.map, 6.0f);
+    } else if (square) {
         build_round_rect(clip, r, corner);
     } else {
         clip.AddEllipse(r.x, r.y, r.w, r.h);
@@ -2051,24 +2134,30 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     g.SetClip(&clip);
 
     // 1.29.0: local view cone on the radar.
+    const RadarPoint local_pt = radar_view_point(view, snap.local_origin);
+    const float local_x = map_mode ? local_pt.x : cx;
+    const float local_y = map_mode ? local_pt.y : cy;
     if (cfg.radar_fov) {
-        const float cone_r = radius * 0.98f;
-        const float start = radar_fov_start_deg(snap.local_yaw, cfg.radar_rotate);
-        const float center = radar_fov_center_deg(snap.local_yaw, cfg.radar_rotate) * kDeg2Rad;
+        const float cone_r = map_mode
+                                 ? std::max(16.0f, 500.0f * radar_map_scale(view.map, bounds))
+                                 : radius * 0.98f;
+        const bool cone_rotate = cfg.radar_rotate && !map_mode;
+        const float start = radar_fov_start_deg(snap.local_yaw, cone_rotate);
+        const float center = radar_fov_center_deg(snap.local_yaw, cone_rotate) * kDeg2Rad;
         const float half = kRadarFovHalfDeg * kDeg2Rad;
         SolidBrush cone(rgba(cfg.text_color, alpha * 0.16f));
-        g.FillPie(&cone, cx - cone_r, cy - cone_r, cone_r * 2.0f, cone_r * 2.0f, start,
+        g.FillPie(&cone, local_x - cone_r, local_y - cone_r, cone_r * 2.0f, cone_r * 2.0f, start,
                   kRadarFovHalfDeg * 2.0f);
         Pen edge(rgba(cfg.text_color, alpha * 0.34f), 1.0f);
-        g.DrawLine(&edge, cx, cy, cx + std::cos(center - half) * cone_r,
-                   cy + std::sin(center - half) * cone_r);
-        g.DrawLine(&edge, cx, cy, cx + std::cos(center + half) * cone_r,
-                   cy + std::sin(center + half) * cone_r);
+        g.DrawLine(&edge, local_x, local_y, local_x + std::cos(center - half) * cone_r,
+                   local_y + std::sin(center - half) * cone_r);
+        g.DrawLine(&edge, local_x, local_y, local_x + std::cos(center + half) * cone_r,
+                   local_y + std::sin(center + half) * cone_r);
     }
 
     // 1.12.0: radar names skip the local arrow, the dots and the bomb.
     std::vector<EspRect> taken;
-    taken.push_back(EspRect{cx - 8.0f, cy - 8.0f, 16.0f, 16.0f});
+    taken.push_back(EspRect{local_x - 8.0f, local_y - 8.0f, 16.0f, 16.0f});
     // 1.21.0: timer labels skip other labels and move above the icon.
     auto label_free = [&](const EspRect& box) {
         for (const EspRect& t : taken) {
@@ -2081,7 +2170,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     for (int i = 0; i < snap.world_count && i < kMaxWorldEsp; ++i) {
         const WorldEsp& w = snap.world[i];
         if (!radar_world_visible(w, cfg, snap.bomb.valid)) continue;
-        const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, w.origin, range, square);
+        const RadarPoint rp = radar_view_point(view, w.origin);
         if (!rp.show) continue;
         const bool danger = cfg.nade_warning && nade_danger(w, snap.local_origin, snap.curtime);
         const Rgba c = danger ? Rgba{255, 70, 60, 255} : world_color(w.kind);
@@ -2136,7 +2225,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             const NadeLanding land =
                 predict_nade_landing(w.origin, w.velocity, nade_ground_z(snap, w), left);
             if (!land.valid) continue;
-            const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, land.point, range, square);
+            const RadarPoint rp = radar_view_point(view, land.point);
             if (!rp.show) continue;
             const Rgba c = world_color(w.kind);
             Pen land_ring(rgba(c, alpha * 0.85f), 1.4f);
@@ -2149,7 +2238,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     // 1.28.0: A and B bombsite letters from the player manager.
     if (cfg.radar_sites) {
         auto draw_site = [&](const Vec3& pos, const wchar_t* letter, const Rgba& color) {
-            const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, pos, range, square);
+            const RadarPoint rp = radar_view_point(view, pos);
             if (!rp.show) return;
             const float sa = alpha * (rp.clamped ? 0.55f : 0.90f);
             const float sr = 7.0f;
@@ -2168,7 +2257,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
 
     // Planted bomb: pulsing dot colored by state.
     if (cfg.bomb && snap.bomb.valid) {
-        const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, snap.bomb.origin, range, square);
+        const RadarPoint rp = radar_view_point(view, snap.bomb.origin);
         if (rp.show) {
             const bool defused = snap.bomb.defused;
             const bool defusing = snap.bomb.being_defused && !defused;
@@ -2208,7 +2297,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             const DeadEsp& d = snap.dead[i];
             const float age = snap.curtime - d.death_time;
             if (age < 0.0f || age > kDeathMarkerSeconds) continue;
-            const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, d.origin, range, square);
+            const RadarPoint rp = radar_view_point(view, d.origin);
             if (!rp.show) continue;
             const Rgba c = d.teammate ? Rgba{120, 180, 255, 255} : Rgba{255, 120, 110, 255};
             const float fade = animate ? clamp01((kDeathMarkerSeconds - age) / 1.5f) : 1.0f;
@@ -2231,7 +2320,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             if (!ls.valid) continue;
             const float age = snap.curtime - ls.time;
             if (age < 0.0f || age > kLastSeenSeconds) continue;
-            const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, ls.pos, range, square);
+            const RadarPoint rp = radar_view_point(view, ls.pos);
             if (!rp.show) continue;
             const float fade = animate ? clamp01((kLastSeenSeconds - age) / 1.5f) : 1.0f;
             const Rgba c = cfg.enemy_color;
@@ -2260,7 +2349,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         const float pulse = (p.index >= 0 && p.index < kMaxPlayers) ? anim.sound_pulse[p.index] : 0.0f;
         if (!legit_known(p, pulse, cfg.legit_mode && !clutch)) continue;
         if (cfg.spotted_only && !p.teammate && !p.spotted && !clutch) continue;
-        const RadarPoint rp = radar_point(r, snap.local_origin, yaw_used, p.origin, range, square);
+        const RadarPoint rp = radar_view_point(view, p.origin);
         if (!rp.show) continue;
         Rgba c = p.teammate ? cfg.team_color : cfg.enemy_color;
         if (!p.teammate && cfg.spotted_color && p.spotted) {
@@ -2310,7 +2399,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
                 g.DrawLine(&lpen, rp.x, rp.y, tip.x, tip.y);
             }
         }
-        const RadarArrow ra = radar_edge_arrow(rp, cx, cy);
+        const RadarArrow ra = map_mode ? RadarArrow{} : radar_edge_arrow(rp, cx, cy);
         if (ra.show) {
             // 1.24.0: clamped dots point outward like an edge arrow.
             PointF tri[3] = {PointF(ra.tip.x, ra.tip.y), PointF(ra.left.x, ra.left.y),
@@ -2363,7 +2452,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             }
         }
         const std::wstring label = radar_label_text(p, cfg.radar_names, cfg.radar_health);
-        if (!label.empty() && radar_name_visible(r, rp, square)) {
+        if (!label.empty() && (map_mode ? !rp.clamped : radar_name_visible(r, rp, square))) {
             const SizeF ts = measure_text(g, label, fonts.chip);
             const int first = radar_name_side(r, rp.x);
             auto collides = [&](const EspRect& box) {
@@ -2375,7 +2464,8 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
             EspRect nr = radar_name_rect_side(rp.x, rp.y, dr, ts.Width, first);
             if (collides(nr)) {
                 const EspRect other = radar_name_rect_side(rp.x, rp.y, dr, ts.Width, -first);
-                const bool inside = other.x >= r.x + 6.0f && other.x + other.w <= r.x + r.w - 6.0f;
+                const bool inside =
+                    other.x >= area.x + 6.0f && other.x + other.w <= area.x + area.w - 6.0f;
                 nr = inside && !collides(other) ? other : EspRect{};
             }
             if (nr.w > 0.0f) {
@@ -2388,26 +2478,37 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
     g.ResetClip();
 
     // North tick: north is +Y, so it sits at rel = yaw - 90 deg.
-    const float nrel = yaw_used * kDeg2Rad - 1.5707963f;
-    const float ndx = std::sin(nrel);
-    const float ndy = -std::cos(nrel);
-    float nrim = radius - 9.0f;
-    if (square) {
-        const float m = std::max(std::fabs(ndx), std::fabs(ndy));
-        if (m > 0.001f) nrim = (r.w * 0.5f) / m - 12.0f;
+    // 1.41.0: on the full-map radar it sits at the top of the map.
+    float nx = 0.0f;
+    float ny = 0.0f;
+    if (map_mode) {
+        nx = view.map.x + view.map.w * 0.5f;
+        ny = view.map.y + 8.0f;
+    } else {
+        const float nrel = yaw_used * kDeg2Rad - 1.5707963f;
+        const float ndx = std::sin(nrel);
+        const float ndy = -std::cos(nrel);
+        float nrim = radius - 9.0f;
+        if (square) {
+            const float m = std::max(std::fabs(ndx), std::fabs(ndy));
+            if (m > 0.001f) nrim = (r.w * 0.5f) / m - 12.0f;
+        }
+        nx = cx + ndx * nrim;
+        ny = cy + ndy * nrim;
     }
-    const float nx = cx + ndx * nrim;
-    const float ny = cy + ndy * nrim;
     draw_text(g, L"N", fonts.chip, rgba(muted_text(cfg), alpha * 0.9f),
               EspRect{nx - 8.0f, ny - 8.0f, 16.0f, 16.0f}, StringAlignmentCenter,
               StringAlignmentCenter, false);
 
     // Local player arrow at the center. It points up when the radar turns
     // with the player, and turns with the yaw when north is fixed.
-    const float rot = radar_arrow_rot(snap.local_yaw, cfg.radar_rotate) * kDeg2Rad;
+    // 1.41.0: on the full-map radar it sits at the local world position.
+    const float rot = radar_arrow_rot(snap.local_yaw, map_mode ? false : cfg.radar_rotate) * kDeg2Rad;
     const float cr = std::cos(rot);
     const float sr = std::sin(rot);
-    auto rot_pt = [&](float x, float y) { return PointF(cx + x * cr - y * sr, cy + x * sr + y * cr); };
+    auto rot_pt = [&](float x, float y) {
+        return PointF(local_x + x * cr - y * sr, local_y + x * sr + y * cr);
+    };
     PointF tri[3] = {rot_pt(0.0f, -6.5f), rot_pt(-4.5f, 4.5f), rot_pt(4.5f, 4.5f)};
     Pen loutline(Color(alpha_byte(0.72f * alpha), 0, 0, 0), 2.6f);
     loutline.SetLineJoin(LineJoinRound);
@@ -3420,10 +3521,12 @@ void draw_match_summary(Graphics& g, const Snapshot& snap, const RenderFonts& fo
     const int rounds = m.valid && !m.warmup ? std::max(1, m.round_number) : 0;
     const std::wstring local_stats = match_summary_local_text(snap, rounds);
     const std::wstring halves = match_summary_halves_text(m);
+    const std::wstring rating = match_summary_rating_text(snap, m);
     int lines = 0;
     if (!halves.empty()) ++lines;
     if (!top_name.empty()) ++lines;
     if (!local_stats.empty()) ++lines;
+    if (!rating.empty()) ++lines;
     const float card_w = 360.0f;
     const float card_h = 70.0f + static_cast<float>(lines) * 16.0f;
     const float x = W * 0.5f - card_w * 0.5f;
@@ -3527,6 +3630,26 @@ void draw_match_summary(Graphics& g, const Snapshot& snap, const RenderFonts& fo
         sx += l_sz.Width + gap;
         draw_text(g, local_stats, fonts.small_font, rgba(white, alpha),
                   EspRect{sx, line_y, s_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        line_y += 16.0f;
+    }
+    if (!rating.empty()) {
+        // 1.41.0: predicted rating delta for the local player.
+        const std::wstring label = L"RATING";
+        const SizeF l_sz = measure_text(g, label, fonts.chip);
+        const SizeF v_sz = measure_text(g, rating, fonts.small_font);
+        const float gap = 6.0f;
+        const float total = l_sz.Width + gap + v_sz.Width;
+        float sx = x + (card_w - total) * 0.5f;
+        const int delta = match_summary_rating_delta(snap, m);
+        const Rgba rc = delta > 0 ? Rgba{120, 230, 140, 255}
+                                  : (delta < 0 ? Rgba{255, 107, 94, 255} : muted);
+        draw_text(g, label, fonts.chip, rgba(muted, alpha),
+                  EspRect{sx, line_y, l_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += l_sz.Width + gap;
+        draw_text(g, rating, fonts.small_font, rgba(rc, alpha),
+                  EspRect{sx, line_y, v_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
                   StringAlignmentCenter, false);
     }
 }

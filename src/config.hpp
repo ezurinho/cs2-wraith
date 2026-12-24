@@ -84,6 +84,7 @@ struct Config {
     bool equipment = false;      // 1.30.0: equipment icon row under the box (Advanced)
     bool dropped_ammo = false;   // 1.30.0: clip / reserve ammo on dropped weapon markers (Advanced)
     bool radar_enemy_fov = false;  // 1.30.0: enemy view cones on the radar (Advanced)
+    bool radar_map = false;        // 1.41.0: full-map radar from the game minimap bounds (Advanced)
     bool clutch_esp = false;       // 1.31.0: show all enemies when last alive on the team (Advanced)
     bool player_stats = false;     // 1.31.0: K/D/A in the info pill (Advanced)
     bool player_table = false;     // 1.32.0: compact player table card (Advanced)

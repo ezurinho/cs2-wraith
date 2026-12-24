@@ -50,6 +50,16 @@ bool read_utf8_at(ReadRaw&& read_raw, uintptr_t object, char* out, size_t size) 
     out[0] = '\0';
     return false;
 }
+// 1.41.0: world-space minimap bounds from C_CSGameRules::m_vMinimapMins / Maxs.
+inline bool minimap_bounds_valid(float min_x, float min_y, float max_x, float max_y) {
+    if (!std::isfinite(min_x) || !std::isfinite(min_y) || !std::isfinite(max_x) ||
+        !std::isfinite(max_y)) {
+        return false;
+    }
+    const float w = max_x - min_x;
+    const float h = max_y - min_y;
+    return w >= 100.0f && w <= 20000.0f && h >= 100.0f && h <= 20000.0f;
+}
 constexpr int kMaxFireCells = 16;             // 1.16.0: fire cells read from m_firePositions
 constexpr float kSmokeRadius = 144.0f;        // 1.16.0: smoke sphere radius in game units
 
@@ -109,6 +119,9 @@ struct PlayerEsp {
     int utility_damage = -1;        // 1.39.0: match utility damage, -1 unknown
     int enemies_flashed = -1;       // 1.39.0: match enemies flashed, -1 unknown
     char clan_tag[16]{};            // 1.40.0: m_sSanitizedClanTag
+    bool resume_zoom = false;       // 1.41.0: m_bResumeZoom
+    float boost_remaining = 0.0f;   // 1.41.0: health shot boost seconds left
+    bool grabbing_hostage = false;  // 1.41.0: m_bIsGrabbingHostage
 
     bool has_bones = false;
     int health = 0;
@@ -233,6 +246,12 @@ struct MatchInfo {
     int second_half_ct = 0;
     int overtime_t = 0;
     int overtime_ct = 0;
+    // 1.41.0: world-space minimap bounds for the full-map radar.
+    bool have_minimap = false;
+    float minimap_min_x = 0.0f;
+    float minimap_min_y = 0.0f;
+    float minimap_max_x = 0.0f;
+    float minimap_max_y = 0.0f;
 };
 
 // 1.38.0: the round number. m_totalRoundsPlayed counts completed rounds, so
@@ -280,6 +299,10 @@ struct Snapshot {
     int local_utility_damage = -1;  // 1.39.0: local match utility damage
     int local_enemies_flashed = -1; // 1.39.0: local match enemies flashed
     char local_clan_tag[16]{};      // 1.40.0: local player clan tag
+    bool have_pred_rating = false;  // 1.41.0: predicted rating deltas
+    int pred_win = 0;               // 1.41.0: m_iCompetitiveRankingPredicted_Win
+    int pred_loss = 0;              // 1.41.0: m_iCompetitiveRankingPredicted_Loss
+    int pred_tie = 0;               // 1.41.0: m_iCompetitiveRankingPredicted_Tie
     float local_round_damage = -1.0f;  // 1.35.0: damage dealt this round
     int local_round_kills = -1;        // 1.35.0: kills this round
     int local_round_hs = -1;           // 1.35.0: headshot kills this round

@@ -85,6 +85,7 @@ inline Config effective_config(const Config& cfg) {
     out.show_fps = false;          // 1.38.0
     out.table_rank = false;        // 1.39.0
     out.match_summary = false;     // 1.40.0
+    out.radar_map = false;         // 1.41.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -558,6 +559,14 @@ inline std::wstring plant_chip_label(float remaining) {
     return buf;
 }
 
+// 1.41.0: BOOST chip label. Shows the seconds left on the health shot boost.
+inline std::wstring boost_chip_label(float remaining) {
+    if (!(remaining > 0.05f)) return L"BOOST";
+    wchar_t buf[24]{};
+    std::swprintf(buf, 24, L"BOOST %.1fs", remaining);
+    return buf;
+}
+
 // 1.28.0: progress ring for the plant chip. CS2 plant time is 3.2 seconds.
 inline float plant_ring_progress(float remaining) {
     if (!(remaining > 0.0f)) return -1.0f;
@@ -598,19 +607,20 @@ inline std::wstring edge_arrow_label(const char* name, float dist, bool aiming =
 struct ChipDef {
     std::wstring label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor, 13 callout, 14 air, 15 hurt, 16 tagged
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash, 14 map pin, 15 up arrow, 16 drop, 17 weight
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor, 13 callout, 14 air, 15 hurt, 16 tagged, 17 rescope, 18 boost, 19 hostage
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash, 14 map pin, 15 up arrow, 16 drop, 17 weight, 18 rescope, 19 bolt, 20 person
 };
 
 // 1.19.0: a player at or under this health gets the LOW chip.
 inline constexpr int kLowHealth = 25;
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[17], bool aim_enabled = true,
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[20], bool aim_enabled = true,
                         bool callout_enabled = false) {
     if (!enabled) return 0;
     int n = 0;
     if (p.flashed) out[n++] = ChipDef{flash_chip_label(p.flash_remaining), Rgba{255, 190, 74, 255}, 0, 0};
     if (p.scoped) out[n++] = ChipDef{L"SCOPED", Rgba{111, 211, 255, 255}, 1, 1};
+    if (p.resume_zoom) out[n++] = ChipDef{L"RESCOPE", Rgba{140, 220, 255, 255}, 17, 18};
     if (p.defusing) out[n++] = ChipDef{L"DEFUSING", Rgba{255, 107, 94, 255}, 2, 2};
     if (p.stealth_reload) {
         out[n++] = ChipDef{L"SILENT", Rgba{120, 230, 180, 255}, 3, 3};
@@ -622,6 +632,7 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[17], bool 
     } else if (p.has_c4) {
         out[n++] = ChipDef{L"C4", Rgba{255, 150, 70, 255}, 4, 4};
     }
+    if (p.grabbing_hostage) out[n++] = ChipDef{L"HOSTAGE", Rgba{255, 205, 74, 255}, 19, 20};
     if (p.has_kit) out[n++] = ChipDef{L"KIT", Rgba{86, 224, 200, 255}, 5, 6};
     if (p.aiming_at_you && aim_enabled) out[n++] = ChipDef{L"AIMING", Rgba{255, 90, 90, 255}, 6, 7};
     if (p.pin_pulled) out[n++] = ChipDef{L"PIN", Rgba{255, 170, 90, 255}, 7, 8};
@@ -631,6 +642,9 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[17], bool 
         out[n++] = ChipDef{L"LOW", Rgba{255, 90, 90, 255}, 9, 10};
     }
     if (p.hurt) out[n++] = ChipDef{L"HURT", Rgba{255, 107, 94, 255}, 15, 16};
+    if (p.boost_remaining > 0.05f) {
+        out[n++] = ChipDef{boost_chip_label(p.boost_remaining), Rgba{120, 230, 140, 255}, 18, 19};
+    }
     if (p.behind_smoke) out[n++] = ChipDef{L"SMOKE", Rgba{196, 210, 228, 255}, 10, 11};
     if (p.refire_remaining > 0.05f) {
         out[n++] = ChipDef{refire_chip_label(p.refire_remaining), Rgba{255, 196, 110, 255}, 11, 12};
@@ -1647,6 +1661,100 @@ inline RadarPoint radar_point(const EspRect& r, const Vec3& local, float yaw_deg
     return out;
 }
 
+// 1.41.0: full-map radar. The game gives the world-space minimap bounds
+// in C_CSGameRules::m_vMinimapMins / m_vMinimapMaxs. North (+Y) is up.
+struct MinimapBounds {
+    bool valid = false;
+    float min_x = 0.0f;
+    float min_y = 0.0f;
+    float max_x = 0.0f;
+    float max_y = 0.0f;
+};
+
+inline MinimapBounds minimap_bounds(const MatchInfo& m) {
+    MinimapBounds b;
+    if (!m.have_minimap) return b;
+    if (!minimap_bounds_valid(m.minimap_min_x, m.minimap_min_y, m.minimap_max_x,
+                              m.minimap_max_y)) {
+        return b;
+    }
+    b.valid = true;
+    b.min_x = m.minimap_min_x;
+    b.min_y = m.minimap_min_y;
+    b.max_x = m.minimap_max_x;
+    b.max_y = m.minimap_max_y;
+    return b;
+}
+
+// Inner map rect inside the radar panel, keeping the map aspect ratio.
+inline EspRect radar_map_rect(const EspRect& panel, const MinimapBounds& b,
+                              float pad = 8.0f) {
+    const float iw = std::max(1.0f, panel.w - pad * 2.0f);
+    const float ih = std::max(1.0f, panel.h - pad * 2.0f);
+    const float mw = b.max_x - b.min_x;
+    const float mh = b.max_y - b.min_y;
+    if (!(mw > 0.0f) || !(mh > 0.0f)) return EspRect{panel.x + pad, panel.y + pad, iw, ih};
+    const float scale = std::min(iw / mw, ih / mh);
+    const float w = mw * scale;
+    const float h = mh * scale;
+    return EspRect{panel.x + pad + (iw - w) * 0.5f, panel.y + pad + (ih - h) * 0.5f, w, h};
+}
+
+// World position -> point on the full-map radar. North (+Y) is up.
+inline RadarPoint radar_map_point(const EspRect& map, const MinimapBounds& b,
+                                  const Vec3& pos) {
+    RadarPoint out{};
+    if (!b.valid || !(map.w > 0.0f) || !(map.h > 0.0f)) return out;
+    const float mw = b.max_x - b.min_x;
+    const float mh = b.max_y - b.min_y;
+    if (!(mw > 0.0f) || !(mh > 0.0f)) return out;
+    if (!std::isfinite(pos.x) || !std::isfinite(pos.y)) return out;
+    float u = (pos.x - b.min_x) / mw;
+    float v = (b.max_y - pos.y) / mh;
+    if (u < 0.0f) {
+        u = 0.0f;
+        out.clamped = true;
+    } else if (u > 1.0f) {
+        u = 1.0f;
+        out.clamped = true;
+    }
+    if (v < 0.0f) {
+        v = 0.0f;
+        out.clamped = true;
+    } else if (v > 1.0f) {
+        v = 1.0f;
+        out.clamped = true;
+    }
+    out.show = true;
+    out.x = map.x + u * map.w;
+    out.y = map.y + v * map.h;
+    return out;
+}
+
+// World units -> pixels on the full-map radar (for smoke and fire radii).
+inline float radar_map_scale(const EspRect& map, const MinimapBounds& b) {
+    if (!b.valid || !(map.w > 0.0f) || !(b.max_x > b.min_x)) return 0.0f;
+    return map.w / (b.max_x - b.min_x);
+}
+
+// 1.41.0: radar view. Circular radar around the local player, or the
+// full-map radar when radar_map is on and the game gives the bounds.
+struct RadarView {
+    EspRect panel{};
+    EspRect map{};
+    bool map_mode = false;
+    MinimapBounds bounds{};
+    Vec3 local{};
+    float yaw_used = 90.0f;
+    float range = 1800.0f;
+    bool square = false;
+};
+
+inline RadarPoint radar_view_point(const RadarView& v, const Vec3& pos) {
+    if (v.map_mode) return radar_map_point(v.map, v.bounds, pos);
+    return radar_point(v.panel, v.local, v.yaw_used, pos, v.range, v.square);
+}
+
 // 1.24.0: outward arrowhead for a radar dot clamped to the rim, so a far
 // enemy reads as "beyond range this way".
 struct RadarArrow {
@@ -2108,6 +2216,26 @@ inline std::wstring match_summary_local_text(const Snapshot& snap, int rounds) {
     return out;
 }
 
+// 1.41.0: predicted rating delta for the local player at match over.
+inline int match_summary_rating_delta(const Snapshot& snap, const MatchInfo& m) {
+    if (!snap.have_pred_rating) return 0;
+    const int w = match_over_team(m);
+    if (w == 0) return 0;
+    if (w == 1) return snap.pred_tie;
+    if (snap.local_team != 2 && snap.local_team != 3) return 0;
+    return w == snap.local_team ? snap.pred_win : snap.pred_loss;
+}
+
+inline std::wstring match_summary_rating_text(const Snapshot& snap, const MatchInfo& m) {
+    if (!snap.have_pred_rating) return L"";
+    const int w = match_over_team(m);
+    if (w == 0) return L"";
+    if (w != 1 && snap.local_team != 2 && snap.local_team != 3) return L"";
+    const int d = match_summary_rating_delta(snap, m);
+    if (d > 0) return L"+" + std::to_wstring(d);
+    return std::to_wstring(d);
+}
+
 // 1.38.0: overlay FPS for the header.
 inline std::wstring fps_header_text(float fps) {
     if (!std::isfinite(fps) || fps <= 0.5f) return L"";
@@ -2503,8 +2631,8 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[17] = {};
-    float chip_slide[17] = {};
+    float chip_alpha[20] = {};
+    float chip_slide[20] = {};
     float refire_until = -1000.0f;  // 1.20.0: game time when the gun can shoot again
     float sound_pulse = 0.0f;  // 1.14.0: sound ring, 1 -> 0
     int sound_kind = 0;        // 1.26.0: sound source for the ring color
@@ -3106,15 +3234,16 @@ struct EspAnimator {
                 a.trail_timer = 0.0f;
             }
 
-            const bool flags[17] = {p.flashed, p.scoped, p.defusing,
+            const bool flags[20] = {p.flashed, p.scoped, p.defusing,
                                     p.reloading || p.stealth_reload, p.has_c4 || p.planting,
                                     p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking,
                                     p.health > 0 && p.health <= kLowHealth,
                                     a.player.behind_smoke, a.player.refire_remaining > 0.05f,
                                     p.armor <= 0 && p.health > 0,
                                     cfg.callout && p.place[0] != '\0', p.airborne,
-                                    p.hurt, p.tagged};
-            for (int c = 0; c < 17; ++c) {
+                                    p.hurt, p.tagged, p.resume_zoom,
+                                    p.boost_remaining > 0.05f, p.grabbing_hostage};
+            for (int c = 0; c < 20; ++c) {
                 const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
                                        : (cfg.status_flags && flags[c]);
                 const float target = on ? 1.0f : 0.0f;
@@ -3161,7 +3290,7 @@ struct EspAnimator {
             a.speed_tracker.reset();
             a.speed = 0.0f;
             a.player.speed = 0.0f;
-            for (int c = 0; c < 17; ++c) {
+            for (int c = 0; c < 20; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }

@@ -95,6 +95,10 @@ OPTIONAL_FIELDS = {
         # 1.38.0: hurt and tagged chips.
         "m_flTimeOfLastInjury",
         "m_flVelocityModifier",
+        # 1.41.0: rescope, health shot boost and hostage chips.
+        "m_bResumeZoom",
+        "m_flHealthShotBoostExpirationTime",
+        "m_bIsGrabbingHostage",
     ),
     "C_CSWeaponBase": ("m_bInReload", "m_bIsInStealthReload"),
     # 1.29.0: reserve ammo for the info pill.
@@ -114,6 +118,10 @@ OPTIONAL_FIELDS = {
         "m_iCompetitiveRankType",
         # 1.40.0: clan tag in the player table.
         "m_sSanitizedClanTag",
+        # 1.41.0: predicted rating delta in the match summary card.
+        "m_iCompetitiveRankingPredicted_Win",
+        "m_iCompetitiveRankingPredicted_Loss",
+        "m_iCompetitiveRankingPredicted_Tie",
     ),
     # 1.37.0: cash spent this round for the enemy economy pill.
     "CCSPlayerController_InGameMoneyServices": ("m_iCashSpentThisRound",),
@@ -185,6 +193,9 @@ OPTIONAL_FIELDS = {
         # 1.40.0: timeouts left for the timeout pill.
         "m_nTerroristTimeOuts",
         "m_nCTTimeOuts",
+        # 1.41.0: minimap bounds for the full-map radar.
+        "m_vMinimapMins",
+        "m_vMinimapMaxs",
     ),
     "C_CSPlayerResource": ("m_bombsiteCenterA", "m_bombsiteCenterB"),
     "C_Team": ("m_iScore",),

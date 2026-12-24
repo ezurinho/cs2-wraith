@@ -318,6 +318,8 @@ int main(int argc, char** argv) {
     bool dropped_ammo = false;
     bool death_weapon = false;
     bool radar_enemy_fov = false;
+    bool radar_map = false;
+    bool state_chips = false;
     bool jump = false;
     bool clutch = false;
     bool stats = false;
@@ -452,6 +454,14 @@ int main(int argc, char** argv) {
             radar_fixed = true;
             radar_enemy_fov = true;
         }
+        else if (a == "--radar-map") {
+            radar = true;
+            radar_map = true;
+            radar_names = true;
+            radar_sites = true;
+            radar_fov = true;
+        }
+        else if (a == "--state-chips") state_chips = true;
         else if (a == "--jump") jump = true;
         else if (a == "--clutch") clutch = true;
         else if (a == "--stats") stats = true;
@@ -522,7 +532,8 @@ int main(int argc, char** argv) {
         bomb_arrow || bullet_tracers || speed || hitmarker || radar_height || head_dot || velocity ||
         sound_arrows || legit_mode || heard_list || arrow_info || round_hud || round_freeze ||
         radar_sites || callout || air || plant_timer || radar_fov || event_log || reserve_ammo ||
-        equipment || dropped_ammo || death_weapon || radar_enemy_fov || jump || clutch || stats ||
+        equipment || dropped_ammo || death_weapon || radar_enemy_fov || radar_map || state_chips ||
+        jump || clutch || stats ||
         table || nade_predict || last_seen_screen || round_end || round_history || table_stats ||
         table_rank || table_clan || match_summary || round_history_halves ||
         team_utility || team_utility_none || round_damage || round_damage_speed ||
@@ -575,6 +586,12 @@ int main(int argc, char** argv) {
     if (equipment) cfg.equipment = true;
     if (dropped_ammo) cfg.dropped_ammo = true;
     if (radar_enemy_fov) cfg.radar_enemy_fov = true;
+    if (radar_map) {
+        // 1.41.0: full-map radar from the game minimap bounds.
+        cfg.radar_map = true;
+        cfg.radar_rotate = false;
+    }
+    if (state_chips) cfg.status_flags = true;
     if (clutch) {
         cfg.clutch_esp = true;
         cfg.legit_mode = true;
@@ -946,6 +963,12 @@ int main(int argc, char** argv) {
         snap.players[1].clip = 1;   // AWP: 1 of 5, low
         snap.players[2].clip = 12;  // M4A1-S: 12 of 20
     }
+    if (state_chips) {
+        // 1.41.0: rescope, health shot boost and hostage chips.
+        snap.players[0].resume_zoom = true;
+        snap.players[1].boost_remaining = 3.2f;
+        snap.players[3].grabbing_hostage = true;
+    }
     if (chips) {
         snap.players[1].stealth_reload = true;
         snap.players[2].reloading = true;
@@ -1116,6 +1139,14 @@ int main(int argc, char** argv) {
         snap.sites.have_b = true;
         snap.sites.b = world_at(1300.0f, 1050.0f, 30.0f);
     }
+    if (radar_map) {
+        // 1.41.0: world-space minimap bounds that cover the whole scene.
+        snap.match.have_minimap = true;
+        snap.match.minimap_min_x = -1500.0f;
+        snap.match.minimap_min_y = -3000.0f;
+        snap.match.minimap_max_x = 3000.0f;
+        snap.match.minimap_max_y = 1000.0f;
+    }
     if (radar || radar_fixed || radar_height || radar_sites || look || sound || death || areas ||
         smoke_chip || world || bullet_tracers || velocity || nade_predict) {
         scale_scene(snap, 1500.0f);
@@ -1275,6 +1306,10 @@ int main(int argc, char** argv) {
         snap.local_damage = 2712;
         snap.local_headshots = 11;
         snap.local_mvps = 3;
+        snap.have_pred_rating = true;
+        snap.pred_win = 24;
+        snap.pred_loss = -18;
+        snap.pred_tie = 0;
         const int kills[6] = {24, 21, 17, 14, 9, 12};
         const int deaths[6] = {15, 14, 13, 16, 17, 15};
         const int assists[6] = {4, 6, 5, 3, 4, 6};

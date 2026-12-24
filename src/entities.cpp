@@ -428,6 +428,20 @@ bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& of
             m.have_timeouts_ct = true;
         }
     }
+    // 1.41.0: world-space minimap bounds for the full-map radar.
+    if (off.haveMinimapMins && off.haveMinimapMaxs) {
+        Vec3 mins{};
+        Vec3 maxs{};
+        if (proc.read(rules + off.minimapMins, mins) && proc.read(rules + off.minimapMaxs, maxs) &&
+            sane_vec(mins) && sane_vec(maxs) &&
+            minimap_bounds_valid(mins.x, mins.y, maxs.x, maxs.y)) {
+            m.minimap_min_x = mins.x;
+            m.minimap_min_y = mins.y;
+            m.minimap_max_x = maxs.x;
+            m.minimap_max_y = maxs.y;
+            m.have_minimap = true;
+        }
+    }
     m.have_round_end = off.haveRoundWinStatus || off.haveRoundEndWinner;
     out = m;
     return true;
@@ -730,6 +744,21 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             out.local_rank_type = rank_type;
         }
     }
+    // 1.41.0: predicted rating delta for the match summary card.
+    if (off.havePredWin && off.havePredLoss && off.havePredTie) {
+        int pw = 0;
+        int pl = 0;
+        int pt = 0;
+        if (proc.read(local_controller + off.predWin, pw) &&
+            proc.read(local_controller + off.predLoss, pl) &&
+            proc.read(local_controller + off.predTie, pt) && pw >= -500 && pw <= 500 &&
+            pl >= -500 && pl <= 500 && pt >= -500 && pt <= 500) {
+            out.pred_win = pw;
+            out.pred_loss = pl;
+            out.pred_tie = pt;
+            out.have_pred_rating = true;
+        }
+    }
     if (off.haveActionTracking && off.haveRoundDamage) {
         uintptr_t tracking = 0;
         if (proc.read(local_controller + off.actionTracking, tracking) && tracking != 0) {
@@ -942,6 +971,24 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             uint8_t scoped = 0;
             proc.read(pawn + off.pawnScoped, scoped);
             p.scoped = scoped != 0;
+        }
+        // 1.41.0: rescope, health shot boost and hostage chips.
+        if (off.haveResumeZoom) {
+            uint8_t resume = 0;
+            if (proc.read(pawn + off.resumeZoom, resume)) p.resume_zoom = resume != 0;
+        }
+        if (off.haveHealthShotBoost && out.curtime > 0.0f) {
+            float boost_end = 0.0f;
+            if (proc.read(pawn + off.healthShotBoost, boost_end) && std::isfinite(boost_end)) {
+                const float left = boost_end - out.curtime;
+                if (left > 0.05f && left <= 20.0f) p.boost_remaining = left;
+            }
+        }
+        if (off.haveGrabbingHostage) {
+            uint8_t grabbing = 0;
+            if (proc.read(pawn + off.grabbingHostage, grabbing)) {
+                p.grabbing_hostage = grabbing != 0;
+            }
         }
         if (off.havePawnShots) {
             int shots = 0;
