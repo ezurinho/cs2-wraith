@@ -1504,6 +1504,8 @@ void draw_round_end_banner(Graphics& g, const Snapshot& snap, const Config& cfg,
                            const EspAnimator& anim, const RenderFonts& fonts, float W, float H,
                            float alpha, float time, bool animate) {
     if (alpha <= 0.01f) return;
+    // 1.40.0: the match summary card replaces the round end banner at match over.
+    if (cfg.match_summary && match_over_visible(snap.match)) return;
     const MatchInfo& m = snap.match;
     const int winner = round_end_winner(m);
     if (winner == 0) return;
@@ -2542,6 +2544,20 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
                                           : (row.team == snap.local_team ? cfg.team_color
                                                                          : cfg.enemy_color);
         const std::wstring name = widen_ascii(row.name);
+        // 1.40.0: clan tag prefix before the name.
+        const std::wstring clan = player_table_clan_text(row.clan_tag);
+        float name_draw_x = name_x;
+        float name_draw_w = name_w;
+        if (!clan.empty()) {
+            const float clan_w = measure_text(g, clan, fonts.small_font).Width;
+            if (clan_w < name_w - 21.0f) {
+                draw_text(g, clan, fonts.small_font, rgba(muted, alpha),
+                          EspRect{name_x, y, clan_w + 2.0f, row_h}, StringAlignmentNear,
+                          StringAlignmentCenter, false);
+                name_draw_x = name_x + clan_w + 3.0f;
+                name_draw_w = name_w - clan_w - 3.0f;
+            }
+        }
         const std::wstring kda = player_table_kda_text(row.kills, row.deaths, row.assists);
         const std::wstring money = money_text(row.money);
         const std::wstring hp = player_table_health_text(row.health, row.armor);
@@ -2550,8 +2566,8 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
                                               : (row.health <= 25 ? Rgba{255, 205, 74, 255}
                                                                   : cfg.text_color);
         draw_text(g, name, fonts.small_font, rgba(name_color, alpha),
-                  EspRect{name_x, y, name_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
-                  true, true);
+                  EspRect{name_draw_x, y, name_draw_w, row_h}, StringAlignmentNear,
+                  StringAlignmentCenter, true, true);
         draw_text(g, kda, fonts.small_font, rgba(cfg.text_color, alpha),
                   EspRect{kda_x, y, kda_w, row_h}, StringAlignmentNear, StringAlignmentCenter,
                   true, true);
@@ -3380,6 +3396,141 @@ void draw_event_log(Graphics& g, const EspAnimator& anim, const Config& cfg, con
     }
 }
 
+// 1.40.0: match summary card at match over. Shows the winner, the score,
+// the half scores, the top fragger and your stats.
+void draw_match_summary(Graphics& g, const Snapshot& snap, const RenderFonts& fonts, float W,
+                        float H, float alpha, float time, bool animate) {
+    if (alpha <= 0.01f) return;
+    const MatchInfo& m = snap.match;
+    const std::wstring winner = match_summary_winner_text(m);
+    if (winner.empty()) return;
+    const Rgba accent = match_summary_accent(m);
+    const Rgba muted{170, 180, 196, 255};
+    const Rgba white{245, 247, 250, 255};
+    const Rgba amber{255, 205, 74, 255};
+    const Rgba cyan{111, 211, 255, 255};
+    const std::vector<PlayerTableRow> rows = player_table_rows(snap);
+    const int top = match_summary_top_index(rows);
+    std::wstring top_name;
+    std::wstring top_stats;
+    if (top >= 0) {
+        top_name = match_summary_name(rows[top].name);
+        top_stats = match_summary_top_text(rows[top]);
+    }
+    const int rounds = m.valid && !m.warmup ? std::max(1, m.round_number) : 0;
+    const std::wstring local_stats = match_summary_local_text(snap, rounds);
+    const std::wstring halves = match_summary_halves_text(m);
+    int lines = 0;
+    if (!halves.empty()) ++lines;
+    if (!top_name.empty()) ++lines;
+    if (!local_stats.empty()) ++lines;
+    const float card_w = 360.0f;
+    const float card_h = 70.0f + static_cast<float>(lines) * 16.0f;
+    const float x = W * 0.5f - card_w * 0.5f;
+    const float y = H * 0.30f - card_h * 0.5f;
+    const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 4.0f) : 0.5f;
+    const EspRect card{x, y, card_w, card_h};
+
+    draw_shadow(g, card, 16.0f, alpha * 0.9f);
+    SolidBrush glow(rgba(accent, alpha * (0.08f + 0.05f * pulse)));
+    fill_round(g, glow, EspRect{x - 4.0f, y - 4.0f, card_w + 8.0f, card_h + 8.0f}, 20.0f);
+    draw_glass(g, card, 16.0f, alpha, 205.0f);
+    Pen border(rgba(accent, alpha * (0.55f + 0.35f * pulse)), 1.4f);
+    stroke_round(g, border, EspRect{x + 0.7f, y + 0.7f, card_w - 1.4f, card_h - 1.4f}, 16.0f);
+
+    {
+        const std::wstring title = L"MATCH OVER";
+        const std::wstring dot = L"\u00B7";
+        const SizeF t_sz = measure_text(g, title, fonts.chip);
+        const SizeF d_sz = measure_text(g, dot, fonts.chip);
+        const SizeF w_sz = measure_text(g, winner, fonts.chip);
+        const float gap = 6.0f;
+        const float total = t_sz.Width + gap + d_sz.Width + gap + w_sz.Width;
+        float sx = x + (card_w - total) * 0.5f;
+        draw_text(g, title, fonts.chip, rgba(muted, alpha),
+                  EspRect{sx, y + 8.0f, t_sz.Width + 2.0f, 14.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += t_sz.Width + gap;
+        draw_text(g, dot, fonts.chip, rgba(muted, alpha),
+                  EspRect{sx, y + 8.0f, d_sz.Width + 2.0f, 14.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += d_sz.Width + gap;
+        draw_text(g, winner, fonts.chip, rgba(accent, alpha),
+                  EspRect{sx, y + 8.0f, w_sz.Width + 2.0f, 14.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+    }
+    {
+        const std::wstring t_label = L"T";
+        const std::wstring mid = std::to_wstring(std::max(0, m.score_t)) + L" - " +
+                                 std::to_wstring(std::max(0, m.score_ct));
+        const std::wstring ct_label = L"CT";
+        const SizeF t_sz = measure_text(g, t_label, fonts.banner);
+        const SizeF mid_sz = measure_text(g, mid, fonts.banner);
+        const SizeF ct_sz = measure_text(g, ct_label, fonts.banner);
+        const float gap = 8.0f;
+        float sx = x + (card_w - (t_sz.Width + gap + mid_sz.Width + gap + ct_sz.Width)) * 0.5f;
+        draw_text(g, t_label, fonts.banner, rgba(Rgba{255, 170, 90, 255}, alpha),
+                  EspRect{sx, y + 24.0f, t_sz.Width + 2.0f, 34.0f}, StringAlignmentNear,
+                  StringAlignmentCenter);
+        sx += t_sz.Width + gap;
+        draw_text(g, mid, fonts.banner, rgba(white, alpha),
+                  EspRect{sx, y + 24.0f, mid_sz.Width + 2.0f, 34.0f}, StringAlignmentNear,
+                  StringAlignmentCenter);
+        sx += mid_sz.Width + gap;
+        draw_text(g, ct_label, fonts.banner, rgba(Rgba{111, 211, 255, 255}, alpha),
+                  EspRect{sx, y + 24.0f, ct_sz.Width + 2.0f, 34.0f}, StringAlignmentNear,
+                  StringAlignmentCenter);
+    }
+    float line_y = y + 62.0f;
+    if (!halves.empty()) {
+        draw_text(g, halves, fonts.small_font, rgba(muted, alpha),
+                  EspRect{x + 12.0f, line_y, card_w - 24.0f, 16.0f}, StringAlignmentCenter,
+                  StringAlignmentCenter, false);
+        line_y += 16.0f;
+    }
+    if (!top_name.empty()) {
+        const std::wstring label = L"TOP FRAGGER";
+        const SizeF l_sz = measure_text(g, label, fonts.chip);
+        const SizeF n_sz = measure_text(g, top_name, fonts.small_font);
+        const SizeF s_sz = top_stats.empty() ? SizeF(0.0f, 0.0f)
+                                             : measure_text(g, top_stats, fonts.small_font);
+        const float gap = 6.0f;
+        const float total = l_sz.Width + gap + n_sz.Width +
+                            (top_stats.empty() ? 0.0f : gap + s_sz.Width);
+        float sx = x + (card_w - total) * 0.5f;
+        draw_text(g, label, fonts.chip, rgba(amber, alpha),
+                  EspRect{sx, line_y, l_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += l_sz.Width + gap;
+        draw_text(g, top_name, fonts.small_font, rgba(white, alpha),
+                  EspRect{sx, line_y, n_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += n_sz.Width;
+        if (!top_stats.empty()) {
+            sx += gap;
+            draw_text(g, top_stats, fonts.small_font, rgba(muted, alpha),
+                      EspRect{sx, line_y, s_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                      StringAlignmentCenter, false);
+        }
+        line_y += 16.0f;
+    }
+    if (!local_stats.empty()) {
+        const std::wstring label = L"YOU";
+        const SizeF l_sz = measure_text(g, label, fonts.chip);
+        const SizeF s_sz = measure_text(g, local_stats, fonts.small_font);
+        const float gap = 6.0f;
+        const float total = l_sz.Width + gap + s_sz.Width;
+        float sx = x + (card_w - total) * 0.5f;
+        draw_text(g, label, fonts.chip, rgba(cyan, alpha),
+                  EspRect{sx, line_y, l_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+        sx += l_sz.Width + gap;
+        draw_text(g, local_stats, fonts.small_font, rgba(white, alpha),
+                  EspRect{sx, line_y, s_sz.Width + 2.0f, 16.0f}, StringAlignmentNear,
+                  StringAlignmentCenter, false);
+    }
+}
+
 }  // namespace
 
 void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnimator& anim,
@@ -3821,6 +3972,11 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
     if (anim.round_end_alpha > 0.01f) {
         draw_round_end_banner(g, snap, cfg, anim, fonts, W, H, anim.round_end_alpha, anim.time,
                               cfg.animations);
+    }
+
+    // 1.40.0: match summary card at match over.
+    if (anim.summary_alpha > 0.01f) {
+        draw_match_summary(g, snap, fonts, W, H, anim.summary_alpha, anim.time, cfg.animations);
     }
 
     // 1.25.0: movement HUD at the bottom center.

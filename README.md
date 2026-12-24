@@ -23,7 +23,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Reserve ammo: with `reserve_ammo` on (default false, Advanced) the clip number in the info pill shows clip / reserve ammo, e.g. `30/90`. It reads `C_BasePlayerWeapon::m_pReserveAmmo`; a stale dump or a weapon with no reserve ammo keeps the plain clip number.
 - Equipment icons: with `equipment` on (default false, Advanced) a small row of icon badges under the box shows what the player carries: HE, flash, smoke, molotov or incendiary, decoy, defuse kit and C4. It reads the player's weapon inventory (`m_hMyWeapons`); a stale dump hides the row. The C4 chip and the radar orange ring now also show when the C4 is in the inventory, not only when it is the active weapon.
 - Player stats: with `player_stats` on (default false, Advanced) the info pill shows the player's match K/D/A, e.g. `K 12 D 8 A 3`. It reads the controller's action tracking and match stats; a stale dump or a bad pointer hides the segment.
-- Player table: with `player_table` on (default false, Advanced) a compact glass card at the top left lists every player in the match, grouped by team (`T` then `CT`) with alive counts. Each row shows the name, K/D/A, MVP, money, health / armor and weapon; the local player row is highlighted. Rows sort by kills, then deaths, then name. The enemy economy pill and the spectator card move down when the table is on. With `table_stats` on (default false, Advanced) the table adds four columns: `ADR` (match damage divided by rounds played, e.g. `113`), `HS%` (headshot kills divided by kills, e.g. `60%`), `UTIL` (match utility damage, e.g. `320`) and `FLASH` (enemies flashed, e.g. `4`); the card grows from 416 to 580 px wide. With `table_rank` on (default false, Advanced) the table adds a `RANK` column after `MVP`: Premier shows the CS Rating in amber (e.g. `18500`), Competitive shows the rank number in cyan (e.g. `12`), and anything else shows `-` in gray; the card grows by 50 px (630 px wide with stats). The MVP column reads `CCSPlayerController::m_iMVPs` and shows `-` when the game gives no value. The rank column reads `CCSPlayerController::m_iCompetitiveRanking` and `m_iCompetitiveRankType` (11 Premier, 12 Competitive); the utility columns read `CSPerRoundStats_t::m_iUtilityDamage` and `m_iEnemiesFlashed` from the match stats.
+- Player table: with `player_table` on (default false, Advanced) a compact glass card at the top left lists every player in the match, grouped by team (`T` then `CT`) with alive counts. Each row shows the name, K/D/A, MVP, money, health / armor and weapon; the local player row is highlighted. Rows sort by kills, then deaths, then name. The enemy economy pill and the spectator card move down when the table is on. With `table_stats` on (default false, Advanced) the table adds four columns: `ADR` (match damage divided by rounds played, e.g. `113`), `HS%` (headshot kills divided by kills, e.g. `60%`), `UTIL` (match utility damage, e.g. `320`) and `FLASH` (enemies flashed, e.g. `4`); the card grows from 416 to 580 px wide. With `table_rank` on (default false, Advanced) the table adds a `RANK` column after `MVP`: Premier shows the CS Rating in amber (e.g. `18500`), Competitive shows the rank number in cyan (e.g. `12`), and anything else shows `-` in gray; the card grows by 50 px (630 px wide with stats). The MVP column reads `CCSPlayerController::m_iMVPs` and shows `-` when the game gives no value. The rank column reads `CCSPlayerController::m_iCompetitiveRanking` and `m_iCompetitiveRankType` (11 Premier, 12 Competitive); the utility columns read `CSPerRoundStats_t::m_iUtilityDamage` and `m_iEnemiesFlashed` from the match stats. Names come from `CCSPlayerController::m_sSanitizedPlayerName`, a `CUtlString` (an 8-byte pointer to the text: the reader reads the pointer first, then the string, and falls back to `m_iszPlayerName`). The clan tag from `m_sSanitizedClanTag` shows as a muted `[TAG] ` prefix before the name, cut to 8 characters and hidden when it does not fit the name column.
 - Grenade landing prediction: with `nade_predict` on (default false, Advanced) every grenade in the air shows a dotted arc from the grenade to the predicted landing point, a pulsing landing ring, the seconds until it lands (`LANDS 1.2s`) and the area it will cover (smoke 144 units, molotov 150, HE 350). It uses the grenade velocity (`C_BaseEntity::m_vecAbsVelocity`), gravity 800 and the local floor; there is no wall bounce. The radar shows a small hollow dot at the landing point.
 - Last seen marker: with `last_seen` on (default false, Advanced) an enemy hidden by `spotted_only` or `legit_mode` keeps a fading dashed box at the last spot the game marked as spotted, with the name and seconds ago (`s1mple · 2.1s`). It stays for 5 seconds and fades out in the last 1.5 seconds.
 - Round end banner: with `round_end` on (default false, Advanced) a big glass banner at the top middle shows `ROUND N`, the winner (`T WIN`, `CT WIN` or `DRAW`), why (`BOMB EXPLODED`, `BOMB DEFUSED`, `T ELIMINATED`, `CT ELIMINATED`, `TIME RAN OUT`, `T SURRENDERED`, `CT SURRENDERED`, `HOSTAGES RESCUED`, `HOSTAGE REACHED`, `ROUND DRAW` or `ROUND OVER`) and the match score (`T 2 - 4 CT`, orange T, blue CT). When a player gets the round MVP, the banner adds a line like `MVP s1mple · MOST KILLS` (amber `MVP`, white name, muted reason: `MOST KILLS`, `BOMB DEFUSED` or `BOMB PLANTED`); it reads `CCSPlayerController::m_eMvpReason` and watches `m_iMVPs` go up. It stays 5 seconds and hides when the next freeze time starts.
@@ -35,7 +35,8 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Optional spotted color (yellow when the game's own spotted flag is set), blended smoothly
 - Status chips as pills with small icons: FLASH / SCOPED / DEFUSING / RELOAD / SILENT / C4 / PLANTING / KIT / AIMING / PIN / WALK / LOW / SMOKE / REFIRE / AIR (config: `status_flags`). FLASH shows the blind time left (`FLASH 2.4s`) when the game gives it. RELOAD shows while the enemy's active weapon is reloading; SILENT replaces it during a silent reload. C4 shows when the player holds the bomb, PLANTING while the bomb is being armed (shows the seconds left, e.g. `PLANTING 1.2s`, with a progress ring around its icon), DEFUSING shows a progress ring around its clock icon while the bomb is being defused, KIT when the player carries a defuse kit, AIMING when an enemy's view points at you (config: `aim_warning`), PIN when a held grenade has the pin pulled, WALK when the enemy is shift-walking, LOW when the player has 25 health or less (red chip with a heart icon; dead players get no chip), SMOKE when an active smoke is on the enemy or between you and the enemy (cloud icon), REFIRE when an enemy just fired an AWP, SSG 08, Deagle, R8 or shotgun (bullet icon, shows the seconds until the gun can shoot again, e.g. `REFIRE 1.5s`), AIR when the player is off the ground (cyan chip with an up arrow), NO ARMOR when the player is alive with 0 armor (light blue chip with a shield and a slash icon), TAGGED when the player is slowed or tagged (`C_CSPlayerPawn::m_flVelocityModifier` below 0.9; amber chip with a weight icon), and HURT for 2 seconds after the player takes damage (`C_CSPlayerPawn::m_flTimeOfLastInjury`; red chip with a drop icon).
 - Callout chip: a light blue map pin chip shows the player's map place in uppercase, e.g. `BOMBSITE A`, `MID` or `CT SPAWN`. Long names are cut to 13 letters plus an ellipsis (config: `callout`, default false, Advanced)
-- Round HUD: a glass card at the top center shows `ROUND N`, the team score (`T 2 - 3 CT`), the round timer (`1:22`) and alive players per team (`T 1` / `CT 5`). During freeze time it shows `FREEZE 3.2s` in cyan; warmup shows `WARMUP`. The timer turns amber at 10 seconds and red at 5. The bomb card moves down while the round card is on. It reads the game rules and team managers; a stale dump or bad pointer hides the card. A small pill under the card shows the match state: `OT 1` in cyan during overtime, `MATCH POINT` in pulsing amber when a team is one round from the win, `OT 1 · MATCH POINT` for both, `MATCH OVER · T WIN` / `MATCH OVER · CT WIN` / `MATCH OVER · DRAW` when the match ends, `PAUSED` in amber during a match pause or a technical pause, and `T TIMEOUT 0:45` / `CT TIMEOUT 0:45` with the time left during a team timeout. It reads `C_CSGameRules::m_nOvertimePlaying`, `m_gamePhase` (5 = game over), `m_bMatchWaitingForResume`, `m_bTechnicalTimeOut`, `m_bTerroristTimeOutActive`, `m_bCTTimeOutActive`, `m_flTerroristTimeOutRemaining` and `m_flCTTimeOutRemaining`; regulation is first to 13 and overtime 1 is first to 16, and a 15-15 overtime or 12-12 regulation ends as a draw. The round number stays on the round that just ended during the round end period. The round history strip and the bomb card move down while the pill shows (config: `round_hud`, default false, Advanced)
+- Round HUD: a glass card at the top center shows `ROUND N`, the team score (`T 2 - 3 CT`), the round timer (`1:22`) and alive players per team (`T 1` / `CT 5`). During freeze time it shows `FREEZE 3.2s` in cyan; warmup shows `WARMUP`. The timer turns amber at 10 seconds and red at 5. The bomb card moves down while the round card is on. It reads the game rules and team managers; a stale dump or bad pointer hides the card. A small pill under the card shows the match state: `OT 1` in cyan during overtime, `MATCH POINT` in pulsing amber when a team is one round from the win, `OT 1 · MATCH POINT` for both, `MATCH OVER · T WIN` / `MATCH OVER · CT WIN` / `MATCH OVER · DRAW` when the match ends, `PAUSED` in amber during a match pause or a technical pause, and `T TIMEOUT 0:45` / `CT TIMEOUT 0:45` with the time left during a team timeout, plus ` · 3 left` when the game gives the timeouts left (`m_nTerroristTimeOuts` / `m_nCTTimeOuts`). It reads `C_CSGameRules::m_nOvertimePlaying`, `m_gamePhase` (5 = game over), `m_bMatchWaitingForResume`, `m_bTechnicalTimeOut`, `m_bTerroristTimeOutActive`, `m_bCTTimeOutActive`, `m_flTerroristTimeOutRemaining` and `m_flCTTimeOutRemaining`; regulation is first to 13 and overtime 1 is first to 16, and a 15-15 overtime or 12-12 regulation ends as a draw. The round number stays on the round that just ended during the round end period. The round history strip and the bomb card move down while the pill shows (config: `round_hud`, default false, Advanced)
+- Match summary card: with `match_summary` on (default false, Advanced) a glass card at the center of the screen shows the result when the match is over and replaces the round end banner: `MATCH OVER · T WIN` (or `CT WIN` / `DRAW`), the big score `T 13 - 11 CT`, the half scores `H1 7-5 · H2 6-6` (plus ` · OT 2-1` in overtime, from `C_CSTeam::m_scoreFirstHalf`, `m_scoreSecondHalf` and `m_scoreOvertime`), the top fragger line `TOP FRAGGER Vitaliy 24/15/4 · 121 ADR` and your line `YOU 18/12/5 · 113 ADR · 61% HS · 3 MVP`. The card fades in and out like the other cards.
 - Event log: a small glass card at the bottom right lists the last 6 seconds of round, bomb and death events, newest first, up to 5 rows: `ROUND 5`, `C4 PLANTED A`, `C4 DROPPED`, `C4 PICKED UP`, `C4 DEFUSED`, `C4 EXPLODED`, `YOU DIED` / `YOU DIED HS AWP` and `NAME DIED` / `NAME DIED HS` (with the weapon when the game gives it, e.g. `s1mple DIED HS AWP`). Your own death row adds the distance to the killer and the killer's health, e.g. `YOU DIED HS AWP · 24m · 41hp`. Each row has a color dot and the seconds ago; rows fade out in the last second. `C4 DROPPED` and `C4 PICKED UP` show when the bomb falls on the ground and when a player takes it again (reads `C_CSGameRules::m_bBombDropped`). Events clear when a new round starts or you leave the match. The log keeps tracking while the card is off, so turning it on shows recent events (config: `event_log`, default false, Advanced)
 - Sound rings: a ring grows and fades at the enemy's feet when they make a sound, and a small ping ring shows on the radar dot. The color shows the sound: blue for a footstep, amber for scoping in, green for a normal reload and orange for gunfire. A silent reload makes no ring. Sound events are tracked for every enemy, so the radar ping also shows for off-screen enemies (config: `sound_esp`, Advanced)
 - Heard list: a small glass card at the bottom left lists the enemies you just heard, newest first, up to 5 rows. Each row has a sound color dot, the name, the sound (`STEP`, `SCOPE`, `RELOAD` or `SHOT`), the distance and the time ago. Entries stay for 4 seconds and fade out in the last 0.5 seconds; a player who dies or leaves the snapshot leaves the list (config: `heard_list`, default false, Advanced)
@@ -156,7 +157,8 @@ and a smoke grenade), `--radar-nade-predict` (radar with the landing dots) and
 (round HUD with the last 10 rounds strip), `--round-history-halves` (round
 history strip with the H1 and H2 half scores), `--table-stats` (player table
 with the ADR, HS%, UTIL, FLASH and MVP columns), `--table-rank` (player table
-with the RANK column), `--team-utility` (enemy utility pill with
+with the RANK column), `--table-clan` (player table with clan tag prefixes),
+`--match-summary` (match summary card at match over), `--team-utility` (enemy utility pill with
 all five kinds), `--team-utility-none` (enemy utility pill with `NONE`),
 `--round-damage` (round damage pill at the bottom center), `--round-damage-speed`
 (round damage pill above the movement HUD), `--round-end-damage` (round end
@@ -171,7 +173,7 @@ lines), `--bomb-events` (event log with C4 DROPPED, C4 PICKED UP and C4
 PLANTED A rows), `--radar-aim` (radar with an amber aim ring around an
 enemy dot), `--match-over` (round HUD with the MATCH OVER · T WIN pill),
 `--match-paused` (round HUD with the PAUSED pill), `--timeout` (round HUD
-with the T TIMEOUT 0:45 pill), `--hurt` (HURT chip on s1mple), `--tagged`
+with the T TIMEOUT 0:45 · 3 left pill), `--hurt` (HURT chip on s1mple), `--tagged`
 (TAGGED chip on NiKo) and `--fps` (header with `60 fps`)
 and `--no-bg` (transparent PNG). `--world` shows off-screen
 grenade arrows and an aiming arrow; `--radar` shows the rim arrowhead on a
@@ -199,7 +201,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.39.0 ready` and the
+- When an update is ready the header shows `update 1.40.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -270,7 +272,9 @@ The 1.1.0 fields (`m_flFlashDuration`, `m_bIsScoped`, `m_iShotsFired`), the
 `m_flTerroristTimeOutRemaining`, `m_flCTTimeOutRemaining`,
 `m_flTimeOfLastInjury` and `m_flVelocityModifier`), the 1.39.0 fields
 (`m_iCompetitiveRanking`, `m_iCompetitiveRankType`, `m_iUtilityDamage` and
-`m_iEnemiesFlashed`) are optional on load: a stale
+`m_iEnemiesFlashed`) and the 1.40.0 fields (`m_sSanitizedClanTag`,
+`m_nTerroristTimeOuts`, `m_nCTTimeOuts`, `m_scoreFirstHalf`,
+`m_scoreSecondHalf` and `m_scoreOvertime`) are optional on load: a stale
 dump without them turns those features off instead of refusing to start. The generator follows the same
 rule and prints a warning for each skipped optional field.
 
@@ -362,6 +366,7 @@ Ranges are checked on load.
   "kill_feed": false,
   "show_fps": false,
   "table_rank": false,
+  "match_summary": false,
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
@@ -505,6 +510,8 @@ the newest round has a brighter pill, and the strip adds the half scores
 (default `false`, Advanced) adds `ADR`, `HS%`, `UTIL` and `FLASH` columns to
 the player table. `table_rank` (default `false`, Advanced) adds the `RANK`
 column (Premier rating in amber, Competitive rank in cyan, `-` when unknown).
+`match_summary` (default `false`, Advanced) shows the match summary card at
+match over instead of the round end banner.
 The table always shows the `MVP` column from `CCSPlayerController::m_iMVPs`.
 `team_utility` (default `false`, Advanced) shows the enemy utility pill
 under the header: counts of HE, flash, smoke, molotov and decoy grenades
@@ -681,6 +688,16 @@ view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
   ignored. `m_iDamage` (0..999999) and `m_iHeadShotKills` (0..9999) feed the
   ADR and HS% columns when `table_stats` is on. `m_iUtilityDamage` (0..999999)
   and `m_iEnemiesFlashed` (0..99999) feed the UTIL and FLASH columns.
+- Names and clan tags: `CCSPlayerController::m_sSanitizedPlayerName` and
+  `m_sSanitizedClanTag` are `CUtlString` values: an 8-byte pointer to the
+  text. The reader reads the pointer first, then the string (with smaller
+  reads as fallback), and uses `m_iszPlayerName` (char array) when the
+  pointer is null or the text is empty. Clan tags are cut to 8 characters.
+- Timeouts left: `C_CSGameRules::m_nTerroristTimeOuts` and `m_nCTTimeOuts`
+  (0..20). The value is the timeouts left after the current one.
+- Half scores: `C_CSTeam::m_scoreFirstHalf`, `m_scoreSecondHalf` and
+  `m_scoreOvertime` (0..30 each). The game values win over counting the
+  round results when they are not zero.
 - Player table: the local row reads the local controller and pawn for the
   name, health, armor, money, ping, K/D/A, damage, headshot kills and active
   weapon. The other rows use the same player snapshot as the ESP.
@@ -734,7 +751,7 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **1808 checks, 0 failures** at 1.39.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **1868 checks, 0 failures** at 1.40.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -765,7 +782,10 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   visibility, the round MVP reason text, banner line, animator detection and
   reset, the enemy spent sum and text, the radar aim ring priority, the bomb
   dropped and picked up events, the match over, pause and timeout pill parts
-  and priority, the HURT and TAGGED chips and icons, the killer distance and
+  and priority, the timeouts left text and clamp, the CUtlString name read
+  and fallbacks, the clan tag text and table rows, the match summary winner,
+  accent, top fragger, local line, halves, overtime score and animator, the
+  game half scores and counting fallback, the HURT and TAGGED chips and icons, the killer distance and
   health text, the FPS header text, the round number during round end, the
   loss bonus ladder, cap, text and enemy
   counter, the flash timer label, the re-fire timer label and delays, the smoke between

@@ -300,6 +300,13 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveRankType = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveRankType", rankType);
     haveMatchUtility = pullFieldOptional(fields, "CSPerRoundStats_t.m_iUtilityDamage", matchUtility);
     haveMatchFlashes = pullFieldOptional(fields, "CSPerRoundStats_t.m_iEnemiesFlashed", matchFlashes);
+    // 1.40.0: optional fields — clan tag, timeout counts and half scores.
+    haveClanTag = pullFieldOptional(fields, "CCSPlayerController.m_sSanitizedClanTag", clanTag);
+    haveTimeoutsT = pullFieldOptional(fields, "C_CSGameRules.m_nTerroristTimeOuts", timeoutsT);
+    haveTimeoutsCT = pullFieldOptional(fields, "C_CSGameRules.m_nCTTimeOuts", timeoutsCT);
+    haveScoreFirstHalf = pullFieldOptional(fields, "C_CSTeam.m_scoreFirstHalf", scoreFirstHalf);
+    haveScoreSecondHalf = pullFieldOptional(fields, "C_CSTeam.m_scoreSecondHalf", scoreSecondHalf);
+    haveScoreOvertime = pullFieldOptional(fields, "C_CSTeam.m_scoreOvertime", scoreOvertime);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

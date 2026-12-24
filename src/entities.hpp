@@ -28,6 +28,28 @@ constexpr uint8_t kUtilC4 = 1u << 6;
 constexpr float kDeathMarkerSeconds = 10.0f;  // 1.15.0: how long a death marker stays
 constexpr float kHurtSeconds = 2.0f;          // 1.38.0: HURT chip window after an injury
 constexpr float kTaggedVelocity = 0.9f;       // 1.38.0: TAGGED chip below this speed modifier
+
+// 1.40.0: CUtlString is an 8-byte pointer to the text (m_pString). Read the
+// pointer first, then the string. Returns false when the pointer is null, the
+// read fails or the text is empty. Falls back to smaller reads when the full
+// size crosses into unreadable memory.
+template <typename ReadRaw>
+bool read_utf8_at(ReadRaw&& read_raw, uintptr_t object, char* out, size_t size) {
+    if (size == 0) return false;
+    out[0] = '\0';
+    uintptr_t str = 0;
+    if (!read_raw(object, &str, sizeof(str)) || str == 0) return false;
+    for (size_t want = size; want >= 2; want /= 2) {
+        if (read_raw(str, out, want)) {
+            out[want - 1] = '\0';
+            if (out[0] != '\0') return true;
+            out[0] = '\0';
+            return false;
+        }
+    }
+    out[0] = '\0';
+    return false;
+}
 constexpr int kMaxFireCells = 16;             // 1.16.0: fire cells read from m_firePositions
 constexpr float kSmokeRadius = 144.0f;        // 1.16.0: smoke sphere radius in game units
 
@@ -86,6 +108,7 @@ struct PlayerEsp {
     int ranking = 0;                // 1.39.0: m_iCompetitiveRanking (rating or rank)
     int utility_damage = -1;        // 1.39.0: match utility damage, -1 unknown
     int enemies_flashed = -1;       // 1.39.0: match enemies flashed, -1 unknown
+    char clan_tag[16]{};            // 1.40.0: m_sSanitizedClanTag
 
     bool has_bones = false;
     int health = 0;
@@ -198,6 +221,18 @@ struct MatchInfo {
     bool tech_pause = false;   // m_bTechnicalTimeOut
     int timeout_team = 0;      // 2 T, 3 CT, 0 none
     float timeout_remaining = 0.0f;
+    // 1.40.0: timeouts left and half scores from the team entities.
+    bool have_timeouts_t = false;
+    int timeouts_t = 0;
+    bool have_timeouts_ct = false;
+    int timeouts_ct = 0;
+    bool have_half_scores = false;
+    int first_half_t = 0;
+    int first_half_ct = 0;
+    int second_half_t = 0;
+    int second_half_ct = 0;
+    int overtime_t = 0;
+    int overtime_ct = 0;
 };
 
 // 1.38.0: the round number. m_totalRoundsPlayed counts completed rounds, so
@@ -244,6 +279,7 @@ struct Snapshot {
     int local_ranking = 0;          // 1.39.0: local player rating or rank
     int local_utility_damage = -1;  // 1.39.0: local match utility damage
     int local_enemies_flashed = -1; // 1.39.0: local match enemies flashed
+    char local_clan_tag[16]{};      // 1.40.0: local player clan tag
     float local_round_damage = -1.0f;  // 1.35.0: damage dealt this round
     int local_round_kills = -1;        // 1.35.0: kills this round
     int local_round_hs = -1;           // 1.35.0: headshot kills this round

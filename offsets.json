@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-23T23:47:20Z",
+  "generated_utc": "2026-12-24T00:40:52Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -70,6 +70,7 @@
     "CCSPlayerController.m_eMvpReason": 2404,
     "CCSPlayerController.m_iCompetitiveRanking": 2208,
     "CCSPlayerController.m_iCompetitiveRankType": 2216,
+    "CCSPlayerController.m_sSanitizedClanTag": 2176,
     "CCSPlayerController_InGameMoneyServices.m_iCashSpentThisRound": 76,
     "CCSPlayerController_ActionTrackingServices.m_matchStats": 168,
     "CCSPlayerController_ActionTrackingServices.m_flTotalRoundDamageDealt": 304,
@@ -124,9 +125,14 @@
     "C_CSGameRules.m_bCTTimeOutActive": 77,
     "C_CSGameRules.m_flTerroristTimeOutRemaining": 80,
     "C_CSGameRules.m_flCTTimeOutRemaining": 84,
+    "C_CSGameRules.m_nTerroristTimeOuts": 88,
+    "C_CSGameRules.m_nCTTimeOuts": 92,
     "C_CSPlayerResource.m_bombsiteCenterA": 1608,
     "C_CSPlayerResource.m_bombsiteCenterB": 1620,
     "C_Team.m_iScore": 1584,
+    "C_CSTeam.m_scoreFirstHalf": 2240,
+    "C_CSTeam.m_scoreSecondHalf": 2244,
+    "C_CSTeam.m_scoreOvertime": 2248,
     "C_BaseEntity.m_iTeamNum": 999,
     "C_BaseEntity.m_vecAbsVelocity": 1016
   },

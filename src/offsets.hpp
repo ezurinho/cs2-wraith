@@ -225,6 +225,19 @@ struct Offsets {
     uint32_t matchUtility = 0;
     bool haveMatchFlashes = false;
     uint32_t matchFlashes = 0;
+    // 1.40.0: optional fields — clan tag, timeout counts and half scores.
+    bool haveClanTag = false;
+    uint32_t clanTag = 0;
+    bool haveTimeoutsT = false;
+    uint32_t timeoutsT = 0;
+    bool haveTimeoutsCT = false;
+    uint32_t timeoutsCT = 0;
+    bool haveScoreFirstHalf = false;
+    uint32_t scoreFirstHalf = 0;
+    bool haveScoreSecondHalf = false;
+    uint32_t scoreSecondHalf = 0;
+    bool haveScoreOvertime = false;
+    uint32_t scoreOvertime = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

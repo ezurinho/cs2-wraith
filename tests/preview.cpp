@@ -328,6 +328,8 @@ int main(int argc, char** argv) {
     bool round_history = false;
     bool table_stats = false;
     bool table_rank = false;
+    bool match_summary = false;
+    bool table_clan = false;
     bool round_history_halves = false;
     bool team_utility = false;
     bool team_utility_none = false;
@@ -464,6 +466,8 @@ int main(int argc, char** argv) {
         else if (a == "--round-history") round_history = true;
         else if (a == "--table-stats") table_stats = true;
         else if (a == "--table-rank") table_rank = true;
+        else if (a == "--match-summary") match_summary = true;
+        else if (a == "--table-clan") table_clan = true;
         else if (a == "--round-history-halves") round_history_halves = true;
         else if (a == "--team-utility") team_utility = true;
         else if (a == "--team-utility-none") team_utility_none = true;
@@ -520,7 +524,7 @@ int main(int argc, char** argv) {
         radar_sites || callout || air || plant_timer || radar_fov || event_log || reserve_ammo ||
         equipment || dropped_ammo || death_weapon || radar_enemy_fov || jump || clutch || stats ||
         table || nade_predict || last_seen_screen || round_end || round_history || table_stats ||
-        table_rank || round_history_halves ||
+        table_rank || table_clan || match_summary || round_history_halves ||
         team_utility || team_utility_none || round_damage || round_damage_speed ||
         round_end_damage || utility_stack || kill_feed || kill_feed_radar || you_died ||
         match_point || overtime || round_end_mvp || bomb_events || match_over || match_paused ||
@@ -609,6 +613,18 @@ int main(int argc, char** argv) {
         cfg.player_table = true;
         cfg.show_team = true;
     }
+    if (table_clan) {
+        // 1.40.0: clan tag prefix in the player table.
+        cfg.table_rank = true;
+        cfg.table_stats = true;
+        cfg.player_table = true;
+        cfg.show_team = true;
+    }
+    if (match_summary) {
+        // 1.40.0: match summary card at match over.
+        cfg.match_summary = true;
+        cfg.round_hud = true;
+    }
     if (team_utility || team_utility_none || utility_stack) cfg.team_utility = true;
     if (utility_stack) cfg.enemy_economy = true;
     if (kill_feed || kill_feed_radar || you_died) cfg.kill_feed = true;
@@ -693,7 +709,7 @@ int main(int argc, char** argv) {
 
     Snapshot snap =
         idle ? Snapshot{} : make_scene(alt || radar || radar_fixed || radar_sites,
-                                       table || table_stats || table_rank);
+                                       table || table_stats || table_rank || table_clan);
     if (defused) {
         snap.bomb.being_defused = false;
         snap.bomb.defused = true;
@@ -822,7 +838,7 @@ int main(int argc, char** argv) {
         usp.reserve = 0;
         snap.world[snap.world_count++] = usp;
     }
-    if (table || table_stats || table_rank) {
+    if (table || table_stats || table_rank || table_clan) {
         const int money[6] = {4750, 5200, 3900, 2100, 800, 4300};
         for (int i = 0; i < 6 && i < snap.player_count; ++i) snap.players[i].money = money[i];
         // 1.36.0: MVPs for the MVP column.
@@ -879,7 +895,7 @@ int main(int argc, char** argv) {
         snap.match.ct_losses = 3;
         snap.match.t_losses = 1;
     }
-    if (table_stats || table_rank) {
+    if (table_stats || table_rank || table_clan) {
         // 1.34.0: damage and headshot kills for the ADR and HS% columns.
         const int damage[6] = {1180, 940, 760, 410, 260, 690};
         const int headshots[6] = {7, 5, 2, 1, 0, 3};
@@ -906,7 +922,7 @@ int main(int argc, char** argv) {
         snap.match.round_time = 115;
         snap.match.round_start = snap.curtime - 33.0f;
     }
-    if (table_rank) {
+    if (table_rank || table_clan) {
         // 1.39.0: rank values for the RANK column.
         snap.local_rank_type = 11;
         snap.local_ranking = 18500;
@@ -915,6 +931,14 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 6 && i < snap.player_count; ++i) {
             snap.players[i].rank_type = rank_types[i];
             snap.players[i].ranking = rankings[i];
+        }
+    }
+    if (table_clan) {
+        // 1.40.0: clan tag prefix in the player table.
+        set_text(snap.local_clan_tag, sizeof(snap.local_clan_tag), "HOME");
+        const char* tags[6] = {"EZ", "NAVI", "AST", "G2", "FAZE", ""};
+        for (int i = 0; i < 6 && i < snap.player_count; ++i) {
+            set_text(snap.players[i].clan_tag, sizeof(snap.players[i].clan_tag), tags[i]);
         }
     }
     if (ammo) {
@@ -1225,6 +1249,48 @@ int main(int argc, char** argv) {
         snap.match.have_game_phase = true;
         snap.match.game_phase = 5;
     }
+    if (match_summary) {
+        // 1.40.0: match summary card at match over.
+        snap.match.valid = true;
+        snap.match.round_number = 24;
+        snap.match.score_t = 13;
+        snap.match.score_ct = 11;
+        snap.match.have_scores = true;
+        snap.match.round_time = 0;
+        snap.match.round_start = snap.curtime - 115.0f;
+        snap.match.have_game_phase = true;
+        snap.match.game_phase = 5;
+        const int results[24] = {6, 1, 5, 3, 4, 5, 6, 1, 3, 5, 6, 5,
+                                 1, 5, 1, 6, 1, 5, 1, 6, 1, 5, 1, 6};
+        for (int i = 0; i < 24; ++i) snap.match.round_results[i] = results[i];
+        snap.match.have_round_results = true;
+        snap.match.have_half_scores = true;
+        snap.match.first_half_t = 7;
+        snap.match.first_half_ct = 5;
+        snap.match.second_half_t = 6;
+        snap.match.second_half_ct = 6;
+        snap.local_kills = 18;
+        snap.local_deaths = 12;
+        snap.local_assists = 5;
+        snap.local_damage = 2712;
+        snap.local_headshots = 11;
+        snap.local_mvps = 3;
+        const int kills[6] = {24, 21, 17, 14, 9, 12};
+        const int deaths[6] = {15, 14, 13, 16, 17, 15};
+        const int assists[6] = {4, 6, 5, 3, 4, 6};
+        const int damage[6] = {2900, 2500, 2100, 1700, 1100, 1500};
+        const int headshots[6] = {14, 9, 7, 6, 3, 5};
+        const int mvps[6] = {4, 2, 1, 0, 0, 1};
+        for (int i = 0; i < 6 && i < snap.player_count; ++i) {
+            snap.players[i].kills = kills[i];
+            snap.players[i].deaths = deaths[i];
+            snap.players[i].assists = assists[i];
+            snap.players[i].damage = damage[i];
+            snap.players[i].headshots = headshots[i];
+            snap.players[i].mvps = mvps[i];
+        }
+        snap.bomb.valid = false;
+    }
     if (match_paused) {
         // 1.38.0: match paused pill.
         snap.match.valid = true;
@@ -1247,6 +1313,8 @@ int main(int argc, char** argv) {
         snap.match.round_start = snap.curtime - 33.0f;
         snap.match.timeout_team = 2;
         snap.match.timeout_remaining = 45.0f;
+        snap.match.have_timeouts_t = true;
+        snap.match.timeouts_t = 3;
     }
     if (hurt) snap.players[1].hurt = true;
     if (tagged) snap.players[3].tagged = true;

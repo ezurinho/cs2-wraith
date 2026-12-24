@@ -83,12 +83,27 @@ bool read_match_stats(const Process& proc, uintptr_t controller, const Offsets& 
     return true;
 }
 
+// 1.40.0: m_sSanitizedPlayerName is a CUtlString: an 8-byte pointer to the
+// text. Read the pointer first, then the string. Fall back to m_iszPlayerName.
 void read_player_name(const Process& proc, uintptr_t controller, const Offsets& off, char* out,
                       size_t size) {
     char raw_name[33]{};
-    proc.read_raw(controller + off.controllerSanitizedName, raw_name, 32);
-    if (raw_name[0] == '\0') proc.read_raw(controller + off.controllerName, raw_name, 32);
+    auto read_raw = [&](uintptr_t addr, void* buf, size_t n) { return proc.read_raw(addr, buf, n); };
+    if (!read_utf8_at(read_raw, controller + off.controllerSanitizedName, raw_name, 32)) {
+        proc.read_raw(controller + off.controllerName, raw_name, 32);
+    }
     copy_text(raw_name, out, size);
+}
+
+// 1.40.0: clan tag from m_sSanitizedClanTag (CUtlString), empty when unknown.
+void read_controller_clan_tag(const Process& proc, uintptr_t controller, const Offsets& off,
+                              char* out, size_t size) {
+    if (size == 0) return;
+    out[0] = '\0';
+    if (!off.haveClanTag) return;
+    char raw[17]{};
+    auto read_raw = [&](uintptr_t addr, void* buf, size_t n) { return proc.read_raw(addr, buf, n); };
+    if (read_utf8_at(read_raw, controller + off.clanTag, raw, 16)) copy_text(raw, out, size);
 }
 
 // 1.36.0: map m_nLastKillerIndex to a player slot. The field is a CEntityIndex:
@@ -398,6 +413,21 @@ bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& of
             }
         }
     }
+    // 1.40.0: timeouts left for the timeout pill.
+    if (off.haveTimeoutsT) {
+        int left = 0;
+        if (proc.read(rules + off.timeoutsT, left) && left >= 0 && left <= 20) {
+            m.timeouts_t = left;
+            m.have_timeouts_t = true;
+        }
+    }
+    if (off.haveTimeoutsCT) {
+        int left = 0;
+        if (proc.read(rules + off.timeoutsCT, left) && left >= 0 && left <= 20) {
+            m.timeouts_ct = left;
+            m.have_timeouts_ct = true;
+        }
+    }
     m.have_round_end = off.haveRoundWinStatus || off.haveRoundEndWinner;
     out = m;
     return true;
@@ -445,6 +475,39 @@ void read_match_extra(const Process& proc, const Offsets& off, const WorldCache&
             out.match.score_ct = sct;
             out.match.have_scores = true;
         }
+    }
+    // 1.40.0: half scores from the team entities.
+    if (cache.team_t != 0 && cache.team_ct != 0 &&
+        (off.haveScoreFirstHalf || off.haveScoreSecondHalf || off.haveScoreOvertime)) {
+        int fh_t = 0;
+        int fh_ct = 0;
+        int sh_t = 0;
+        int sh_ct = 0;
+        int ot_t = 0;
+        int ot_ct = 0;
+        bool any = false;
+        if (off.haveScoreFirstHalf && proc.read(cache.team_t + off.scoreFirstHalf, fh_t) &&
+            proc.read(cache.team_ct + off.scoreFirstHalf, fh_ct) && fh_t >= 0 && fh_t <= 30 &&
+            fh_ct >= 0 && fh_ct <= 30) {
+            out.match.first_half_t = fh_t;
+            out.match.first_half_ct = fh_ct;
+            any = true;
+        }
+        if (off.haveScoreSecondHalf && proc.read(cache.team_t + off.scoreSecondHalf, sh_t) &&
+            proc.read(cache.team_ct + off.scoreSecondHalf, sh_ct) && sh_t >= 0 && sh_t <= 30 &&
+            sh_ct >= 0 && sh_ct <= 30) {
+            out.match.second_half_t = sh_t;
+            out.match.second_half_ct = sh_ct;
+            any = true;
+        }
+        if (off.haveScoreOvertime && proc.read(cache.team_t + off.scoreOvertime, ot_t) &&
+            proc.read(cache.team_ct + off.scoreOvertime, ot_ct) && ot_t >= 0 && ot_t <= 30 &&
+            ot_ct >= 0 && ot_ct <= 30) {
+            out.match.overtime_t = ot_t;
+            out.match.overtime_ct = ot_ct;
+            any = true;
+        }
+        out.match.have_half_scores = any;
     }
 }
 
@@ -610,6 +673,8 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
     }
     out.local_has_info = true;
     read_player_name(proc, local_controller, off, out.local_name, sizeof(out.local_name));
+    read_controller_clan_tag(proc, local_controller, off, out.local_clan_tag,
+                             sizeof(out.local_clan_tag));
     int local_health = 0;
     if (proc.read(local_pawn + off.pawnHealth, local_health) && local_health >= 0 &&
         local_health <= 1000) {
@@ -743,12 +808,8 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                         target != 0xFFFFFFFFu) {
                         const uintptr_t tgt = resolve_handle(proc, entity_list, off, target);
                         if (tgt != 0 && tgt == local_pawn) {
-                            char raw_name[33]{};
-                            proc.read_raw(controller + off.controllerSanitizedName, raw_name, 32);
-                            if (raw_name[0] == '\0') {
-                                proc.read_raw(controller + off.controllerName, raw_name, 32);
-                            }
-                            copy_text(raw_name, out.spectators[out.spectator_count], 33);
+                            read_player_name(proc, controller, off,
+                                             out.spectators[out.spectator_count], 33);
                             if (out.spectators[out.spectator_count][0] != '\0') {
                                 uint8_t mode = 0;
                                 if (off.haveObserverMode) proc.read(obs + off.observerMode, mode);
@@ -791,12 +852,7 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                                 }
                             }
                         }
-                        char raw_name[33]{};
-                        proc.read_raw(controller + off.controllerSanitizedName, raw_name, 32);
-                        if (raw_name[0] == '\0') {
-                            proc.read_raw(controller + off.controllerName, raw_name, 32);
-                        }
-                        copy_text(raw_name, d.name, sizeof(d.name));
+                        read_player_name(proc, controller, off, d.name, sizeof(d.name));
                         if (off.haveKillerIndex) {
                             int ki = 0;
                             if (proc.read(pawn + off.killerIndex, ki) && ki >= 0 && ki <= 0x7FFF) {
@@ -906,12 +962,8 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
             }
         }
 
-        char raw_name[33]{};
-        proc.read_raw(controller + off.controllerSanitizedName, raw_name, 32);
-        if (raw_name[0] == '\0') {
-            proc.read_raw(controller + off.controllerName, raw_name, 32);
-        }
-        copy_text(raw_name, p.name, sizeof(p.name));
+        read_player_name(proc, controller, off, p.name, sizeof(p.name));
+        read_controller_clan_tag(proc, controller, off, p.clan_tag, sizeof(p.clan_tag));
 
         proc.read(controller + off.controllerPing, p.ping);
         if (off.haveControllerDefuser) {

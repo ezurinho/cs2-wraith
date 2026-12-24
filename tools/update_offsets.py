@@ -112,6 +112,8 @@ OPTIONAL_FIELDS = {
         # 1.39.0: rank column in the player table.
         "m_iCompetitiveRanking",
         "m_iCompetitiveRankType",
+        # 1.40.0: clan tag in the player table.
+        "m_sSanitizedClanTag",
     ),
     # 1.37.0: cash spent this round for the enemy economy pill.
     "CCSPlayerController_InGameMoneyServices": ("m_iCashSpentThisRound",),
@@ -180,9 +182,14 @@ OPTIONAL_FIELDS = {
         "m_bCTTimeOutActive",
         "m_flTerroristTimeOutRemaining",
         "m_flCTTimeOutRemaining",
+        # 1.40.0: timeouts left for the timeout pill.
+        "m_nTerroristTimeOuts",
+        "m_nCTTimeOuts",
     ),
     "C_CSPlayerResource": ("m_bombsiteCenterA", "m_bombsiteCenterB"),
     "C_Team": ("m_iScore",),
+    # 1.40.0: half scores from the team entities.
+    "C_CSTeam": ("m_scoreFirstHalf", "m_scoreSecondHalf", "m_scoreOvertime"),
     # 1.33.0: grenade velocity for landing prediction.
     "C_BaseEntity": ("m_iTeamNum", "m_vecAbsVelocity"),
 }

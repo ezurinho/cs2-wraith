@@ -97,6 +97,7 @@ struct Config {
     bool kill_feed = false;        // 1.36.0: persistent kill feed card (Advanced)
     bool show_fps = false;         // 1.38.0: overlay FPS in the header (Advanced)
     bool table_rank = false;       // 1.39.0: rank column in the player table (Advanced)
+    bool match_summary = false;    // 1.40.0: match summary card at match over (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

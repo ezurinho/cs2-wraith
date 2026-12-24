@@ -84,6 +84,7 @@ inline Config effective_config(const Config& cfg) {
     out.kill_feed = false;         // 1.36.0
     out.show_fps = false;          // 1.38.0
     out.table_rank = false;        // 1.39.0
+    out.match_summary = false;     // 1.40.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -724,6 +725,7 @@ struct PlayerTableRow {
     int ranking = 0;         // 1.39.0: m_iCompetitiveRanking
     int utility_damage = -1; // 1.39.0: match utility damage
     int enemies_flashed = -1;  // 1.39.0: match enemies flashed
+    char clan_tag[16]{};       // 1.40.0: m_sSanitizedClanTag
 };
 
 inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
@@ -752,6 +754,7 @@ inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
         r.ranking = snap.local_ranking;
         r.utility_damage = snap.local_utility_damage;
         r.enemies_flashed = snap.local_enemies_flashed;
+        std::snprintf(r.clan_tag, sizeof(r.clan_tag), "%s", snap.local_clan_tag);
         rows.push_back(r);
     }
     for (int i = 0; i < snap.player_count && i < kMaxPlayers; ++i) {
@@ -775,6 +778,7 @@ inline std::vector<PlayerTableRow> player_table_rows(const Snapshot& snap) {
         r.ranking = p.ranking;
         r.utility_damage = p.utility_damage;
         r.enemies_flashed = p.enemies_flashed;
+        std::snprintf(r.clan_tag, sizeof(r.clan_tag), "%s", p.clan_tag);
         rows.push_back(r);
     }
     auto team_rank = [](int team) { return team == 2 ? 0 : (team == 3 ? 1 : 2); };
@@ -900,6 +904,19 @@ inline std::wstring player_table_util_text(int utility) {
 inline std::wstring player_table_flash_text(int flashes) {
     if (flashes < 0) return L"-";
     return std::to_wstring(std::clamp(flashes, 0, 999));
+}
+
+// 1.40.0: clan tag prefix for the player table name column.
+inline std::wstring player_table_clan_text(const char* tag) {
+    if (tag == nullptr || tag[0] == '\0') return L"";
+    std::string s;
+    for (const char* p = tag; *p != '\0' && s.size() < 8; ++p) {
+        const unsigned char u = static_cast<unsigned char>(*p);
+        if (u < 32 || u > 126) continue;
+        s.push_back(static_cast<char>(u));
+    }
+    if (s.empty()) return L"";
+    return L"[" + widen_ascii(s) + L"] ";
 }
 
 inline std::vector<InfoSegment> info_segments(const PlayerEsp& p, const Config& cfg, float dist) {
@@ -1985,6 +2002,12 @@ inline int match_status_parts(const MatchInfo& m, MatchStatusPart out[4]) {
         const bool t = m.timeout_team == 2;
         std::wstring text = t ? L"T TIMEOUT" : L"CT TIMEOUT";
         if (m.timeout_remaining > 0.05f) text += L" " + match_clock_text(m.timeout_remaining);
+        // 1.40.0: timeouts left after this one.
+        if (t && m.have_timeouts_t) {
+            text += L" \u00B7 " + std::to_wstring(std::clamp(m.timeouts_t, 0, 20)) + L" left";
+        } else if (!t && m.have_timeouts_ct) {
+            text += L" \u00B7 " + std::to_wstring(std::clamp(m.timeouts_ct, 0, 20)) + L" left";
+        }
         out[n++] = MatchStatusPart{text, t ? amber : cyan, false};
         return n;
     }
@@ -2018,6 +2041,69 @@ inline std::wstring match_status_text(const MatchInfo& m) {
     for (int i = 0; i < n; ++i) {
         if (i > 0) out += L" \u00B7 ";
         out += parts[i].text;
+    }
+    return out;
+}
+
+// 1.40.0: match summary card at match over.
+inline std::wstring match_summary_winner_text(const MatchInfo& m) {
+    const int w = match_over_team(m);
+    if (w == 2) return L"T WIN";
+    if (w == 3) return L"CT WIN";
+    if (w == 1) return L"DRAW";
+    return L"";
+}
+
+inline Rgba match_summary_accent(const MatchInfo& m) {
+    const int w = match_over_team(m);
+    if (w == 2) return Rgba{255, 170, 90, 255};
+    if (w == 3) return Rgba{111, 211, 255, 255};
+    return Rgba{200, 206, 216, 255};
+}
+
+inline int match_summary_top_index(const std::vector<PlayerTableRow>& rows) {
+    int best = -1;
+    for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+        const PlayerTableRow& r = rows[i];
+        if (r.kills < 0) continue;
+        if (best < 0 || r.kills > rows[best].kills ||
+            (r.kills == rows[best].kills && r.deaths < rows[best].deaths)) {
+            best = i;
+        }
+    }
+    return best;
+}
+
+inline std::wstring match_summary_name(const char* name) {
+    std::wstring out = widen_ascii(name == nullptr ? "" : name);
+    if (out.size() > 14) {
+        out.resize(13);
+        out += L"\u2026";
+    }
+    return out;
+}
+
+inline std::wstring match_summary_top_text(const PlayerTableRow& r) {
+    if (r.kills < 0 || r.deaths < 0 || r.assists < 0) return L"";
+    std::wstring out = player_table_kda_text(r.kills, r.deaths, r.assists);
+    const std::wstring adr = player_table_adr_text(r.damage, r.rounds);
+    if (adr != L"-") out += L" \u00B7 " + adr + L" ADR";
+    return out;
+}
+
+inline std::wstring match_summary_local_text(const Snapshot& snap, int rounds) {
+    if (!snap.has_local || snap.local_kills < 0 || snap.local_deaths < 0 ||
+        snap.local_assists < 0) {
+        return L"";
+    }
+    std::wstring out = player_table_kda_text(snap.local_kills, snap.local_deaths,
+                                             snap.local_assists);
+    const std::wstring adr = player_table_adr_text(snap.local_damage, rounds);
+    if (adr != L"-") out += L" \u00B7 " + adr + L" ADR";
+    const std::wstring hs = player_table_hs_text(snap.local_kills, snap.local_headshots);
+    if (hs != L"-") out += L" \u00B7 " + hs + L" HS";
+    if (snap.local_mvps >= 0) {
+        out += L" \u00B7 " + std::to_wstring(std::min(snap.local_mvps, 999)) + L" MVP";
     }
     return out;
 }
@@ -2127,17 +2213,36 @@ inline HalfScore round_half_score(const MatchInfo& m, int first_round, int last_
     return s;
 }
 
+// 1.40.0: half scores. Use the game team fields when they have values,
+// else count the round results.
 inline std::wstring round_half_score_text(const MatchInfo& m) {
-    if (!m.valid || m.warmup || !m.have_round_results) return L"";
+    if (!m.valid || m.warmup) return L"";
+    if (!m.have_round_results && !m.have_half_scores) return L"";
     std::wstring out;
     const HalfScore h1 = round_half_score(m, 1, 12);
-    if (h1.played >= 12 || m.round_number > 12) {
-        out = L"H1 " + std::to_wstring(h1.t) + L"-" + std::to_wstring(h1.ct);
+    const bool game_h1 = m.have_half_scores && m.first_half_t + m.first_half_ct > 0;
+    if (h1.played >= 12 || m.round_number > 12 || (game_h1 && m.round_number >= 12)) {
+        const int t = game_h1 ? m.first_half_t : h1.t;
+        const int ct = game_h1 ? m.first_half_ct : h1.ct;
+        out = L"H1 " + std::to_wstring(t) + L"-" + std::to_wstring(ct);
     }
     const HalfScore h2 = round_half_score(m, 13, 24);
-    if (h2.played >= 12 || m.round_number > 24) {
+    const bool game_h2 = m.have_half_scores && m.second_half_t + m.second_half_ct > 0;
+    if (h2.played >= 12 || m.round_number > 24 || (game_h2 && m.round_number >= 24)) {
+        const int t = game_h2 ? m.second_half_t : h2.t;
+        const int ct = game_h2 ? m.second_half_ct : h2.ct;
         if (!out.empty()) out += L" \u00B7 ";
-        out += L"H2 " + std::to_wstring(h2.t) + L"-" + std::to_wstring(h2.ct);
+        out += L"H2 " + std::to_wstring(t) + L"-" + std::to_wstring(ct);
+    }
+    return out;
+}
+
+// 1.40.0: half scores for the match summary card, with the overtime score.
+inline std::wstring match_summary_halves_text(const MatchInfo& m) {
+    std::wstring out = round_half_score_text(m);
+    if (m.overtime > 0 && m.have_half_scores && m.overtime_t + m.overtime_ct > 0) {
+        if (!out.empty()) out += L" \u00B7 ";
+        out += L"OT " + std::to_wstring(m.overtime_t) + L"-" + std::to_wstring(m.overtime_ct);
     }
     return out;
 }
@@ -2466,6 +2571,7 @@ struct EspAnimator {
     float last_local_death_time = 0.0f;
     // 1.37.0: match point pill, round MVP and bomb dropped events.
     float match_status_alpha = 0.0f;
+    float summary_alpha = 0.0f;  // 1.40.0: match summary card
     bool mvp_valid = false;
     int mvp_round = 0;
     char mvp_name[48]{};
@@ -2591,6 +2697,9 @@ struct EspAnimator {
         match_status_alpha = animate
                                  ? exp_approach(match_status_alpha, match_status_on ? 1.0f : 0.0f, dt, 0.10f)
                                  : (match_status_on ? 1.0f : 0.0f);
+        const bool summary_on = draw_enabled && cfg.match_summary && match_over_visible(snap.match);
+        summary_alpha = animate ? exp_approach(summary_alpha, summary_on ? 1.0f : 0.0f, dt, 0.10f)
+                                : (summary_on ? 1.0f : 0.0f);
         const int re_winner = round_end_winner(snap.match);
         const bool re_on = draw_enabled && cfg.round_end && re_winner != 0 &&
                            !snap.match.freeze && !snap.match.warmup;
