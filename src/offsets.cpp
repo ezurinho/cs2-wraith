@@ -324,6 +324,14 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveDominatingMe = pullFieldOptional(fields, "CCSPlayerController.m_nPlayerDominatingMe", dominatingMe);
     haveGameStartTime = pullFieldOptional(fields, "C_CSGameRules.m_flGameStartTime", gameStartTime);
     haveCompetitiveWins = pullFieldOptional(fields, "CCSPlayerController.m_iCompetitiveWins", competitiveWins);
+    // 1.43.0: optional fields — duck, buy menu, bomb zone, hostages and warmup end.
+    havePawnFlags = pullFieldOptional(fields, "C_BaseEntity.m_fFlags", pawnFlags);
+    haveBuyMenuOpen = pullFieldOptional(fields, "C_CSPlayerPawn.m_bIsBuyMenuOpen", buyMenuOpen);
+    haveWhichBombZone = pullFieldOptional(fields, "C_CSPlayerPawn.m_nWhichBombZone", whichBombZone);
+    haveHostagesRemaining = pullFieldOptional(fields, "C_CSGameRules.m_iHostagesRemaining", hostagesRemaining);
+    haveMapHasRescueZone = pullFieldOptional(fields, "C_CSGameRules.m_bMapHasRescueZone", mapHasRescueZone);
+    haveWarmupEnd = pullFieldOptional(fields, "C_CSGameRules.m_fWarmupPeriodEnd", warmupEnd);
+    haveHostageState = pullFieldOptional(fields, "C_Hostage.m_nHostageState", hostageState);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

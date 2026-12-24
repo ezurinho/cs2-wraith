@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-24T01:57:14Z",
+  "generated_utc": "2026-12-24T03:18:40Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -60,6 +60,8 @@
     "C_CSPlayerPawn.m_bIsGrabbingHostage": 7891,
     "C_CSPlayerPawn.m_fMolotovDamageTime": 13636,
     "C_CSPlayerPawn.m_bGunGameImmunity": 13624,
+    "C_CSPlayerPawn.m_bIsBuyMenuOpen": 5610,
+    "C_CSPlayerPawn.m_nWhichBombZone": 7908,
     "CBasePlayerController.m_steamID": 1928,
     "C_CSWeaponBase.m_bInReload": 6780,
     "C_CSWeaponBase.m_bIsInStealthReload": 6808,
@@ -142,6 +144,9 @@
     "C_CSGameRules.m_vMinimapMins": 3108,
     "C_CSGameRules.m_vMinimapMaxs": 3120,
     "C_CSGameRules.m_flGameStartTime": 124,
+    "C_CSGameRules.m_iHostagesRemaining": 148,
+    "C_CSGameRules.m_bMapHasRescueZone": 154,
+    "C_CSGameRules.m_fWarmupPeriodEnd": 68,
     "C_CSPlayerResource.m_bombsiteCenterA": 1608,
     "C_CSPlayerResource.m_bombsiteCenterB": 1620,
     "C_Team.m_iScore": 1584,
@@ -149,7 +154,9 @@
     "C_CSTeam.m_scoreSecondHalf": 2244,
     "C_CSTeam.m_scoreOvertime": 2248,
     "C_BaseEntity.m_iTeamNum": 999,
-    "C_BaseEntity.m_vecAbsVelocity": 1016
+    "C_BaseEntity.m_vecAbsVelocity": 1016,
+    "C_BaseEntity.m_fFlags": 1012,
+    "C_Hostage.m_nHostageState": 4920
   },
   "relative": {
     "model_state_bones": 128,

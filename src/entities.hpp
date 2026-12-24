@@ -128,6 +128,9 @@ struct PlayerEsp {
     bool is_bot = false;            // 1.42.0: controller m_steamID is 0
     bool dominated = false;         // 1.42.0: the local player dominates this player
     bool dominating_me = false;     // 1.42.0: this player dominates the local player
+    bool ducking = false;           // 1.43.0: m_fFlags FL_DUCKING
+    bool buying = false;            // 1.43.0: m_bIsBuyMenuOpen
+    int bomb_zone = 0;              // 1.43.0: m_nWhichBombZone: 0 none, 1 A, 2 B
 
     bool has_bones = false;
     int health = 0;
@@ -160,9 +163,9 @@ struct BombEsp {
 
 // 1.8.0: world entities drawn on the map: grenades in the air, smoke, fire
 // and the dropped C4. 1.9.0 adds the dropped defuse kit. 1.11.0 adds dropped
-// weapons.
+// weapons. 1.43.0 adds hostages.
 enum class WorldKind : uint8_t {
-    Smoke, Flash, HE, Molotov, Decoy, Fire, DroppedC4, DefuseKit, Weapon
+    Smoke, Flash, HE, Molotov, Decoy, Fire, DroppedC4, DefuseKit, Weapon, Hostage
 };
 
 struct WorldEsp {
@@ -184,6 +187,7 @@ struct WorldEsp {
     int reserve = 0;             // 1.30.0: dropped weapon reserve ammo
     Vec3 velocity{};             // 1.33.0: grenade velocity for landing prediction
     bool has_velocity = false;   // 1.33.0: velocity read ok
+    int hostage_state = 0;       // 1.43.0: m_nHostageState: 0 idle, 1 grabbed, 2 carried, 3 rescued, 4 dead
 };
 
 // 1.15.0: a dead player marker at the spot where they died.
@@ -261,6 +265,12 @@ struct MatchInfo {
     // 1.42.0: match start time for the match summary card.
     bool have_game_start = false;
     float game_start_time = 0.0f;   // m_flGameStartTime
+    // 1.43.0: hostage count, rescue zone and warmup end.
+    bool have_hostages = false;
+    int hostages_remaining = 0;
+    bool map_has_rescue_zone = false;
+    bool have_warmup_end = false;
+    float warmup_end = 0.0f;        // m_fWarmupPeriodEnd
 };
 
 // 1.38.0: the round number. m_totalRoundsPlayed counts completed rounds, so
@@ -392,6 +402,8 @@ inline bool classify_world(const char* name, WorldKind& kind) {
         kind = WorldKind::DroppedC4;
     } else if (std::strcmp(name, "item_defuser") == 0) {
         kind = WorldKind::DefuseKit;
+    } else if (std::strcmp(name, "hostage_entity") == 0) {
+        kind = WorldKind::Hostage;
     } else {
         return false;
     }

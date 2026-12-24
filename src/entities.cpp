@@ -436,6 +436,26 @@ bool read_match_rules_at(const Process& proc, uintptr_t rules, const Offsets& of
             m.have_game_start = true;
         }
     }
+    // 1.43.0: hostage count, rescue zone and warmup end.
+    if (off.haveHostagesRemaining) {
+        int left = 0;
+        if (proc.read(rules + off.hostagesRemaining, left) && left >= 0 && left <= 12) {
+            m.hostages_remaining = left;
+            m.have_hostages = true;
+        }
+    }
+    if (off.haveMapHasRescueZone) {
+        uint8_t rescue = 0;
+        if (proc.read(rules + off.mapHasRescueZone, rescue)) m.map_has_rescue_zone = rescue != 0;
+    }
+    if (off.haveWarmupEnd) {
+        float end = 0.0f;
+        if (proc.read(rules + off.warmupEnd, end) && std::isfinite(end) && end > 0.0f &&
+            end <= 10000000.0f) {
+            m.warmup_end = end;
+            m.have_warmup_end = true;
+        }
+    }
     // 1.41.0: world-space minimap bounds for the full-map radar.
     if (off.haveMinimapMins && off.haveMinimapMaxs) {
         Vec3 mins{};
@@ -634,6 +654,15 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
             case WorldKind::DefuseKit:
             case WorldKind::Weapon:
                 break;
+            case WorldKind::Hostage: {
+                if (off.haveHostageState) {
+                    int state = 0;
+                    if (proc.read(e.addr + off.hostageState, state) && state >= 0 && state <= 4) {
+                        w.hostage_state = state;
+                    }
+                }
+                break;
+            }
         }
         out.world[out.world_count++] = w;
     }
@@ -1035,6 +1064,21 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
         if (out.have_domination && p.index >= 0 && p.index < 64) {
             p.dominated = ((out.local_dominated >> p.index) & 1ull) != 0;
             p.dominating_me = ((out.local_dominating_me >> p.index) & 1ull) != 0;
+        }
+        // 1.43.0: duck, buy menu and bomb zone chips.
+        if (off.havePawnFlags) {
+            uint32_t flags = 0;
+            if (proc.read(pawn + off.pawnFlags, flags)) p.ducking = (flags & 2u) != 0;
+        }
+        if (off.haveBuyMenuOpen) {
+            uint8_t buy_open = 0;
+            if (proc.read(pawn + off.buyMenuOpen, buy_open)) p.buying = buy_open != 0;
+        }
+        if (off.haveWhichBombZone) {
+            int zone = 0;
+            if (proc.read(pawn + off.whichBombZone, zone) && zone >= 0 && zone <= 2) {
+                p.bomb_zone = zone;
+            }
         }
         if (off.havePawnShots) {
             int shots = 0;

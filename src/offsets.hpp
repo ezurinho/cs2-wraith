@@ -270,6 +270,21 @@ struct Offsets {
     uint32_t gameStartTime = 0;
     bool haveCompetitiveWins = false;
     uint32_t competitiveWins = 0;
+    // 1.43.0: optional fields — duck, buy menu, bomb zone, hostages and warmup end.
+    bool havePawnFlags = false;
+    uint32_t pawnFlags = 0;
+    bool haveBuyMenuOpen = false;
+    uint32_t buyMenuOpen = 0;
+    bool haveWhichBombZone = false;
+    uint32_t whichBombZone = 0;
+    bool haveHostagesRemaining = false;
+    uint32_t hostagesRemaining = 0;
+    bool haveMapHasRescueZone = false;
+    uint32_t mapHasRescueZone = 0;
+    bool haveWarmupEnd = false;
+    uint32_t warmupEnd = 0;
+    bool haveHostageState = false;
+    uint32_t hostageState = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

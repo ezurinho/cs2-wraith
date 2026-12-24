@@ -86,6 +86,7 @@ inline Config effective_config(const Config& cfg) {
     out.table_rank = false;        // 1.39.0
     out.match_summary = false;     // 1.40.0
     out.radar_map = false;         // 1.41.0
+    out.hostages = false;          // 1.43.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -103,6 +104,10 @@ inline Config effective_config(const Config& cfg) {
     out.player_speed = false;
     out.radar_height = false;
     out.hitmarker = false;
+    // 1.43.0: Simple mode is just the box, health, name, weapon and distance.
+    out.skeleton = false;
+    out.status_flags = false;
+    out.bomb_marker = false;
     return out;
 }
 
@@ -604,18 +609,21 @@ inline std::wstring edge_arrow_label(const char* name, float dist, bool aiming =
     return out;
 }
 
+// 1.43.0: room for every status chip.
+inline constexpr int kMaxChips = 32;
+
 struct ChipDef {
     std::wstring label;
     Rgba color;
-    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor, 13 callout, 14 air, 15 hurt, 16 tagged, 17 rescope, 18 boost, 19 hostage, 20 burning, 21 immune, 22 dom, 23 dom'd
-    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash, 14 map pin, 15 up arrow, 16 drop, 17 weight, 18 rescope, 19 bolt, 20 person, 21 flame, 22 shield check, 23 star, 24 skull
+    int slot = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload/silent, 4 C4/planting, 5 kit, 6 aiming, 7 pin, 8 walk, 9 low hp, 10 smoke, 11 refire, 12 no armor, 13 callout, 14 air, 15 hurt, 16 tagged, 17 rescope, 18 boost, 19 hostage, 20 burning, 21 immune, 22 dom, 23 dom'd, 24 duck, 25 buying, 26 zone
+    int icon = 0;  // 0 flash, 1 scoped, 2 defusing, 3 reload, 4 C4, 5 planting, 6 kit, 7 aiming, 8 pin, 9 walk, 10 heart, 11 cloud, 12 bullet, 13 shield slash, 14 map pin, 15 up arrow, 16 drop, 17 weight, 18 rescope, 19 bolt, 20 person, 21 flame, 22 shield check, 23 star, 24 skull, 25 duck, 26 cart, 27 zone pin
 };
 
 // 1.19.0: a player at or under this health gets the LOW chip.
 inline constexpr int kLowHealth = 25;
 
-inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[24], bool aim_enabled = true,
-                        bool callout_enabled = false) {
+inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[kMaxChips],
+                        bool aim_enabled = true, bool callout_enabled = false) {
     if (!enabled) return 0;
     int n = 0;
     if (p.flashed) out[n++] = ChipDef{flash_chip_label(p.flash_remaining), Rgba{255, 190, 74, 255}, 0, 0};
@@ -662,6 +670,13 @@ inline int player_chips(const PlayerEsp& p, bool enabled, ChipDef out[24], bool 
     }
     if (p.dominated) out[n++] = ChipDef{L"DOM", Rgba{255, 205, 74, 255}, 22, 23};
     if (p.dominating_me) out[n++] = ChipDef{L"DOM'D", Rgba{255, 107, 94, 255}, 23, 24};
+    if (p.ducking) out[n++] = ChipDef{L"DUCK", Rgba{150, 190, 230, 255}, 24, 25};
+    if (p.buying) out[n++] = ChipDef{L"BUYING", Rgba{120, 230, 180, 255}, 25, 26};
+    if (p.bomb_zone == 1) {
+        out[n++] = ChipDef{L"ZONE A", Rgba{255, 205, 74, 255}, 26, 27};
+    } else if (p.bomb_zone == 2) {
+        out[n++] = ChipDef{L"ZONE B", Rgba{111, 211, 255, 255}, 26, 27};
+    }
     return n;
 }
 
@@ -1190,6 +1205,28 @@ inline Vec2 edge_arrow_label_center(const ArrowPos& ap, float pill_w, float pill
     return Vec2{ap.x - ca * back, ap.y - sa * back};
 }
 
+// 1.43.0: hostage state label and color. 0 idle, 1 grabbed, 2 carried,
+// 3 rescued, 4 dead.
+inline const wchar_t* hostage_state_label(int state) {
+    switch (state) {
+        case 1: return L"GRABBED";
+        case 2: return L"CARRIED";
+        case 3: return L"RESCUED";
+        case 4: return L"DEAD";
+        default: return L"HOSTAGE";
+    }
+}
+
+inline Rgba hostage_state_color(int state) {
+    switch (state) {
+        case 1:
+        case 2: return Rgba{255, 120, 90, 255};
+        case 3: return Rgba{86, 224, 122, 255};
+        case 4: return Rgba{150, 160, 176, 255};
+        default: return Rgba{255, 205, 74, 255};
+    }
+}
+
 // 1.8.0: world entity labels, colors and timers.
 inline const wchar_t* world_label(WorldKind kind) {
     switch (kind) {
@@ -1202,6 +1239,7 @@ inline const wchar_t* world_label(WorldKind kind) {
         case WorldKind::DroppedC4: return L"C4";
         case WorldKind::DefuseKit: return L"KIT";
         case WorldKind::Weapon: return L"WEAPON";
+        case WorldKind::Hostage: return L"HOSTAGE";
     }
     return L"";
 }
@@ -1235,6 +1273,7 @@ inline Rgba world_color(WorldKind kind) {
         case WorldKind::DroppedC4: return Rgba{255, 150, 70, 255};
         case WorldKind::DefuseKit: return Rgba{86, 224, 200, 255};
         case WorldKind::Weapon: return Rgba{196, 208, 224, 255};
+        case WorldKind::Hostage: return Rgba{255, 205, 74, 255};
     }
     return Rgba{255, 255, 255, 255};
 }
@@ -1246,7 +1285,7 @@ inline constexpr float kGameTickRate = 64.0f;
 // started; projectiles use the detonate time.
 inline float world_time_left(const WorldEsp& w, float curtime) {
     if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit ||
-        w.kind == WorldKind::Weapon) {
+        w.kind == WorldKind::Weapon || w.kind == WorldKind::Hostage) {
         return 0.0f;
     }
     if (w.kind == WorldKind::Smoke && w.active_effect && w.effect_tick > 0) {
@@ -1290,7 +1329,7 @@ inline bool smoke_between(const Snapshot& snap, const Vec3& from, const Vec3& to
 
 inline std::wstring world_time_text(const WorldEsp& w, float curtime) {
     if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit ||
-        w.kind == WorldKind::Weapon) {
+        w.kind == WorldKind::Weapon || w.kind == WorldKind::Hostage) {
         return L"";
     }
     wchar_t buf[32]{};
@@ -1865,6 +1904,7 @@ inline bool radar_world_visible(const WorldEsp& w, const Config& cfg, bool bomb_
         case WorldKind::DefuseKit: return cfg.kits;
         case WorldKind::DroppedC4: return cfg.bomb && cfg.bomb_marker && !bomb_planted;
         case WorldKind::Weapon: return cfg.weapons;
+        case WorldKind::Hostage: return cfg.hostages;
         default: return cfg.grenades;
     }
 }
@@ -1923,7 +1963,19 @@ inline bool match_urgent(const MatchInfo& m, float curtime) {
 
 inline std::wstring match_time_text(const MatchInfo& m, float curtime) {
     if (!m.valid) return L"--:--";
-    if (m.warmup) return L"WARMUP";
+    if (m.warmup) {
+        // 1.43.0: warmup countdown from m_fWarmupPeriodEnd.
+        if (m.have_warmup_end && curtime > 0.0f) {
+            const float left = m.warmup_end - curtime;
+            if (std::isfinite(left) && left > 0.05f && left <= 3600.0f) {
+                const int secs = std::max(0, static_cast<int>(std::ceil(left - 0.001f)));
+                wchar_t buf[24]{};
+                std::swprintf(buf, 24, L"WARMUP %d:%02d", secs / 60, secs % 60);
+                return buf;
+            }
+        }
+        return L"WARMUP";
+    }
     if (m.freeze) {
         const float left = match_freeze_remaining(m, curtime);
         if (left > 0.05f) {
@@ -2140,6 +2192,11 @@ inline int match_status_parts(const MatchInfo& m, MatchStatusPart out[4]) {
     const std::wstring ot = match_overtime_text(m.overtime);
     if (!ot.empty()) out[n++] = MatchStatusPart{ot, cyan, false};
     if (match_point_team(m) != 0) out[n++] = MatchStatusPart{L"MATCH POINT", amber, true};
+    // 1.43.0: hostages left on a hostage map.
+    if (m.have_hostages && m.map_has_rescue_zone) {
+        out[n++] = MatchStatusPart{
+            L"HOSTAGES " + std::to_wstring(std::clamp(m.hostages_remaining, 0, 12)), amber, false};
+    }
     return n;
 }
 
@@ -2687,8 +2744,8 @@ struct PlayerAnim {
     float armor_frac = 0.0f;
     float spotted_mix = 0.0f;
     float fire_glow = 0.0f;
-    float chip_alpha[24] = {};
-    float chip_slide[24] = {};
+    float chip_alpha[kMaxChips] = {};
+    float chip_slide[kMaxChips] = {};
     float refire_until = -1000.0f;  // 1.20.0: game time when the gun can shoot again
     float sound_pulse = 0.0f;  // 1.14.0: sound ring, 1 -> 0
     int sound_kind = 0;        // 1.26.0: sound source for the ring color
@@ -3290,18 +3347,19 @@ struct EspAnimator {
                 a.trail_timer = 0.0f;
             }
 
-            const bool flags[24] = {p.flashed, p.scoped, p.defusing,
-                                    p.reloading || p.stealth_reload, p.has_c4 || p.planting,
-                                    p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking,
-                                    p.health > 0 && p.health <= kLowHealth,
-                                    a.player.behind_smoke, a.player.refire_remaining > 0.05f,
-                                    p.armor <= 0 && p.health > 0,
-                                    cfg.callout && p.place[0] != '\0', p.airborne,
-                                    p.hurt, p.tagged, p.resume_zoom,
-                                    p.boost_remaining > 0.05f, p.grabbing_hostage,
-                                    p.burning, p.gun_game_immunity, p.dominated,
-                                    p.dominating_me};
-            for (int c = 0; c < 24; ++c) {
+            const bool flags[kMaxChips] = {p.flashed, p.scoped, p.defusing,
+                                           p.reloading || p.stealth_reload, p.has_c4 || p.planting,
+                                           p.has_kit, p.aiming_at_you, p.pin_pulled, p.walking,
+                                           p.health > 0 && p.health <= kLowHealth,
+                                           a.player.behind_smoke, a.player.refire_remaining > 0.05f,
+                                           p.armor <= 0 && p.health > 0,
+                                           cfg.callout && p.place[0] != '\0', p.airborne,
+                                           p.hurt, p.tagged, p.resume_zoom,
+                                           p.boost_remaining > 0.05f, p.grabbing_hostage,
+                                           p.burning, p.gun_game_immunity, p.dominated,
+                                           p.dominating_me, p.ducking, p.buying,
+                                           p.bomb_zone != 0};
+            for (int c = 0; c < kMaxChips; ++c) {
                 const bool on = c == 6 ? (cfg.status_flags && cfg.aim_warning && flags[c])
                                        : (cfg.status_flags && flags[c]);
                 const float target = on ? 1.0f : 0.0f;
@@ -3348,7 +3406,7 @@ struct EspAnimator {
             a.speed_tracker.reset();
             a.speed = 0.0f;
             a.player.speed = 0.0f;
-            for (int c = 0; c < 24; ++c) {
+            for (int c = 0; c < kMaxChips; ++c) {
                 a.chip_alpha[c] = exp_approach(a.chip_alpha[c], 0.0f, dt, 0.06f);
                 a.chip_slide[c] = exp_approach(a.chip_slide[c], 0.0f, dt, 0.07f);
             }

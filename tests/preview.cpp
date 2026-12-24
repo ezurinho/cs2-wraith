@@ -357,6 +357,11 @@ int main(int argc, char** argv) {
     bool hurt = false;
     bool tagged = false;
     bool fps = false;
+    bool duck = false;
+    bool buying = false;
+    bool zone = false;
+    bool hostages = false;
+    bool warmup = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -513,6 +518,18 @@ int main(int argc, char** argv) {
         else if (a == "--hurt") hurt = true;
         else if (a == "--tagged") tagged = true;
         else if (a == "--fps") fps = true;
+        else if (a == "--duck") duck = true;
+        else if (a == "--buying") buying = true;
+        else if (a == "--zone") zone = true;
+        else if (a == "--hostages") {
+            hostages = true;
+            radar = true;
+            radar_map = true;
+            radar_names = true;
+            radar_sites = true;
+            radar_fov = true;
+        }
+        else if (a == "--warmup") warmup = true;
         else out_path = a;
     }
 
@@ -533,6 +550,15 @@ int main(int argc, char** argv) {
         cfg.snapline = true;
         cfg.show_team = true;
     }
+    if (advanced) {
+        // 1.43.0: Advanced mode shows the full set of extras.
+        cfg.equipment = true;
+        cfg.armor_bar = true;
+        cfg.ammo_bar = true;
+        cfg.money = true;
+        cfg.ping = true;
+        cfg.show_team = true;
+    }
     if (alt || world || advanced || radar || radar_fixed || kit || look || spectators || weapons ||
         ammo || chips || flash_timer || walk || sound || death || spotted || areas || radar_health ||
         trails || nade_warning || last_seen || radar_square || focus_target || smoke_chip || refire ||
@@ -547,7 +573,8 @@ int main(int argc, char** argv) {
         team_utility || team_utility_none || round_damage || round_damage_speed ||
         round_end_damage || utility_stack || kill_feed || kill_feed_radar || you_died ||
         match_point || overtime || round_end_mvp || bomb_events || match_over || match_paused ||
-        timeout || hurt || tagged || fps) {
+        timeout || hurt || tagged || fps || burning || immune || bot_tag || domination || dropped ||
+        duck || buying || zone || hostages || warmup) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -669,6 +696,12 @@ int main(int argc, char** argv) {
     if (match_over || match_paused || timeout) cfg.round_hud = true;
     if (hurt || tagged) cfg.status_flags = true;
     if (fps) cfg.show_fps = true;
+    if (duck || buying || zone) cfg.status_flags = true;
+    if (hostages) {
+        cfg.hostages = true;
+        cfg.round_hud = true;
+    }
+    if (warmup) cfg.round_hud = true;
     if (round_end_mvp) {
         cfg.round_end = true;
         cfg.round_hud = true;
@@ -740,7 +773,8 @@ int main(int argc, char** argv) {
 
     Snapshot snap =
         idle ? Snapshot{} : make_scene(alt || radar || radar_fixed || radar_sites,
-                                       table || table_stats || table_rank || table_clan);
+                                       table || table_stats || table_rank || table_clan ||
+                                           advanced);
     if (defused) {
         snap.bomb.being_defused = false;
         snap.bomb.defused = true;
@@ -1003,6 +1037,21 @@ int main(int argc, char** argv) {
         snap.players[1].dominating_me = true;
         snap.players[3].dominated = true;
     }
+    if (duck) {
+        // 1.43.0: duck chip.
+        snap.players[0].ducking = true;
+        snap.players[2].ducking = true;
+    }
+    if (buying) {
+        // 1.43.0: buying chip.
+        snap.players[1].buying = true;
+        snap.players[3].buying = true;
+    }
+    if (zone) {
+        // 1.43.0: bomb zone chips.
+        snap.players[0].bomb_zone = 1;
+        snap.players[3].bomb_zone = 2;
+    }
     if (chips) {
         snap.players[1].stealth_reload = true;
         snap.players[2].reloading = true;
@@ -1181,6 +1230,27 @@ int main(int argc, char** argv) {
         snap.match.minimap_max_x = 3000.0f;
         snap.match.minimap_max_y = 1000.0f;
     }
+    if (hostages) {
+        // 1.43.0: three hostages with different states.
+        WorldEsp h1{};
+        h1.kind = WorldKind::Hostage;
+        h1.hostage_state = 0;
+        h1.origin = world_at(1450.0f, 560.0f, 20.0f);
+        snap.world[snap.world_count++] = h1;
+        WorldEsp h2{};
+        h2.kind = WorldKind::Hostage;
+        h2.hostage_state = 2;
+        h2.origin = world_at(1150.0f, 760.0f, 20.0f);
+        snap.world[snap.world_count++] = h2;
+        WorldEsp h3{};
+        h3.kind = WorldKind::Hostage;
+        h3.hostage_state = 3;
+        h3.origin = world_at(420.0f, 860.0f, 20.0f);
+        snap.world[snap.world_count++] = h3;
+        snap.match.have_hostages = true;
+        snap.match.hostages_remaining = 2;
+        snap.match.map_has_rescue_zone = true;
+    }
     if (radar || radar_fixed || radar_height || radar_sites || look || sound || death || areas ||
         smoke_chip || world || bullet_tracers || velocity || nade_predict) {
         scale_scene(snap, 1500.0f);
@@ -1261,7 +1331,7 @@ int main(int argc, char** argv) {
             p.shots_fired = 5;
         }
     }
-    if (round_hud || round_freeze) {
+    if (round_hud || round_freeze || warmup || hostages) {
         snap.match.valid = true;
         snap.match.round_number = 5;
         snap.match.score_t = 2;
@@ -1275,6 +1345,16 @@ int main(int argc, char** argv) {
         } else {
             snap.match.round_start = snap.curtime - 33.0f;
         }
+    }
+    if (warmup) {
+        // 1.43.0: warmup countdown in the round HUD.
+        snap.match.warmup = true;
+        snap.match.round_number = 0;
+        snap.match.have_warmup_end = true;
+        snap.match.warmup_end = snap.curtime + 42.0f;
+        snap.match.have_scores = true;
+        snap.match.score_t = 0;
+        snap.match.score_ct = 0;
     }
     if (round_end) {
         // 1.34.0: CT win by defuse, timer at 0:00.
@@ -1472,25 +1552,26 @@ int main(int argc, char** argv) {
         snap.players[4].plant_remaining = 1.2f;
     }
     EspAnimator anim;
+    const Config eff = effective_config(cfg);
     if (idle) {
-        for (int i = 0; i < 20; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+        for (int i = 0; i < 20; ++i) anim.update(snap, eff, kW, kH, 0.05f);
     } else {
-        for (int i = 0; i < 40; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+        for (int i = 0; i < 40; ++i) anim.update(snap, eff, kW, kH, 0.05f);
         if (round_end_mvp) {
             snap.players[1].mvps = 3;
             snap.players[1].mvp_reason = 1;
-            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 2; ++i) anim.update(snap, eff, kW, kH, 0.05f);
         }
         if (bomb_events) {
             snap.match.bomb_dropped = true;
-            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 2; ++i) anim.update(snap, eff, kW, kH, 0.05f);
             snap.match.bomb_dropped = false;
-            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 2; ++i) anim.update(snap, eff, kW, kH, 0.05f);
             snap.bomb.valid = true;
             snap.bomb.site = 0;
             snap.bomb.blow_time = snap.curtime + 35.0f;
             snap.bomb.timer_length = 40.0f;
-            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 2; ++i) anim.update(snap, eff, kW, kH, 0.05f);
         }
         if (bullet_tracers) {
             const int shooters[3] = {0, 3, 4};
@@ -1498,37 +1579,37 @@ int main(int argc, char** argv) {
         }
         if (sound) {
             snap.players[0].emit_sound_time = 100.0f;
-            for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 3; ++i) anim.update(snap, eff, kW, kH, 0.05f);
             snap.players[1].scoped = true;
-            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 2; ++i) anim.update(snap, eff, kW, kH, 0.05f);
             snap.players[3].reloading = true;
-            anim.update(snap, cfg, kW, kH, 0.016f);
+            anim.update(snap, eff, kW, kH, 0.016f);
         }
         if (sound_arrows) {
             snap.players[5].emit_sound_time = 100.0f;
             snap.players[6].scoped = true;
             snap.players[7].reloading = true;
             snap.players[8].shots_fired = 11;
-            for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.016f);
+            for (int i = 0; i < 3; ++i) anim.update(snap, eff, kW, kH, 0.016f);
         }
         if (heard_list) {
             snap.players[0].emit_sound_time = 1.0f;
-            for (int i = 0; i < 6; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 6; ++i) anim.update(snap, eff, kW, kH, 0.05f);
             snap.players[1].scoped = true;
-            for (int i = 0; i < 6; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 6; ++i) anim.update(snap, eff, kW, kH, 0.05f);
             snap.players[3].reloading = true;
-            for (int i = 0; i < 6; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 6; ++i) anim.update(snap, eff, kW, kH, 0.05f);
             snap.players[4].shots_fired = 1;
-            for (int i = 0; i < 2; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 2; ++i) anim.update(snap, eff, kW, kH, 0.05f);
         }
         if (legit_mode) {
             snap.players[0].emit_sound_time = 1.0f;
-            for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+            for (int i = 0; i < 3; ++i) anim.update(snap, eff, kW, kH, 0.05f);
         }
         snap.players[1].health = 23;  // a hit just landed: show the damage trail
-        for (int i = 0; i < 3; ++i) anim.update(snap, cfg, kW, kH, 0.016f);
+        for (int i = 0; i < 3; ++i) anim.update(snap, eff, kW, kH, 0.016f);
         snap.players[0].firing = true;
-        anim.update(snap, cfg, kW, kH, 0.016f);
+        anim.update(snap, eff, kW, kH, 0.016f);
     }
     if (speed || jump || round_damage_speed) {
         // 1.25.0: a 3 s speed graph and a few player speeds for the preview.
@@ -1605,7 +1686,7 @@ int main(int argc, char** argv) {
         d.killer_distance = 24.0f;
         d.killer_health = 41;
         snap.local_dead = d;
-        for (int i = 0; i < 10; ++i) anim.update(snap, cfg, kW, kH, 0.05f);
+        for (int i = 0; i < 10; ++i) anim.update(snap, eff, kW, kH, 0.05f);
     }
     if (event_log) {
         anim.event_count = 5;
@@ -1727,7 +1808,7 @@ int main(int argc, char** argv) {
             opt.update_ready = true;
         }
         if (fps) opt.fps = 60.0f;
-        render_scene(g, snap, effective_config(cfg), anim, opt, fonts);
+        render_scene(g, snap, eff, anim, opt, fonts);
 
         CLSID png{};
         if (get_encoder_clsid(L"image/png", &png) < 0) {

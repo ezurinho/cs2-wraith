@@ -102,6 +102,9 @@ OPTIONAL_FIELDS = {
         # 1.42.0: burning and gun game immunity chips.
         "m_fMolotovDamageTime",
         "m_bGunGameImmunity",
+        # 1.43.0: buy menu and bomb zone chips.
+        "m_bIsBuyMenuOpen",
+        "m_nWhichBombZone",
     ),
     # 1.42.0: bot tag from the controller SteamID (bots have SteamID 0).
     "CBasePlayerController": ("m_steamID",),
@@ -207,13 +210,20 @@ OPTIONAL_FIELDS = {
         "m_vMinimapMaxs",
         # 1.42.0: match start time for the match summary card.
         "m_flGameStartTime",
+        # 1.43.0: hostage count, rescue zone and warmup countdown.
+        "m_iHostagesRemaining",
+        "m_bMapHasRescueZone",
+        "m_fWarmupPeriodEnd",
     ),
     "C_CSPlayerResource": ("m_bombsiteCenterA", "m_bombsiteCenterB"),
     "C_Team": ("m_iScore",),
     # 1.40.0: half scores from the team entities.
     "C_CSTeam": ("m_scoreFirstHalf", "m_scoreSecondHalf", "m_scoreOvertime"),
     # 1.33.0: grenade velocity for landing prediction.
-    "C_BaseEntity": ("m_iTeamNum", "m_vecAbsVelocity"),
+    # 1.43.0: m_fFlags for the duck chip.
+    "C_BaseEntity": ("m_iTeamNum", "m_vecAbsVelocity", "m_fFlags"),
+    # 1.43.0: hostage state for hostage markers.
+    "C_Hostage": ("m_nHostageState",),
 }
 
 # Values that are pointers inside a sub-object, not schema fields. The bone

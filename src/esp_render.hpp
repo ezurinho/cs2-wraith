@@ -35,14 +35,15 @@ struct RenderOptions {
 // 1.5.0: GDI+ fonts kept alive across frames. Building a Font object is slow,
 // so the overlay and the preview create this once and pass it to every frame.
 struct RenderFonts {
-    Gdiplus::Font brand{L"Bahnschrift", 13.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
-    Gdiplus::Font name{L"Segoe UI", 12.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
-    Gdiplus::Font small_font{L"Segoe UI", 10.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
-    Gdiplus::Font chip{L"Segoe UI", 9.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
-    Gdiplus::Font header{L"Segoe UI", 11.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
-    Gdiplus::Font key{L"Segoe UI", 10.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
-    Gdiplus::Font mono{L"Consolas", 10.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
-    Gdiplus::Font bomb_label{L"Bahnschrift", 12.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    // 1.43.0: slightly bigger text for easier reading.
+    Gdiplus::Font brand{L"Bahnschrift", 14.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font name{L"Segoe UI", 13.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font small_font{L"Segoe UI", 11.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font chip{L"Segoe UI", 10.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font header{L"Segoe UI", 12.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font key{L"Segoe UI", 10.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font mono{L"Consolas", 10.5f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
+    Gdiplus::Font bomb_label{L"Bahnschrift", 13.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
     Gdiplus::Font bomb_time{L"Consolas", 22.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
     Gdiplus::Font banner{L"Bahnschrift", 30.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel};
 };
