@@ -234,6 +234,7 @@ void scale_scene(Snapshot& snap, float k) {
         }
     }
     for (int i = 0; i < snap.dead_count; ++i) scale_xy(snap.dead[i].origin);
+    for (int i = 0; i < snap.rescue.count && i < kMaxRescueZones; ++i) scale_xy(snap.rescue.pos[i]);
     snap.view.m[0] /= k;
     snap.view.m[5] /= k;
 }
@@ -363,6 +364,7 @@ int main(int argc, char** argv) {
     bool hostages = false;
     bool warmup = false;
     bool nade_thrower = false;
+    bool rescue_zones = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -535,6 +537,16 @@ int main(int argc, char** argv) {
             nade_thrower = true;
             radar = true;
         }
+        else if (a == "--rescue-zones") {
+            // 1.45.0: hostage rescue zones and hostage carriers.
+            rescue_zones = true;
+            hostages = true;
+            radar = true;
+            radar_map = true;
+            radar_names = true;
+            radar_sites = true;
+            radar_fov = true;
+        }
         else out_path = a;
     }
 
@@ -579,7 +591,7 @@ int main(int argc, char** argv) {
         round_end_damage || utility_stack || kill_feed || kill_feed_radar || you_died ||
         match_point || overtime || round_end_mvp || bomb_events || match_over || match_paused ||
         timeout || hurt || tagged || fps || burning || immune || bot_tag || domination || dropped ||
-        duck || buying || zone || hostages || warmup || nade_thrower) {
+        duck || buying || zone || hostages || warmup || nade_thrower || rescue_zones) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -712,6 +724,7 @@ int main(int argc, char** argv) {
         cfg.grenades = true;
         cfg.offscreen_arrows = true;
     }
+    if (rescue_zones) cfg.rescue_zones = true;
     if (round_end_mvp) {
         cfg.round_end = true;
         cfg.round_hud = true;
@@ -1251,6 +1264,10 @@ int main(int argc, char** argv) {
         h2.kind = WorldKind::Hostage;
         h2.hostage_state = 2;
         h2.origin = world_at(1150.0f, 760.0f, 20.0f);
+        // 1.45.0: the carried hostage shows who holds it.
+        h2.has_grabber = true;
+        h2.grabber_team = 3;
+        std::snprintf(h2.grabber, sizeof(h2.grabber), "Vitaliy");
         snap.world[snap.world_count++] = h2;
         WorldEsp h3{};
         h3.kind = WorldKind::Hostage;
@@ -1260,6 +1277,12 @@ int main(int argc, char** argv) {
         snap.match.have_hostages = true;
         snap.match.hostages_remaining = 2;
         snap.match.map_has_rescue_zone = true;
+    }
+    if (rescue_zones) {
+        // 1.45.0: two hostage rescue zone centers from the player manager.
+        snap.rescue.count = 2;
+        snap.rescue.pos[0] = world_at(640.0f, 460.0f, 30.0f);
+        snap.rescue.pos[1] = world_at(1580.0f, 880.0f, 30.0f);
     }
     if (nade_thrower) {
         // 1.44.0: grenades and fire with thrower names and team colors.

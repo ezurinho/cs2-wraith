@@ -5837,6 +5837,7 @@ __declspec(noinline) void test_simple_mode_round() {
     cfg.status_flags = true;
     cfg.bomb_marker = true;
     cfg.hostages = true;
+    cfg.rescue_zones = true;
     cfg.box = true;
     cfg.health_bar = true;
     cfg.name = true;
@@ -5845,16 +5846,18 @@ __declspec(noinline) void test_simple_mode_round() {
     cfg.bomb = true;
     const Config simple = effective_config(cfg);
     check(!simple.advanced_ui && !simple.skeleton && !simple.status_flags &&
-              !simple.bomb_marker && !simple.hostages,
-          "simple mode hides skeleton, chips, bomb marker and hostages");
+              !simple.bomb_marker && !simple.hostages && !simple.rescue_zones,
+          "simple mode hides skeleton, chips, bomb marker, hostages and rescue zones");
     check(simple.box && simple.health_bar && simple.name && simple.weapon && simple.distance &&
               simple.bomb,
           "simple mode keeps the core box, health, name, weapon, distance and bomb card");
-    check(cfg.skeleton && cfg.status_flags && cfg.bomb_marker && cfg.hostages,
+    check(cfg.skeleton && cfg.status_flags && cfg.bomb_marker && cfg.hostages &&
+              cfg.rescue_zones,
           "simple mode does not change the config");
     cfg.advanced_ui = true;
     const Config adv = effective_config(cfg);
-    check(adv.skeleton && adv.status_flags && adv.bomb_marker && adv.hostages,
+    check(adv.skeleton && adv.status_flags && adv.bomb_marker && adv.hostages &&
+              adv.rescue_zones,
           "advanced mode keeps every flag");
 }
 
@@ -6002,6 +6005,91 @@ __declspec(noinline) void test_nade_thrower_round() {
     fire.thrower_team = 3;
     std::snprintf(fire.thrower, sizeof(fire.thrower), "NiKo");
     check(world_thrower_text(fire) == L"by NiKo", "fire marker shows the enemy thrower");
+}
+
+// 1.45.0: hostage rescue zones, rescued flag and carrier name.
+__declspec(noinline) void test_rescue_zones_round() {
+    using namespace wraith;
+    Config cfg;
+    check(cfg.rescue_zones, "rescue_zones defaults on");
+    cfg.rescue_zones = true;
+    cfg.hostages = true;
+    const Config simple = effective_config(cfg);
+    check(!simple.rescue_zones && !simple.hostages, "simple mode hides rescue zones");
+    cfg.advanced_ui = true;
+    check(effective_config(cfg).rescue_zones, "advanced mode keeps rescue zones");
+
+    Vec3 p{};
+    check(!rescue_zone_valid(0, 0, 0, p), "zero rescue zone slot is ignored");
+    check(rescue_zone_valid(-1234, 567, -80, p) && p.x == -1234.0f && p.y == 567.0f &&
+              p.z == -80.0f,
+          "rescue zone ints convert to world units");
+    check(!rescue_zone_valid(200000, 0, 0, p), "out-of-range rescue zone is ignored");
+    check(!rescue_zone_valid(0, 0, -200000, p), "out-of-range rescue zone z is ignored");
+
+    check(std::wstring(world_label(WorldKind::RescueZone)) == L"RESCUE", "rescue zone label");
+    const Rgba rz = world_color(WorldKind::RescueZone);
+    check(rz.r == 86 && rz.g == 224 && rz.b == 122, "rescue zone color is green");
+    WorldEsp zone{};
+    zone.kind = WorldKind::RescueZone;
+    check(world_time_left(zone, 100.0f) == 0.0f && world_time_text(zone, 100.0f).empty(),
+          "rescue zone has no timer");
+    check(radar_world_visible(zone, cfg, true),
+          "rescue zone shows on the radar when rescue_zones is on");
+    cfg.rescue_zones = false;
+    check(!radar_world_visible(zone, cfg, true),
+          "rescue zone hides on the radar when rescue_zones is off");
+    cfg.rescue_zones = true;
+
+    WorldEsp h{};
+    h.kind = WorldKind::Hostage;
+    h.hostage_state = 0;
+    check(!hostage_carried(h), "idle hostage is not carried");
+    check(world_hostage_grabber_text(h).empty(), "no carrier text without a grabber");
+    h.hostage_state = 2;
+    h.has_grabber = true;
+    h.grabber_local = true;
+    h.grabber_team = 2;
+    std::snprintf(h.grabber, sizeof(h.grabber), "YOU");
+    check(hostage_carried(h), "carried hostage is carried");
+    check(world_hostage_grabber_text(h) == L"by you", "local carrier text");
+    const Rgba local_c = world_hostage_grabber_color(cfg, h);
+    check(local_c.r == 255 && local_c.g == 205 && local_c.b == 74, "local carrier is amber");
+    h.grabber_local = false;
+    h.grabber_team = 3;
+    h.grabber_teammate = false;
+    std::snprintf(h.grabber, sizeof(h.grabber), "s1mple");
+    check(world_hostage_grabber_text(h) == L"by s1mple", "enemy carrier text");
+    const Rgba enemy_c = world_hostage_grabber_color(cfg, h);
+    check(enemy_c.r == cfg.enemy_color.r && enemy_c.g == cfg.enemy_color.g &&
+              enemy_c.b == cfg.enemy_color.b,
+          "enemy carrier uses the enemy color");
+    h.grabber_team = 2;
+    h.grabber_teammate = true;
+    const Rgba team_c = world_hostage_grabber_color(cfg, h);
+    check(team_c.r == cfg.team_color.r && team_c.g == cfg.team_color.g &&
+              team_c.b == cfg.team_color.b,
+          "teammate carrier uses the team color");
+    h.grabber_team = 0;
+    h.grabber_teammate = false;
+    const Rgba muted = blend_color(cfg.text_color, Rgba{148, 158, 174, 255}, 0.55f);
+    const Rgba unknown_c = world_hostage_grabber_color(cfg, h);
+    check(unknown_c.r == muted.r && unknown_c.g == muted.g && unknown_c.b == muted.b,
+          "unknown carrier team is muted gray");
+    h.hostage_state = 1;
+    check(world_hostage_grabber_text(h) == L"by s1mple", "grabbed hostage shows the carrier");
+    h.hostage_state = 0;
+    check(world_hostage_grabber_text(h).empty(), "idle hostage hides the carrier");
+    h.hostage_state = 3;
+    check(world_hostage_grabber_text(h).empty(), "rescued hostage hides the carrier");
+    h.hostage_state = 4;
+    check(world_hostage_grabber_text(h).empty(), "dead hostage hides the carrier");
+    h.hostage_state = 2;
+    h.hostage_rescued = true;
+    check(world_hostage_grabber_text(h).empty(), "rescued flag hides the carrier");
+    h.hostage_rescued = false;
+    h.grabber[0] = '\0';
+    check(world_hostage_grabber_text(h).empty(), "empty carrier name shows no text");
 }
 
 }  // namespace
@@ -6183,6 +6271,11 @@ int main(int argc, char** argv) {
     check(off.haveWarmupEnd && off.warmupEnd > 0, "warmup end offset present");
     check(off.haveHostageState && off.hostageState > 0, "hostage state offset present");
     check(off.haveOwnerEntity && off.ownerEntity > 0, "owner entity offset present");
+    check(off.haveRescueZones && off.hostageRescueX > 0 && off.hostageRescueY > 0 &&
+              off.hostageRescueZ > 0,
+          "hostage rescue zone offsets present");
+    check(off.haveHostageRescued && off.hostageRescued > 0, "hostage rescued offset present");
+    check(off.haveHostageGrabber && off.hostageGrabber > 0, "hostage grabber offset present");
     // An offsets file without the optional fields still loads, features off.
     {
         std::ifstream src(offsets_path);
@@ -6685,6 +6778,35 @@ int main(int argc, char** argv) {
                       no_owner.haveGrenadeDetonateTime,
                   "missing owner entity loads with the thrower name off");
         }
+        {
+            const std::string no_rescue_text =
+                strip_field(original, "C_CSPlayerResource.m_hostageRescueX");
+            const auto no_rescue_path = tmp_dir / "no-rescue-zone-offsets.json";
+            std::ofstream(no_rescue_path) << no_rescue_text;
+            Offsets no_rescue;
+            check(no_rescue.load(no_rescue_path, soft_err) && !no_rescue.haveRescueZones &&
+                      no_rescue.haveHostageRescued,
+                  "missing rescue zone field loads with the rescue zones off");
+        }
+        {
+            const std::string no_rescued_text = strip_field(original, "C_Hostage.m_isRescued");
+            const auto no_rescued_path = tmp_dir / "no-hostage-rescued-offsets.json";
+            std::ofstream(no_rescued_path) << no_rescued_text;
+            Offsets no_rescued;
+            check(no_rescued.load(no_rescued_path, soft_err) && !no_rescued.haveHostageRescued &&
+                      no_rescued.haveHostageGrabber,
+                  "missing hostage rescued flag loads with the rescued override off");
+        }
+        {
+            const std::string no_grabber_text =
+                strip_field(original, "C_Hostage.m_hHostageGrabber");
+            const auto no_grabber_path = tmp_dir / "no-hostage-grabber-offsets.json";
+            std::ofstream(no_grabber_path) << no_grabber_text;
+            Offsets no_grabber;
+            check(no_grabber.load(no_grabber_path, soft_err) && !no_grabber.haveHostageGrabber &&
+                      no_grabber.haveHostageRescued,
+                  "missing hostage grabber loads with the carrier name off");
+        }
 
         std::string none_text = original;
         for (const char* key : {"C_CSPlayerPawn.m_flFlashDuration", "C_CSPlayerPawn.m_bIsScoped",
@@ -6785,7 +6907,12 @@ int main(int argc, char** argv) {
                                 "C_CSGameRules.m_bMapHasRescueZone",
                                 "C_CSGameRules.m_fWarmupPeriodEnd",
                                 "C_Hostage.m_nHostageState",
-                                "C_BaseEntity.m_hOwnerEntity"}) {
+                                "C_BaseEntity.m_hOwnerEntity",
+                                "C_CSPlayerResource.m_hostageRescueX",
+                                "C_CSPlayerResource.m_hostageRescueY",
+                                "C_CSPlayerResource.m_hostageRescueZ",
+                                "C_Hostage.m_isRescued",
+                                "C_Hostage.m_hHostageGrabber"}) {
             none_text = strip_field(none_text, key);
         }
         {
@@ -6834,7 +6961,8 @@ int main(int argc, char** argv) {
                   !none.haveGameStartTime && !none.haveCompetitiveWins &&
                   !none.havePawnFlags && !none.haveBuyMenuOpen && !none.haveWhichBombZone &&
                   !none.haveHostagesRemaining && !none.haveMapHasRescueZone &&
-                  !none.haveWarmupEnd && !none.haveHostageState && !none.haveOwnerEntity,
+                  !none.haveWarmupEnd && !none.haveHostageState && !none.haveOwnerEntity &&
+                  !none.haveRescueZones && !none.haveHostageRescued && !none.haveHostageGrabber,
               "all optional fields absent loads with features off");
         check(none.pawnHealth == off.pawnHealth && none.entityStride == off.entityStride,
               "core fields still load without optional fields");
@@ -7569,6 +7697,7 @@ int main(int argc, char** argv) {
     test_simple_mode_round();
     test_hostage_warmup_round();
     test_nade_thrower_round();
+    test_rescue_zones_round();
 
     // ---- world to screen ----
     {
@@ -7689,6 +7818,7 @@ int main(int argc, char** argv) {
         cfg.radar_map = true;
         cfg.hostages = false;
         cfg.nade_thrower = false;
+        cfg.rescue_zones = false;
         cfg.advanced_ui = true;
         cfg.mode_key = "F6";
         cfg.toggle_key = "F7";
@@ -7757,6 +7887,7 @@ int main(int argc, char** argv) {
         check(loaded.match_summary, "1.40.0 flags round-trip");
         check(loaded.radar_map, "1.41.0 flags round-trip");
         check(!loaded.hostages && !loaded.nade_thrower, "1.43.0 and 1.44.0 flags round-trip");
+        check(!loaded.rescue_zones, "1.45.0 rescue_zones flag round-trips");
         Config defaults2;
         check(defaults2.bomb_marker && defaults2.grenades && defaults2.offscreen_arrows,
               "1.8.0 flags default on");
@@ -7804,6 +7935,7 @@ int main(int argc, char** argv) {
         check(!defaults2.match_summary, "1.40.0 flags default off");
         check(!defaults2.radar_map, "1.41.0 flags default off");
         check(defaults2.hostages && defaults2.nade_thrower, "1.43.0 and 1.44.0 flags default on");
+        check(defaults2.rescue_zones, "1.45.0 rescue_zones flag defaults on");
         check(loaded.advanced_ui && loaded.mode_key == "F6", "1.8.0 mode round-trips");
         check(!defaults2.advanced_ui && defaults2.mode_key == "F7", "simple mode and F7 by default");
         check(loaded.toggle_key == "F7" && loaded.update_key == "F11", "key round-trips");
@@ -7937,6 +8069,9 @@ int main(int argc, char** argv) {
         std::ofstream(tmp_dir / "bad-nade-thrower.json") << "{\"nade_thrower\": \"yes\"}";
         check(!refused.load(tmp_dir / "bad-nade-thrower.json", cerr),
               "non-bool nade_thrower rejected");
+        std::ofstream(tmp_dir / "bad-rescue-zones.json") << "{\"rescue_zones\": \"yes\"}";
+        check(!refused.load(tmp_dir / "bad-rescue-zones.json", cerr),
+              "non-bool rescue_zones rejected");
         std::ofstream(tmp_dir / "bad-config5.json") << "[1, 2, 3]";
         check(!refused.load(tmp_dir / "bad-config5.json", cerr), "non-object config root rejected");
         std::ofstream(tmp_dir / "bad-config6.json") << "{\"render_fps\": 29}";
@@ -8190,16 +8325,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.44.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.44.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.45.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.44.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.45.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -8232,13 +8367,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.44.0",
-                  ("check_and_stage stages 1.44.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.45.0",
+                  ("check_and_stage stages 1.45.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.44.0", "staged_update_version reads 1.44.0");
+            check(staged_update_version(stage_dir) == "1.45.0", "staged_update_version reads 1.45.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.44.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.45.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -8392,7 +8527,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.44.0";
+            uopt.current_version = "1.45.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -8404,7 +8539,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.45.0";
+            uopt.current_version = "1.46.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -8421,13 +8556,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.44.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.45.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.44.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -8436,39 +8571,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.44.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.44.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.44.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.46.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.44.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.44.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.44.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

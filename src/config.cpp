@@ -289,6 +289,7 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
         read_bool(j, "match_summary", next.match_summary) &&          // 1.40.0
         read_bool(j, "hostages", next.hostages) &&                    // 1.43.0
         read_bool(j, "nade_thrower", next.nade_thrower) &&            // 1.44.0
+        read_bool(j, "rescue_zones", next.rescue_zones) &&            // 1.45.0
         read_bool(j, "status_flags", next.status_flags) &&  // 1.1.0
         read_bool(j, "firing_dot", next.firing_dot) &&      // 1.1.0
         read_bool(j, "animations", next.animations) &&      // 1.2.0
@@ -441,6 +442,7 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"match_summary", match_summary},        // 1.40.0
         {"hostages", hostages},                  // 1.43.0
         {"nade_thrower", nade_thrower},          // 1.44.0
+        {"rescue_zones", rescue_zones},          // 1.45.0
         {"radar_size", radar_size},              // 1.11.0
         {"status_flags", status_flags},  // 1.1.0
         {"firing_dot", firing_dot},      // 1.1.0

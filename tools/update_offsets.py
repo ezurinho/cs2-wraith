@@ -215,7 +215,14 @@ OPTIONAL_FIELDS = {
         "m_bMapHasRescueZone",
         "m_fWarmupPeriodEnd",
     ),
-    "C_CSPlayerResource": ("m_bombsiteCenterA", "m_bombsiteCenterB"),
+    # 1.45.0: hostage rescue zone centers (int32[4] each).
+    "C_CSPlayerResource": (
+        "m_bombsiteCenterA",
+        "m_bombsiteCenterB",
+        "m_hostageRescueX",
+        "m_hostageRescueY",
+        "m_hostageRescueZ",
+    ),
     "C_Team": ("m_iScore",),
     # 1.40.0: half scores from the team entities.
     "C_CSTeam": ("m_scoreFirstHalf", "m_scoreSecondHalf", "m_scoreOvertime"),
@@ -224,7 +231,8 @@ OPTIONAL_FIELDS = {
     # 1.44.0: m_hOwnerEntity for the grenade and fire thrower name.
     "C_BaseEntity": ("m_iTeamNum", "m_vecAbsVelocity", "m_fFlags", "m_hOwnerEntity"),
     # 1.43.0: hostage state for hostage markers.
-    "C_Hostage": ("m_nHostageState",),
+    # 1.45.0: rescued flag and carrier pawn for hostage markers.
+    "C_Hostage": ("m_nHostageState", "m_isRescued", "m_hHostageGrabber"),
 }
 
 # Values that are pointers inside a sub-object, not schema fields. The bone

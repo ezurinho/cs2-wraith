@@ -506,6 +506,29 @@ void read_match_extra(const Process& proc, const Offsets& off, const WorldCache&
                 out.sites.have_b = true;
             }
         }
+        // 1.45.0: hostage rescue zone centers (int32[4] each). Unused slots
+        // are all zero; duplicates are kept out.
+        if (off.haveRescueZones) {
+            int32_t rx[kMaxRescueZones]{};
+            int32_t ry[kMaxRescueZones]{};
+            int32_t rz[kMaxRescueZones]{};
+            if (proc.read_raw(cache.player_manager + off.hostageRescueX, rx, sizeof(rx)) &&
+                proc.read_raw(cache.player_manager + off.hostageRescueY, ry, sizeof(ry)) &&
+                proc.read_raw(cache.player_manager + off.hostageRescueZ, rz, sizeof(rz))) {
+                for (int i = 0; i < kMaxRescueZones; ++i) {
+                    Vec3 p{};
+                    if (!rescue_zone_valid(rx[i], ry[i], rz[i], p)) continue;
+                    bool dup = false;
+                    for (int k = 0; k < out.rescue.count; ++k) {
+                        if (distance_3d(out.rescue.pos[k], p) < 1.0f) {
+                            dup = true;
+                            break;
+                        }
+                    }
+                    if (!dup) out.rescue.pos[out.rescue.count++] = p;
+                }
+            }
+        }
     }
     if (off.haveTeamScore && cache.team_t != 0 && cache.team_ct != 0) {
         int st = 0;
@@ -553,6 +576,51 @@ void read_match_extra(const Process& proc, const Offsets& off, const WorldCache&
     }
 }
 
+// 1.45.0: a pawn handle resolved to a player. Shared by the grenade thrower
+// and the hostage carrier.
+struct PawnRef {
+    bool found = false;
+    bool local = false;
+    bool teammate = false;
+    int team = 0;
+    char name[48]{};
+};
+
+PawnRef resolve_pawn_ref(const Process& proc, uintptr_t entity_list, const Offsets& off,
+                         uintptr_t handle_addr, const Snapshot& out,
+                         const uintptr_t* controllers, const uintptr_t* pawns, const int* teams,
+                         uintptr_t local_pawn) {
+    PawnRef r{};
+    uint32_t handle = 0;
+    if (!proc.read(handle_addr, handle) || handle == 0 || handle == 0xFFFFFFFFu) return r;
+    const uintptr_t owner = resolve_handle(proc, entity_list, off, handle);
+    if (owner == 0) return r;
+    if (owner == local_pawn) {
+        r.found = true;
+        r.local = true;
+        r.team = out.local_team;
+        copy_text(out.local_name, r.name, sizeof(r.name));
+        return r;
+    }
+    for (int p = 0; p < kMaxPlayers; ++p) {
+        if (pawns[p] != owner) continue;
+        r.found = true;
+        r.team = teams[p];
+        r.teammate = (teams[p] == out.local_team && teams[p] > 1);
+        for (int k = 0; k < out.player_count; ++k) {
+            if (out.players[k].index == p) {
+                copy_text(out.players[k].name, r.name, sizeof(r.name));
+                return r;
+            }
+        }
+        if (controllers[p] != 0) {
+            read_player_name(proc, controllers[p], off, r.name, sizeof(r.name));
+        }
+        return r;
+    }
+    return r;
+}
+
 // 1.44.0: resolve a grenade or fire owner handle to a player and fill the
 // thrower name and team. The owner is the thrower's pawn
 // (C_BaseEntity::m_hOwnerEntity).
@@ -561,35 +629,14 @@ void read_world_thrower(const Process& proc, uintptr_t entity_list, const Offset
                         const uintptr_t* pawns, const int* teams, uintptr_t local_pawn,
                         WorldEsp& w) {
     if (!off.haveOwnerEntity) return;
-    uint32_t handle = 0;
-    if (!proc.read(entity + off.ownerEntity, handle) || handle == 0 || handle == 0xFFFFFFFFu) {
-        return;
-    }
-    const uintptr_t owner = resolve_handle(proc, entity_list, off, handle);
-    if (owner == 0) return;
-    if (owner == local_pawn) {
-        w.has_thrower = true;
-        w.thrower_local = true;
-        w.thrower_team = out.local_team;
-        copy_text(out.local_name, w.thrower, sizeof(w.thrower));
-        return;
-    }
-    for (int p = 0; p < kMaxPlayers; ++p) {
-        if (pawns[p] != owner) continue;
-        w.has_thrower = true;
-        w.thrower_team = teams[p];
-        w.thrower_teammate = (teams[p] == out.local_team && teams[p] > 1);
-        for (int k = 0; k < out.player_count; ++k) {
-            if (out.players[k].index == p) {
-                copy_text(out.players[k].name, w.thrower, sizeof(w.thrower));
-                return;
-            }
-        }
-        if (controllers[p] != 0) {
-            read_player_name(proc, controllers[p], off, w.thrower, sizeof(w.thrower));
-        }
-        return;
-    }
+    const PawnRef r = resolve_pawn_ref(proc, entity_list, off, entity + off.ownerEntity, out,
+                                       controllers, pawns, teams, local_pawn);
+    if (!r.found) return;
+    w.has_thrower = true;
+    w.thrower_local = r.local;
+    w.thrower_teammate = r.teammate;
+    w.thrower_team = r.team;
+    copy_text(r.name, w.thrower, sizeof(w.thrower));
 }
 
 void read_world_entities(const Process& proc, uintptr_t entity_list, const Offsets& off,
@@ -705,8 +752,30 @@ void read_world_entities(const Process& proc, uintptr_t entity_list, const Offse
                         w.hostage_state = state;
                     }
                 }
+                // 1.45.0: rescued flag and carrier for hostage markers.
+                if (off.haveHostageRescued) {
+                    uint8_t rescued = 0;
+                    if (proc.read(e.addr + off.hostageRescued, rescued)) {
+                        w.hostage_rescued = rescued != 0;
+                        if (w.hostage_rescued) w.hostage_state = 3;
+                    }
+                }
+                if (off.haveHostageGrabber) {
+                    const PawnRef r =
+                        resolve_pawn_ref(proc, entity_list, off, e.addr + off.hostageGrabber, out,
+                                         controllers, pawns, teams, local_pawn);
+                    if (r.found) {
+                        w.has_grabber = true;
+                        w.grabber_local = r.local;
+                        w.grabber_teammate = r.teammate;
+                        w.grabber_team = r.team;
+                        copy_text(r.name, w.grabber, sizeof(w.grabber));
+                    }
+                }
                 break;
             }
+            case WorldKind::RescueZone:
+                break;
         }
         out.world[out.world_count++] = w;
     }

@@ -15,6 +15,7 @@ namespace wraith {
 constexpr int kMaxPlayers = 64;
 constexpr int kBoneCount = 24;
 constexpr int kMaxWorldEsp = 32;
+constexpr int kMaxRescueZones = 4;  // 1.45.0: C_CSPlayerResource rescue zone slots
 constexpr int kMaxSpectators = 8;
 constexpr uint16_t kC4ItemIndex = 49;
 // 1.30.0: equipment bits for the icon row under the box.
@@ -66,6 +67,20 @@ constexpr float kSmokeRadius = 144.0f;        // 1.16.0: smoke sphere radius in 
 
 // 1.16.0: fire radius in game units. 0 = molotov, 1 = incendiary.
 inline float fire_radius(int type) { return type == 1 ? 110.0f : 150.0f; }
+
+// 1.45.0: hostage rescue zone center from the player manager int32[4] arrays.
+// Unused slots are all zero; out-of-range values are ignored.
+inline bool rescue_zone_valid(int32_t x, int32_t y, int32_t z, Vec3& out) {
+    if (x == 0 && y == 0 && z == 0) return false;
+    const Vec3 p{static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+        std::fabs(p.x) > 100000.0f || std::fabs(p.y) > 100000.0f ||
+        std::fabs(p.z) > 100000.0f) {
+        return false;
+    }
+    out = p;
+    return true;
+}
 
 // 1.12.0: weapon group for the small icons in the info pill and on dropped
 // weapon markers.
@@ -165,7 +180,7 @@ struct BombEsp {
 // and the dropped C4. 1.9.0 adds the dropped defuse kit. 1.11.0 adds dropped
 // weapons. 1.43.0 adds hostages.
 enum class WorldKind : uint8_t {
-    Smoke, Flash, HE, Molotov, Decoy, Fire, DroppedC4, DefuseKit, Weapon, Hostage
+    Smoke, Flash, HE, Molotov, Decoy, Fire, DroppedC4, DefuseKit, Weapon, Hostage, RescueZone
 };
 
 struct WorldEsp {
@@ -194,6 +209,20 @@ struct WorldEsp {
     bool thrower_teammate = false;
     int thrower_team = 0;
     char thrower[48]{};
+    // 1.45.0: hostage rescued flag and carrier for hostage markers.
+    bool hostage_rescued = false;
+    bool has_grabber = false;
+    bool grabber_local = false;
+    bool grabber_teammate = false;
+    int grabber_team = 0;
+    char grabber[48]{};
+};
+
+// 1.45.0: hostage rescue zone centers from C_CSPlayerResource. The game
+// stores up to four rescue zones as int world coordinates.
+struct RescueZones {
+    int count = 0;
+    Vec3 pos[kMaxRescueZones]{};
 };
 
 // 1.15.0: a dead player marker at the spot where they died.
@@ -340,6 +369,7 @@ struct Snapshot {
     int local_team = 0;
     MatchInfo match{};            // 1.28.0: round HUD state
     MapSites sites{};             // 1.28.0: bombsite centers for the radar
+    RescueZones rescue{};         // 1.45.0: hostage rescue zone centers
     WindowRect window{};  // 1.4.0: CS2 client area in virtual screen pixels
     BombEsp bomb{};
     PlayerEsp players[kMaxPlayers]{};

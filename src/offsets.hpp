@@ -288,6 +288,16 @@ struct Offsets {
     // 1.44.0: optional field — grenade and fire thrower for the thrower name.
     bool haveOwnerEntity = false;
     uint32_t ownerEntity = 0;
+    // 1.45.0: optional fields — hostage rescue zones, rescued flag and carrier.
+    // All three rescue arrays are needed; a dump with only one turns it off.
+    bool haveRescueZones = false;
+    uint32_t hostageRescueX = 0;
+    uint32_t hostageRescueY = 0;
+    uint32_t hostageRescueZ = 0;
+    bool haveHostageRescued = false;
+    uint32_t hostageRescued = 0;
+    bool haveHostageGrabber = false;
+    uint32_t hostageGrabber = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

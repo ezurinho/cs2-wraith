@@ -101,6 +101,7 @@ struct Config {
     bool match_summary = false;    // 1.40.0: match summary card at match over (Advanced)
     bool hostages = true;          // 1.43.0: hostage markers and HOSTAGES status (Advanced)
     bool nade_thrower = true;      // 1.44.0: thrower name on grenade and fire markers (Advanced)
+    bool rescue_zones = true;      // 1.45.0: hostage rescue zone markers on screen, radar and map (Advanced)
     bool status_flags = true;   // 1.1.0: flashed / scoped / defusing / C4 chips
     bool firing_dot = true;     // 1.1.0: dot that lights while shots_fired rises
     bool animations = true;     // 1.2.0: fades, bar smoothing, firing glow, pulse

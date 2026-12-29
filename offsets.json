@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-29T06:27:52Z",
+  "generated_utc": "2026-12-29T17:53:46Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -149,6 +149,9 @@
     "C_CSGameRules.m_fWarmupPeriodEnd": 68,
     "C_CSPlayerResource.m_bombsiteCenterA": 1608,
     "C_CSPlayerResource.m_bombsiteCenterB": 1620,
+    "C_CSPlayerResource.m_hostageRescueX": 1632,
+    "C_CSPlayerResource.m_hostageRescueY": 1648,
+    "C_CSPlayerResource.m_hostageRescueZ": 1664,
     "C_Team.m_iScore": 1584,
     "C_CSTeam.m_scoreFirstHalf": 2240,
     "C_CSTeam.m_scoreSecondHalf": 2244,
@@ -157,7 +160,9 @@
     "C_BaseEntity.m_vecAbsVelocity": 1016,
     "C_BaseEntity.m_fFlags": 1012,
     "C_BaseEntity.m_hOwnerEntity": 1312,
-    "C_Hostage.m_nHostageState": 4920
+    "C_Hostage.m_nHostageState": 4920,
+    "C_Hostage.m_isRescued": 4916,
+    "C_Hostage.m_hHostageGrabber": 4928
   },
   "relative": {
     "model_state_bones": 128,

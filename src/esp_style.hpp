@@ -88,6 +88,7 @@ inline Config effective_config(const Config& cfg) {
     out.radar_map = false;         // 1.41.0
     out.hostages = false;          // 1.43.0
     out.nade_thrower = false;      // 1.44.0
+    out.rescue_zones = false;      // 1.45.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -1241,6 +1242,7 @@ inline const wchar_t* world_label(WorldKind kind) {
         case WorldKind::DefuseKit: return L"KIT";
         case WorldKind::Weapon: return L"WEAPON";
         case WorldKind::Hostage: return L"HOSTAGE";
+        case WorldKind::RescueZone: return L"RESCUE";
     }
     return L"";
 }
@@ -1275,6 +1277,7 @@ inline Rgba world_color(WorldKind kind) {
         case WorldKind::DefuseKit: return Rgba{86, 224, 200, 255};
         case WorldKind::Weapon: return Rgba{196, 208, 224, 255};
         case WorldKind::Hostage: return Rgba{255, 205, 74, 255};
+        case WorldKind::RescueZone: return Rgba{86, 224, 122, 255};
     }
     return Rgba{255, 255, 255, 255};
 }
@@ -1289,14 +1292,41 @@ inline std::wstring world_thrower_text(const WorldEsp& w) {
     return L"by " + name;
 }
 
+// 1.45.0: color for a linked player (thrower or hostage carrier): amber for
+// you, team color for a teammate, enemy color for an enemy, muted gray when
+// the team is unknown.
+inline Rgba linked_player_color(const Config& cfg, bool local, int team, bool teammate) {
+    if (local) return Rgba{255, 205, 74, 255};
+    if (team == 2 || team == 3) {
+        return teammate ? cfg.team_color : cfg.enemy_color;
+    }
+    return blend_color(cfg.text_color, Rgba{148, 158, 174, 255}, 0.55f);
+}
+
 // 1.44.0: thrower color: amber for you, team color for a teammate, enemy
 // color for an enemy, muted gray when the team is unknown.
 inline Rgba world_thrower_color(const Config& cfg, const WorldEsp& w) {
-    if (w.thrower_local) return Rgba{255, 205, 74, 255};
-    if (w.thrower_team == 2 || w.thrower_team == 3) {
-        return w.thrower_teammate ? cfg.team_color : cfg.enemy_color;
-    }
-    return blend_color(cfg.text_color, Rgba{148, 158, 174, 255}, 0.55f);
+    return linked_player_color(cfg, w.thrower_local, w.thrower_team, w.thrower_teammate);
+}
+
+// 1.45.0: true when a hostage is grabbed or carried by a player.
+inline bool hostage_carried(const WorldEsp& w) {
+    if (w.hostage_rescued) return false;
+    return w.hostage_state == 1 || w.hostage_state == 2;
+}
+
+// 1.45.0: carrier name for a hostage marker, e.g. "by s1mple" or "by you".
+// Empty when the hostage is not carried or the game gives no carrier.
+inline std::wstring world_hostage_grabber_text(const WorldEsp& w) {
+    if (!w.has_grabber || !hostage_carried(w)) return L"";
+    if (w.grabber_local) return L"by you";
+    std::wstring name = widen_ascii(w.grabber);
+    if (name.empty()) return L"";
+    return L"by " + name;
+}
+
+inline Rgba world_hostage_grabber_color(const Config& cfg, const WorldEsp& w) {
+    return linked_player_color(cfg, w.grabber_local, w.grabber_team, w.grabber_teammate);
 }
 
 inline constexpr float kSmokeLifetime = 18.0f;
@@ -1306,7 +1336,8 @@ inline constexpr float kGameTickRate = 64.0f;
 // started; projectiles use the detonate time.
 inline float world_time_left(const WorldEsp& w, float curtime) {
     if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit ||
-        w.kind == WorldKind::Weapon || w.kind == WorldKind::Hostage) {
+        w.kind == WorldKind::Weapon || w.kind == WorldKind::Hostage ||
+        w.kind == WorldKind::RescueZone) {
         return 0.0f;
     }
     if (w.kind == WorldKind::Smoke && w.active_effect && w.effect_tick > 0) {
@@ -1350,7 +1381,8 @@ inline bool smoke_between(const Snapshot& snap, const Vec3& from, const Vec3& to
 
 inline std::wstring world_time_text(const WorldEsp& w, float curtime) {
     if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit ||
-        w.kind == WorldKind::Weapon || w.kind == WorldKind::Hostage) {
+        w.kind == WorldKind::Weapon || w.kind == WorldKind::Hostage ||
+        w.kind == WorldKind::RescueZone) {
         return L"";
     }
     wchar_t buf[32]{};
@@ -1935,6 +1967,7 @@ inline bool radar_world_visible(const WorldEsp& w, const Config& cfg, bool bomb_
         case WorldKind::DroppedC4: return cfg.bomb && cfg.bomb_marker && !bomb_planted;
         case WorldKind::Weapon: return cfg.weapons;
         case WorldKind::Hostage: return cfg.hostages;
+        case WorldKind::RescueZone: return cfg.rescue_zones;
         default: return cfg.grenades;
     }
 }

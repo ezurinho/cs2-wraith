@@ -719,6 +719,14 @@ void draw_world_icon(Graphics& g, WorldKind kind, float cx, float cy, float r, c
             draw_chip_icon(g, 20, cx, cy, r, color, alpha);
             break;
         }
+        case WorldKind::RescueZone: {
+            // 1.45.0: small flag on a pole for a hostage rescue zone.
+            g.DrawLine(&pen, cx - r * 0.45f, cy - r, cx - r * 0.45f, cy + r);
+            PointF flag[3] = {PointF(cx - r * 0.45f, cy - r), PointF(cx + r * 0.85f, cy - r * 0.52f),
+                              PointF(cx - r * 0.45f, cy - r * 0.05f)};
+            g.FillPolygon(&br, flag, 3);
+            break;
+        }
     }
 }
 
@@ -2375,6 +2383,25 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
         if (snap.sites.have_b) draw_site(snap.sites.b, L"B", Rgba{111, 211, 255, 255});
     }
 
+    // 1.45.0: hostage rescue zone badges from the player manager.
+    if (cfg.rescue_zones) {
+        const Rgba rz_color = world_color(WorldKind::RescueZone);
+        for (int i = 0; i < snap.rescue.count && i < kMaxRescueZones; ++i) {
+            const RadarPoint rp = radar_view_point(view, snap.rescue.pos[i]);
+            if (!rp.show) continue;
+            const float sa = alpha * (rp.clamped ? 0.55f : 0.90f);
+            const float sr = 6.4f;
+            SolidBrush fill(rgba(Rgba{10, 12, 17, 255}, sa * 0.78f));
+            g.FillEllipse(&fill, rp.x - sr, rp.y - sr, sr * 2.0f, sr * 2.0f);
+            Pen pen(rgba(rz_color, sa * 0.85f), 1.2f);
+            g.DrawEllipse(&pen, rp.x - sr, rp.y - sr, sr * 2.0f, sr * 2.0f);
+            draw_text(g, L"R", fonts.chip, rgba(rz_color, sa),
+                      EspRect{rp.x - sr, rp.y - sr, sr * 2.0f, sr * 2.0f}, StringAlignmentCenter,
+                      StringAlignmentCenter);
+            taken.push_back(EspRect{rp.x - sr, rp.y - sr, sr * 2.0f, sr * 2.0f});
+        }
+    }
+
     // Planted bomb: pulsing dot colored by state.
     if (cfg.bomb && snap.bomb.valid) {
         const RadarPoint rp = radar_view_point(view, snap.bomb.origin);
@@ -3928,10 +3955,12 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
                 }
                 wchar_t buf[32]{};
                 std::swprintf(buf, 32, L"%.0fm", units_to_meters(dist));
+                const std::wstring carrier = world_hostage_grabber_text(w);
+                const Rgba carrier_c = world_hostage_grabber_color(cfg, w);
                 draw_world_marker(g, fonts, pos.x, pos.y, w.kind,
                                   hostage_state_color(w.hostage_state), 1.0f,
                                   hostage_state_label(w.hostage_state), buf, anim.time,
-                                  cfg.animations, WeaponClass::None);
+                                  cfg.animations, WeaponClass::None, false, carrier, carrier_c);
                 continue;
             }
             if (w.kind == WorldKind::DroppedC4 || w.kind == WorldKind::DefuseKit ||
@@ -3980,6 +4009,22 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             draw_world_marker(g, fonts, pos.x, pos.y, w.kind, wc, 1.0f,
                               world_label(w.kind), world_time_text(w, snap.curtime), anim.time,
                               cfg.animations, WeaponClass::None, danger, thrower, thrower_c);
+        }
+    }
+
+    // 1.45.0: hostage rescue zones in the world, with their distance.
+    if (cfg.rescue_zones) {
+        const Rgba rz_color = world_color(WorldKind::RescueZone);
+        for (int i = 0; i < snap.rescue.count && i < kMaxRescueZones; ++i) {
+            const Vec3& rz = snap.rescue.pos[i];
+            const float dist = distance_3d(rz, snap.local_origin);
+            if (dist > cfg.max_distance) continue;
+            Vec2 pos{};
+            if (!snap.view.world_to_screen(Vec3{rz.x, rz.y, rz.z + 8.0f}, W, H, pos)) continue;
+            wchar_t buf[32]{};
+            std::swprintf(buf, 32, L"%.0fm", units_to_meters(dist));
+            draw_world_marker(g, fonts, pos.x, pos.y, WorldKind::RescueZone, rz_color, 1.0f,
+                              L"RESCUE", buf, anim.time, cfg.animations);
         }
     }
 

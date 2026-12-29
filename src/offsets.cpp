@@ -334,6 +334,16 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveHostageState = pullFieldOptional(fields, "C_Hostage.m_nHostageState", hostageState);
     // 1.44.0: optional field — grenade and fire thrower.
     haveOwnerEntity = pullFieldOptional(fields, "C_BaseEntity.m_hOwnerEntity", ownerEntity);
+    // 1.45.0: optional fields — hostage rescue zones, rescued flag and carrier.
+    const bool haveRescueX =
+        pullFieldOptional(fields, "C_CSPlayerResource.m_hostageRescueX", hostageRescueX);
+    const bool haveRescueY =
+        pullFieldOptional(fields, "C_CSPlayerResource.m_hostageRescueY", hostageRescueY);
+    const bool haveRescueZ =
+        pullFieldOptional(fields, "C_CSPlayerResource.m_hostageRescueZ", hostageRescueZ);
+    haveRescueZones = haveRescueX && haveRescueY && haveRescueZ;
+    haveHostageRescued = pullFieldOptional(fields, "C_Hostage.m_isRescued", hostageRescued);
+    haveHostageGrabber = pullFieldOptional(fields, "C_Hostage.m_hHostageGrabber", hostageGrabber);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||
