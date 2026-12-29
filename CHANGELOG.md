@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.47.0
+
+- Repo agent round 2: sharper checks, three new actions and better learning.
+  - OBSERVE runs 14 checks now. New checks: `research_docs` (every
+    `docs/research/<version>.md` has the right heading and enough text),
+    `changelog_order` (versions go down and every section has a clean
+    selftest line), `readme_agent_flags` (the README Repo agent section lists
+    every `--agent-*` flag from `src/main.cpp`), `readme_agent_example` (the
+    README example agent line has the report format and the current selftest
+    count) and `memory_health` (the memory file is valid JSON with consistent
+    counts, known action kinds and valid cooldown times). Observation is
+    faster: it reads only the first 16 KB of the vendored JSON header for the
+    version and scans docs with a plain word pass, and it reports `observe_ms`.
+  - New actions: `sync_readme_agent_flags` adds the missing flag line to the
+    README Repo agent section, `sync_readme_agent_example` updates the
+    selftest count in the README example line, and `repair_memory` cleans an
+    inconsistent `agent-memory.json` (recounts tries, drops unknown kinds and
+    duplicate or half blocks, adds missing cooldowns, trims history to 200).
+  - Better learning: per-target stats (`contexts`) blend with the kind rate
+    and a recency-weighted rate (decay 0.8 over the newest 20 results) that
+    reacts faster to recent wins and losses. A failure streak is stored per
+    kind and per target and resets on a success; another action's success
+    does not reset it. A blocked action waits 30 minutes before one retry
+    probe and each failed probe doubles the wait up to 24 hours. When the top
+    ranked action is blocked, the cycle explores the next ranked action and
+    records it. Status shows per-kind confidence (`tries / (tries + 2)`),
+    streaks, per-target stats, cooldowns and the last observation. Even when
+    there is nothing to do, the cycle saves the last observation in memory.
+- README: the Repo agent section lists all CLI flags and the new checks and
+  actions. `docs/research/1.47.0.md` added.
+- Selftest: 2248 checks, 0 failures.
+
 ## 1.46.0
 
 - New repo agent (`src/agent.hpp` and `src/agent.cpp`): a small rule-based

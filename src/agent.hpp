@@ -4,6 +4,10 @@
 // OBSERVE the repo, DECIDE with rules, ACT with safe fixes, LEARN from the
 // result. No LLM, no network, no game process. Shared interface with the
 // other ezurinho repos: observe, decide, act, learn, run_cycle, status.
+// 1.47.0: context-aware and recency-weighted rates, failure streaks that
+// reset on success, cooldown before retrying a blocked action, exploration
+// of the next ranked action, per-kind confidence in status, memory health
+// check and repair, and README truth checks for the agent flags and example.
 
 #include <filesystem>
 #include <map>
@@ -57,6 +61,7 @@ struct AgentObservation {
     int changelog_failures = 0;
     int readme_selftest = 0;
     std::string offsets_generated_utc;
+    double observe_ms = 0.0;
 };
 
 struct AgentCandidate {
@@ -75,6 +80,7 @@ struct AgentStats {
     int losses = 0;
     int tries = 0;
     std::string last;
+    int streak = 0;  // consecutive failures; reset on a success
 };
 
 struct AgentBlocked {
@@ -82,6 +88,8 @@ struct AgentBlocked {
     std::string context;
     int failures = 0;
     std::string since;
+    int cooldown_min = 0;         // wait before the next probe
+    std::string cooldown_until;   // ISO 8601 UTC
 };
 
 struct AgentHistoryEntry {
@@ -91,13 +99,23 @@ struct AgentHistoryEntry {
     double score = 0.0;
     bool ok = false;
     std::string detail;
+    bool explored = false;  // picked a lower-ranked action because the top one was blocked
+    bool probe = false;     // retried after a cooldown
+};
+
+struct AgentLastObserve {
+    std::string ts;
+    int checks_ok = 0;
+    int checks_total = 0;
 };
 
 struct AgentMemory {
     int version = 1;
     std::map<std::string, AgentStats> stats;
+    std::map<std::string, AgentStats> contexts;  // key: kind + "|" + context
     std::vector<AgentBlocked> blocked;
     std::vector<AgentHistoryEntry> history;
+    AgentLastObserve last_observe;
 };
 
 struct AgentActionResult {
@@ -124,6 +142,8 @@ struct AgentCycleReport {
     std::string report_line;
     std::filesystem::path memory_path;
     int skipped_blocked = 0;
+    bool explored = false;
+    bool retried_after_cooldown = false;
 };
 
 struct AgentStatus {
@@ -132,10 +152,17 @@ struct AgentStatus {
     int tries = 0;
     int blocked_count = 0;
     std::map<std::string, AgentStats> per_kind;
+    std::map<std::string, AgentStats> contexts;
     std::vector<AgentBlocked> blocked;
     bool has_last = false;
     AgentHistoryEntry last;
+    AgentLastObserve last_observe;
 };
+
+// Blocked actions wait this many minutes before one retry probe. Each failed
+// probe doubles the wait up to the max.
+inline constexpr int kAgentBlockCooldownMinutes = 30;
+inline constexpr int kAgentMaxCooldownMinutes = 1440;
 
 // Walks up from `start` to the folder with CMakeLists.txt and src/update.hpp.
 // Falls back to `start` when no repo root is found.
@@ -144,19 +171,34 @@ bool is_repo_root(const std::filesystem::path& dir);
 
 std::string agent_utc_now();
 
-// OBSERVE: real, cheap repo checks (no build, no game process).
+// OBSERVE: real, cheap repo checks (no build, no game process). memory_path
+// defaults to root / "agent-memory.json" for the memory health check.
 AgentObservation observe(const std::filesystem::path& root = std::filesystem::current_path(),
-                         const std::string& now = "");
+                         const std::string& now = "",
+                         const std::filesystem::path& memory_path = std::filesystem::path());
 
 // DECIDE: ranked actions. rate(kind) comes from the memory (Laplace prior 0.5).
 double agent_rate(const AgentMemory& memory, const std::string& kind);
+double agent_context_rate(const AgentMemory& memory, const std::string& kind,
+                          const std::string& context);
+double agent_recent_rate(const AgentMemory& memory, const std::string& kind,
+                         const std::string& context);
+double agent_effective_rate(const AgentMemory& memory, const std::string& kind,
+                            const std::string& context);
+double agent_confidence(const AgentStats& stats);
 double agent_hit_rate(const AgentMemory& memory);
 int agent_total_wins(const AgentMemory& memory);
 int agent_total_tries(const AgentMemory& memory);
+std::string agent_context_key(const std::string& kind, const std::string& context);
+bool agent_is_known_kind(const std::string& kind);
 std::vector<AgentCandidate> decide(const AgentObservation& observation,
                                    const AgentMemory& memory = AgentMemory{});
+// With an empty `now`, any block with 2 failures counts as blocked. With
+// `now`, a block whose cooldown has passed is open for one retry probe.
 bool agent_is_blocked(const AgentMemory& memory, const std::string& kind,
-                      const std::string& context);
+                      const std::string& context, const std::string& now = "");
+bool agent_has_block(const AgentMemory& memory, const std::string& kind,
+                     const std::string& context);
 
 // ACT: one safe, idempotent fix. dry_run computes the change without writing.
 AgentActionResult act(const AgentCandidate& candidate, const AgentOptions& options = AgentOptions{});
@@ -166,7 +208,8 @@ AgentMemory learn(const AgentCandidate& candidate, const AgentActionResult& resu
                   const std::filesystem::path& memory_path = "agent-memory.json",
                   const std::string& now = "");
 void apply_learning(AgentMemory& memory, const AgentCandidate& candidate,
-                    const AgentActionResult& result, const std::string& now);
+                    const AgentActionResult& result, const std::string& now,
+                    bool explored = false, bool probe = false);
 
 bool load_agent_memory(const std::filesystem::path& file, AgentMemory& out, std::string& err);
 bool save_agent_memory(const std::filesystem::path& file, const AgentMemory& memory,

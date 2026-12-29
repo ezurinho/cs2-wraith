@@ -1,33 +1,94 @@
 {
   "blocked": [],
+  "contexts": {
+    "sync_readme_agent_example|README.md": {
+      "last": "2026-12-29T23:14:26Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 1,
+      "wins": 1
+    },
+    "sync_readme_agent_flags|README.md": {
+      "last": "2026-12-29T23:14:21Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 1,
+      "wins": 1
+    }
+  },
   "history": [
     {
       "context": "README.md",
       "detail": "updated README.md version mentions to 1.46.0",
+      "explored": false,
       "kind": "sync_readme_version",
       "ok": true,
+      "probe": false,
       "score": 0.53125,
       "ts": "2026-12-29T21:33:50Z"
     },
     {
       "context": "README.md",
       "detail": "set README.md selftest count to 2192",
+      "explored": false,
       "kind": "sync_readme_selftest",
       "ok": true,
+      "probe": false,
       "score": 0.5,
       "ts": "2026-12-29T21:33:53Z"
+    },
+    {
+      "context": "README.md",
+      "detail": "added agent flags to README.md: --agent-memory, --agent-root",
+      "explored": false,
+      "kind": "sync_readme_agent_flags",
+      "ok": true,
+      "probe": false,
+      "score": 0.4375,
+      "ts": "2026-12-29T23:14:21Z"
+    },
+    {
+      "context": "README.md",
+      "detail": "set README agent example to 2248 checks",
+      "explored": false,
+      "kind": "sync_readme_agent_example",
+      "ok": true,
+      "probe": false,
+      "score": 0.40625,
+      "ts": "2026-12-29T23:14:26Z"
     }
   ],
+  "last_observe": {
+    "checks_ok": 14,
+    "checks_total": 14,
+    "ts": "2026-12-29T23:14:26Z"
+  },
   "stats": {
+    "sync_readme_agent_example": {
+      "last": "2026-12-29T23:14:26Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 1,
+      "wins": 1
+    },
+    "sync_readme_agent_flags": {
+      "last": "2026-12-29T23:14:21Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 1,
+      "wins": 1
+    },
     "sync_readme_selftest": {
       "last": "2026-12-29T21:33:53Z",
       "losses": 0,
+      "streak": 0,
       "tries": 1,
       "wins": 1
     },
     "sync_readme_version": {
       "last": "2026-12-29T21:33:50Z",
       "losses": 0,
+      "streak": 0,
       "tries": 1,
       "wins": 1
     }
