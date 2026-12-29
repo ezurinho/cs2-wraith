@@ -553,8 +553,48 @@ void read_match_extra(const Process& proc, const Offsets& off, const WorldCache&
     }
 }
 
-void read_world_entities(const Process& proc, const Offsets& off, const WorldCache& cache,
-                         Snapshot& out) {
+// 1.44.0: resolve a grenade or fire owner handle to a player and fill the
+// thrower name and team. The owner is the thrower's pawn
+// (C_BaseEntity::m_hOwnerEntity).
+void read_world_thrower(const Process& proc, uintptr_t entity_list, const Offsets& off,
+                        uintptr_t entity, const Snapshot& out, const uintptr_t* controllers,
+                        const uintptr_t* pawns, const int* teams, uintptr_t local_pawn,
+                        WorldEsp& w) {
+    if (!off.haveOwnerEntity) return;
+    uint32_t handle = 0;
+    if (!proc.read(entity + off.ownerEntity, handle) || handle == 0 || handle == 0xFFFFFFFFu) {
+        return;
+    }
+    const uintptr_t owner = resolve_handle(proc, entity_list, off, handle);
+    if (owner == 0) return;
+    if (owner == local_pawn) {
+        w.has_thrower = true;
+        w.thrower_local = true;
+        w.thrower_team = out.local_team;
+        copy_text(out.local_name, w.thrower, sizeof(w.thrower));
+        return;
+    }
+    for (int p = 0; p < kMaxPlayers; ++p) {
+        if (pawns[p] != owner) continue;
+        w.has_thrower = true;
+        w.thrower_team = teams[p];
+        w.thrower_teammate = (teams[p] == out.local_team && teams[p] > 1);
+        for (int k = 0; k < out.player_count; ++k) {
+            if (out.players[k].index == p) {
+                copy_text(out.players[k].name, w.thrower, sizeof(w.thrower));
+                return;
+            }
+        }
+        if (controllers[p] != 0) {
+            read_player_name(proc, controllers[p], off, w.thrower, sizeof(w.thrower));
+        }
+        return;
+    }
+}
+
+void read_world_entities(const Process& proc, uintptr_t entity_list, const Offsets& off,
+                         const WorldCache& cache, Snapshot& out, const uintptr_t* controllers,
+                         const uintptr_t* pawns, const int* teams, uintptr_t local_pawn) {
     for (int i = 0; i < cache.count && out.world_count < kMaxWorldEsp; ++i) {
         const auto& e = cache.entries[i];
         uintptr_t scene = 0;
@@ -586,6 +626,8 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
             case WorldKind::HE:
             case WorldKind::Molotov:
             case WorldKind::Decoy: {
+                read_world_thrower(proc, entity_list, off, e.addr, out, controllers, pawns, teams,
+                                   local_pawn, w);
                 proc.read(e.addr + off.grenadeDetonateTime, w.detonate_time);
                 if (off.haveEntityVelocity) {
                     Vec3 vel{};
@@ -615,6 +657,8 @@ void read_world_entities(const Process& proc, const Offsets& off, const WorldCac
                 break;
             }
             case WorldKind::Fire: {
+                read_world_thrower(proc, entity_list, off, e.addr, out, controllers, pawns, teams,
+                                   local_pawn, w);
                 if (off.haveInfernoFireCount) proc.read(e.addr + off.infernoFireCount, w.fire_count);
                 if (off.haveInfernoFireLifetime) {
                     proc.read(e.addr + off.infernoFireLifetime, w.fire_lifetime);
@@ -1372,7 +1416,8 @@ bool read_frame(const Process& proc, uintptr_t client, const Offsets& off, Snaps
                 scan_world_entities(proc, entity_list, off, *cache);
                 cache->next_scan = now + std::chrono::milliseconds(500);
             }
-            read_world_entities(proc, off, *cache, out);
+            read_world_entities(proc, entity_list, off, *cache, out, controllers, pawns, teams,
+                                local_pawn);
         }
         if (off.haveEntityIdentity && off.haveEntityDesignerName) {
             if (now >= cache->next_special_scan) {

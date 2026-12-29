@@ -332,6 +332,8 @@ bool Offsets::load(const std::filesystem::path& file, std::string& err) {
     haveMapHasRescueZone = pullFieldOptional(fields, "C_CSGameRules.m_bMapHasRescueZone", mapHasRescueZone);
     haveWarmupEnd = pullFieldOptional(fields, "C_CSGameRules.m_fWarmupPeriodEnd", warmupEnd);
     haveHostageState = pullFieldOptional(fields, "C_Hostage.m_nHostageState", hostageState);
+    // 1.44.0: optional field — grenade and fire thrower.
+    haveOwnerEntity = pullFieldOptional(fields, "C_BaseEntity.m_hOwnerEntity", ownerEntity);
     if (!pull(rel, "model_state_bones", modelBonesRel, err) ||
         !pull(rel, "globalvars_curtime", globalVarsCurtime, err) ||
         !pull(rel, "controller_list_start", entityListStart, err) ||

@@ -221,7 +221,8 @@ OPTIONAL_FIELDS = {
     "C_CSTeam": ("m_scoreFirstHalf", "m_scoreSecondHalf", "m_scoreOvertime"),
     # 1.33.0: grenade velocity for landing prediction.
     # 1.43.0: m_fFlags for the duck chip.
-    "C_BaseEntity": ("m_iTeamNum", "m_vecAbsVelocity", "m_fFlags"),
+    # 1.44.0: m_hOwnerEntity for the grenade and fire thrower name.
+    "C_BaseEntity": ("m_iTeamNum", "m_vecAbsVelocity", "m_fFlags", "m_hOwnerEntity"),
     # 1.43.0: hostage state for hostage markers.
     "C_Hostage": ("m_nHostageState",),
 }

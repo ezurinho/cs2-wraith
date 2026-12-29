@@ -362,6 +362,7 @@ int main(int argc, char** argv) {
     bool zone = false;
     bool hostages = false;
     bool warmup = false;
+    bool nade_thrower = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -530,6 +531,10 @@ int main(int argc, char** argv) {
             radar_fov = true;
         }
         else if (a == "--warmup") warmup = true;
+        else if (a == "--nade-thrower") {
+            nade_thrower = true;
+            radar = true;
+        }
         else out_path = a;
     }
 
@@ -574,7 +579,7 @@ int main(int argc, char** argv) {
         round_end_damage || utility_stack || kill_feed || kill_feed_radar || you_died ||
         match_point || overtime || round_end_mvp || bomb_events || match_over || match_paused ||
         timeout || hurt || tagged || fps || burning || immune || bot_tag || domination || dropped ||
-        duck || buying || zone || hostages || warmup) {
+        duck || buying || zone || hostages || warmup || nade_thrower) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -702,6 +707,11 @@ int main(int argc, char** argv) {
         cfg.round_hud = true;
     }
     if (warmup) cfg.round_hud = true;
+    if (nade_thrower) {
+        cfg.nade_thrower = true;
+        cfg.grenades = true;
+        cfg.offscreen_arrows = true;
+    }
     if (round_end_mvp) {
         cfg.round_end = true;
         cfg.round_hud = true;
@@ -1250,6 +1260,55 @@ int main(int argc, char** argv) {
         snap.match.have_hostages = true;
         snap.match.hostages_remaining = 2;
         snap.match.map_has_rescue_zone = true;
+    }
+    if (nade_thrower) {
+        // 1.44.0: grenades and fire with thrower names and team colors.
+        WorldEsp he{};
+        he.kind = WorldKind::HE;
+        he.origin = world_at(900.0f, 420.0f, 30.0f);
+        he.detonate_time = snap.curtime + 1.4f;
+        he.has_thrower = true;
+        he.thrower_team = 3;
+        std::snprintf(he.thrower, sizeof(he.thrower), "Vitaliy");
+        snap.world[snap.world_count++] = he;
+        WorldEsp flash{};
+        flash.kind = WorldKind::Flash;
+        flash.origin = world_at(1650.0f, 300.0f, 30.0f);
+        flash.detonate_time = snap.curtime + 0.8f;
+        flash.has_thrower = true;
+        flash.thrower_team = 2;
+        flash.thrower_teammate = true;
+        std::snprintf(flash.thrower, sizeof(flash.thrower), "ropz");
+        snap.world[snap.world_count++] = flash;
+        WorldEsp smoke{};
+        smoke.kind = WorldKind::Smoke;
+        smoke.origin = world_at(700.0f, 620.0f, 30.0f);
+        smoke.active_effect = true;
+        smoke.effect_tick = static_cast<int>((snap.curtime - 5.0f) * kGameTickRate);
+        smoke.has_thrower = true;
+        smoke.thrower_local = true;
+        smoke.thrower_team = 2;
+        std::snprintf(smoke.thrower, sizeof(smoke.thrower), "YOU");
+        snap.world[snap.world_count++] = smoke;
+        WorldEsp fire{};
+        fire.kind = WorldKind::Fire;
+        fire.origin = world_at(1250.0f, 700.0f, 30.0f);
+        fire.effect_tick = static_cast<int>((snap.curtime - 2.0f) * kGameTickRate);
+        fire.fire_lifetime = 7.0f;
+        fire.fire_count = 4;
+        fire.active_effect = true;
+        fire.has_thrower = true;
+        fire.thrower_team = 3;
+        std::snprintf(fire.thrower, sizeof(fire.thrower), "NiKo");
+        snap.world[snap.world_count++] = fire;
+        WorldEsp off_he{};
+        off_he.kind = WorldKind::HE;
+        off_he.origin = world_at(-60.0f, 420.0f, 30.0f);
+        off_he.detonate_time = snap.curtime + 1.8f;
+        off_he.has_thrower = true;
+        off_he.thrower_team = 3;
+        std::snprintf(off_he.thrower, sizeof(off_he.thrower), "s1mple");
+        snap.world[snap.world_count++] = off_he;
     }
     if (radar || radar_fixed || radar_height || radar_sites || look || sound || death || areas ||
         smoke_chip || world || bullet_tracers || velocity || nade_predict) {

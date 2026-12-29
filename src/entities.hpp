@@ -188,6 +188,12 @@ struct WorldEsp {
     Vec3 velocity{};             // 1.33.0: grenade velocity for landing prediction
     bool has_velocity = false;   // 1.33.0: velocity read ok
     int hostage_state = 0;       // 1.43.0: m_nHostageState: 0 idle, 1 grabbed, 2 carried, 3 rescued, 4 dead
+    // 1.44.0: thrower name and team for grenade and fire markers.
+    bool has_thrower = false;
+    bool thrower_local = false;
+    bool thrower_teammate = false;
+    int thrower_team = 0;
+    char thrower[48]{};
 };
 
 // 1.15.0: a dead player marker at the spot where they died.

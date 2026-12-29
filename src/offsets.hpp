@@ -285,6 +285,9 @@ struct Offsets {
     uint32_t warmupEnd = 0;
     bool haveHostageState = false;
     uint32_t hostageState = 0;
+    // 1.44.0: optional field — grenade and fire thrower for the thrower name.
+    bool haveOwnerEntity = false;
+    uint32_t ownerEntity = 0;
 
     bool world_scan_ready() const {
         return haveEntityIdentity && haveEntityDesignerName && haveGrenadeDetonateTime;

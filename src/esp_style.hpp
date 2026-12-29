@@ -87,6 +87,7 @@ inline Config effective_config(const Config& cfg) {
     out.match_summary = false;     // 1.40.0
     out.radar_map = false;         // 1.41.0
     out.hostages = false;          // 1.43.0
+    out.nade_thrower = false;      // 1.44.0
     out.death_markers = false;
     out.area_effects = false;
     out.trails = false;
@@ -1278,6 +1279,26 @@ inline Rgba world_color(WorldKind kind) {
     return Rgba{255, 255, 255, 255};
 }
 
+// 1.44.0: thrower name for a grenade or fire marker, e.g. "by s1mple" or
+// "by you". Empty when the game gives no thrower.
+inline std::wstring world_thrower_text(const WorldEsp& w) {
+    if (!w.has_thrower) return L"";
+    if (w.thrower_local) return L"by you";
+    std::wstring name = widen_ascii(w.thrower);
+    if (name.empty()) return L"";
+    return L"by " + name;
+}
+
+// 1.44.0: thrower color: amber for you, team color for a teammate, enemy
+// color for an enemy, muted gray when the team is unknown.
+inline Rgba world_thrower_color(const Config& cfg, const WorldEsp& w) {
+    if (w.thrower_local) return Rgba{255, 205, 74, 255};
+    if (w.thrower_team == 2 || w.thrower_team == 3) {
+        return w.thrower_teammate ? cfg.team_color : cfg.enemy_color;
+    }
+    return blend_color(cfg.text_color, Rgba{148, 158, 174, 255}, 0.55f);
+}
+
 inline constexpr float kSmokeLifetime = 18.0f;
 inline constexpr float kGameTickRate = 64.0f;
 
@@ -1338,12 +1359,21 @@ inline std::wstring world_time_text(const WorldEsp& w, float curtime) {
 }
 
 // 1.23.0: edge arrow text for a grenade or effect outside the view.
-inline std::wstring world_arrow_label(const WorldEsp& w, float curtime) {
+// 1.44.0: adds the thrower name when show_thrower is on.
+inline std::wstring world_arrow_label(const WorldEsp& w, float curtime,
+                                      bool show_thrower = false) {
     std::wstring out = world_label(w.kind);
     const std::wstring t = world_time_text(w, curtime);
     if (!t.empty()) {
         if (!out.empty()) out += L" ";
         out += t;
+    }
+    if (show_thrower && w.has_thrower) {
+        const std::wstring who = w.thrower_local ? L"you" : widen_ascii(w.thrower);
+        if (!who.empty()) {
+            if (!out.empty()) out += L" \u00B7 ";
+            out += who;
+        }
     }
     return out;
 }

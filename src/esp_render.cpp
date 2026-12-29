@@ -812,11 +812,13 @@ void draw_last_seen_marker(Graphics& g, const RenderFonts& fonts, const BoxGeome
 }
 
 // 1.8.0: marker for a world entity: dot at the point, icon badge above,
-// label pill below.
+// label pill below. 1.44.0: optional thrower pill under the label.
 void draw_world_marker(Graphics& g, const RenderFonts& fonts, float x, float y, WorldKind kind,
                        const Rgba& color, float alpha, const std::wstring& label,
                        const std::wstring& time_text, float time, bool animate,
-                       WeaponClass cls = WeaponClass::None, bool danger = false) {
+                       WeaponClass cls = WeaponClass::None, bool danger = false,
+                       const std::wstring& thrower_text = L"",
+                       const Rgba& thrower_color = Rgba{255, 255, 255, 255}) {
     if (alpha <= 0.01f) return;
     const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 5.0f) : 0.5f;
     SolidBrush halo(rgba(color, alpha * (0.16f + 0.10f * pulse)));
@@ -859,6 +861,20 @@ void draw_world_marker(Graphics& g, const RenderFonts& fonts, float x, float y, 
                  ph * 0.5f);
     draw_text(g, text, fonts.chip, rgba(color, alpha), pill, StringAlignmentCenter,
               StringAlignmentCenter);
+    if (!thrower_text.empty()) {
+        const SizeF ws = measure_text(g, thrower_text, fonts.chip);
+        const float ww = ws.Width + 12.0f;
+        const float wh = 15.0f;
+        const EspRect wpill{x - ww * 0.5f, pill.y + pill.h + 3.0f, ww, wh};
+        SolidBrush wfill(Color(alpha_byte((190.0f / 255.0f) * alpha), 10, 12, 17));
+        fill_round(g, wfill, wpill, wh * 0.5f);
+        Pen wpen(rgba(thrower_color, alpha * 0.70f), 1.0f);
+        stroke_round(g, wpen,
+                     EspRect{wpill.x + 0.5f, wpill.y + 0.5f, wpill.w - 1.0f, wpill.h - 1.0f},
+                     wh * 0.5f);
+        draw_text(g, thrower_text, fonts.chip, rgba(thrower_color, alpha), wpill,
+                  StringAlignmentCenter, StringAlignmentCenter);
+    }
 }
 
 // 1.16.0: soft ground circle for smoke and fire areas.
@@ -2288,6 +2304,12 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
                               (dr + 2.4f) * 2.0f);
             }
             taken.push_back(EspRect{rp.x - dr, rp.y - dr, dr * 2.0f, dr * 2.0f});
+        }
+        // 1.44.0: team-colored ring around a grenade or fire dot shows who threw it.
+        if (cfg.nade_thrower && w.has_thrower) {
+            const float tr = icon_r + 2.0f;
+            Pen thrower_ring(rgba(world_thrower_color(cfg, w), alpha * 0.85f), 1.4f);
+            g.DrawEllipse(&thrower_ring, rp.x - tr, rp.y - tr, tr * 2.0f, tr * 2.0f);
         }
         if (danger) {
             const float pulse = animate ? 0.5f + 0.5f * std::sin(time * 8.0f) : 0.5f;
@@ -3940,13 +3962,16 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             if (world_time_left(w, snap.curtime) <= 0.0f) continue;
             const bool danger = cfg.nade_warning && nade_danger(w, snap.local_origin, snap.curtime);
             const Rgba wc = danger ? Rgba{255, 70, 60, 255} : world_color(w.kind);
+            const std::wstring thrower = cfg.nade_thrower ? world_thrower_text(w) : L"";
+            const Rgba thrower_c = world_thrower_color(cfg, w);
             const Vec3 marker_pos{w.origin.x, w.origin.y, w.origin.z + 10.0f};
             // 1.23.0: a grenade or effect off screen gets an edge arrow with its timer.
             if (cfg.offscreen_arrows) {
                 const ArrowPos ap = offscreen_arrow(snap.view, W, H, marker_pos, 46.0f);
                 if (ap.show) {
                     const float aa = danger ? arrow_pulse_alpha(anim.time, cfg.animations) : 1.0f;
-                    draw_edge_arrow(g, fonts, ap, wc, aa, world_arrow_label(w, snap.curtime), W, H);
+                    draw_edge_arrow(g, fonts, ap, wc, aa,
+                                    world_arrow_label(w, snap.curtime, cfg.nade_thrower), W, H);
                     continue;
                 }
             }
@@ -3954,7 +3979,7 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
             if (!snap.view.world_to_screen(marker_pos, W, H, pos)) continue;
             draw_world_marker(g, fonts, pos.x, pos.y, w.kind, wc, 1.0f,
                               world_label(w.kind), world_time_text(w, snap.curtime), anim.time,
-                              cfg.animations, WeaponClass::None, danger);
+                              cfg.animations, WeaponClass::None, danger, thrower, thrower_c);
         }
     }
 

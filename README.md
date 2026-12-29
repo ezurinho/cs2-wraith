@@ -55,6 +55,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Bomb marker in the world: icon, site and timer on the planted C4, an edge arrow when it is off screen with `C4` and the timer (e.g. `C4 12.4s`), and a marker on the dropped C4 with its distance (config: `bomb_marker`)
 - Hostage markers: with `hostages` on (default true, Advanced) each hostage shows a marker with its state (`HOSTAGE`, `GRABBED`, `CARRIED`, `RESCUED` or `DEAD`), a color by state (amber, red orange, green or gray), the distance, a radar dot and a full-map dot. It reads `C_Hostage::m_nHostageState` and the `hostage_entity` designer name. The match status pill adds `HOSTAGES N` when the map has a rescue zone.
 - Grenade ESP: grenades in the air with a countdown, smoke timer and fire timer, each with a small icon and a label. A grenade or effect off screen gets an edge arrow with its color and timer, e.g. `HE 1.8s`, `SMOKE 4.0s` or `FIRE 5.0s` (config: `grenades`)
+- Grenade thrower: with `nade_thrower` on (default true, Advanced) each grenade and fire marker shows who threw it under the label (`by s1mple` or `by you`) in the thrower's team color (amber for you, blue for a teammate, red for an enemy). Off-screen arrows add the thrower name (`HE 1.8s · s1mple`), and the radar draws a small team-colored ring around the grenade or fire dot. It reads `C_BaseEntity::m_hOwnerEntity` (the thrower's pawn); a stale dump or a missing owner hides the name.
 - Grenade warning: when a damaging grenade is close to you and about to pop, its marker turns red with a pulsing ring on screen and on the radar. Ranges: HE 350 units, flash 600 units, molotov and fire 300 units. A burning fire warns while it burns and you stand near it. Smoke and decoy never warn (config: `nade_warning`, default true, Advanced)
 - Area effects: a soft circle on the ground shows the smoke radius (144 units) and the fire shape. The fire circle uses the real radius (150 units for a molotov, 110 for an incendiary) and a soft dot marks each burning cell from the game's fire positions; cells that are out do not draw (config: `area_effects`, default true, Advanced)
 - Off-screen arrows: enemies outside the view get an arrow at the screen edge with their name and distance; they fade in and out. When an enemy's crosshair is on you, the arrow pulses hot red and the label gets the `AIMING` tag (`s1mple 41m AIMING`). With `arrow_info` on, the label also shows health and weapon (`s1mple 41m 23hp AWP AIMING`). Grenades, effects and the planted C4 outside the view get an arrow too, with their color and timer; a dangerous close grenade pulses red. Arrow labels sit behind the arrow and stay inside the screen edge (config: `offscreen_arrows`)
@@ -73,7 +74,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Enemy economy pill: a small pill under the header shows the enemy team's total money and how many enemies are alive, e.g. `ENEMY $10500 · 5 alive`. Dead enemies and teammates are skipped. The alive count is the whole enemy team, not only the players on screen. The pill also shows the likely next buy from the money per alive enemy: `FULL` (green, 4000 or more each), `FORCE` (amber, 2000 or more), `ECO` (orange, 1000 or more) or `SAVE` (light blue, less). With no enemies alive no buy call shows. The pill also shows the total gear value of the enemies still alive, e.g. `GEAR $15750` (sum of `C_CSPlayerPawn::m_unCurrentEquipmentValue`; hidden when the dump has no field). It also shows the total money the enemies still alive spent this round, e.g. `SPENT $17500` (sum of `CCSPlayerController_InGameMoneyServices::m_iCashSpentThisRound`; hidden when the dump has no field). The pill also shows the loss bonus the enemy team gets if they lose this round, e.g. `LOSS $2900` (1400 base plus 500 per loss counter step, capped at 3400; the counter starts at 1 each half). The spectator card moves down when both are on (config: `enemy_economy`, default false, Advanced)
 - Dropped defuse kit marker: a `KIT` marker with distance on a dropped defuse kit (config: `kits`)
 - Dropped weapon markers: a small weapon group icon, the weapon name and the distance on dropped guns and utility (AK-47, M4A4, M4A1-S, AWP, pistols, grenades and more) (config: `weapons`). With `dropped_ammo` on (default false, Advanced) dropped guns also show clip / reserve ammo, e.g. `AK-47 30/90` or `USP-S EMPTY`.
-- Simple and Advanced modes: Simple keeps the core ESP clean: box, health, name, weapon, distance, the bomb card and a short header with only the toggle and mode keys. It hides the skeleton, status chips, bomb marker, hostage markers and the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, nade warning, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers, ghost trails, focus target, distance fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers, hitmarker, movement hud, player speed, radar height, head dot, velocity vectors, sound arrows, heard list, arrow info, round hud, radar sites, callout, radar fov, event log, reserve ammo, equipment, dropped ammo, radar enemy fov, clutch esp, player stats, player table, nade predict, last seen, round end, round history, table stats, team utility, round damage, kill feed, show fps, table rank, match summary, radar map). Advanced shows everything as configured. Legit mode and spotted-only are filters and work in both modes. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
+- Simple and Advanced modes: Simple keeps the core ESP clean: box, health, name, weapon, distance, the bomb card and a short header with only the toggle and mode keys. It hides the skeleton, status chips, bomb marker, hostage markers and the extra elements (money, ping, armor bar, ammo bar, snaplines, firing dot, arrows, grenades, nade thrower, nade warning, area effects, radar, kit markers, look lines, aim warning, spectators, dropped weapons, sound rings, death markers, ghost trails, focus target, distance fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers, hitmarker, movement hud, player speed, radar height, head dot, velocity vectors, sound arrows, heard list, arrow info, round hud, radar sites, callout, radar fov, event log, reserve ammo, equipment, dropped ammo, radar enemy fov, clutch esp, player stats, player table, nade predict, last seen, round end, round history, table stats, team utility, round damage, kill feed, show fps, table rank, match summary, radar map). Advanced shows everything as configured. Legit mode and spotted-only are filters and work in both modes. The header has a `SIMPLE | ADVANCED` switch and the `F7` key cap; the choice is saved in `config.json` as `ui_mode`.
 - Paused pill: when `F8` turns the overlay off in a match, a small pill at the top center says `paused` with the toggle key and `to resume`. It fades in and out.
 - Follows the CS2 window: fullscreen, borderless, windowed and any monitor line up; per-monitor DPI aware (125%, 150%)
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
@@ -155,7 +156,8 @@ view cone), `--state-chips` (RESCOPE, BOOST 3.2s and HOSTAGE chips), `--burning`
 DOM'D chips), `--duck` (DUCK chip on two players), `--buying` (BUYING chip on two
 players), `--zone` (ZONE A and ZONE B chips), `--hostages` (hostage markers,
 HOSTAGES status pill and full-map radar), `--warmup` (round HUD with the
-WARMUP 0:42 countdown),
+WARMUP 0:42 countdown), `--nade-thrower` (grenade and fire markers with
+thrower names, team colors, an off-screen arrow and radar rings),
 `--jump` (movement HUD with take-off speed and air gain),
 `--clutch` (clutch ESP with legit mode and spotted-only on), `--stats`
 (match K/D/A in the info pills), `--table` (player table card with both teams),
@@ -210,7 +212,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.43.0 ready` and the
+- When an update is ready the header shows `update 1.44.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -292,7 +294,8 @@ and `m_iCompetitiveRankingPredicted_Tie`) and the 1.42.0 fields
 `m_nPlayerDominated`, `m_nPlayerDominatingMe`, `m_flGameStartTime` and
 `m_iCompetitiveWins`) and the 1.43.0 fields (`m_fFlags`, `m_bIsBuyMenuOpen`,
 `m_nWhichBombZone`, `m_iHostagesRemaining`, `m_bMapHasRescueZone`,
-`m_fWarmupPeriodEnd` and `m_nHostageState`) are optional on load: a stale
+`m_fWarmupPeriodEnd` and `m_nHostageState`) and the 1.44.0 field
+(`m_hOwnerEntity`) are optional on load: a stale
 dump without them turns those features off instead of refusing to start. The generator follows the same
 rule and prints a warning for each skipped optional field.
 
@@ -387,6 +390,7 @@ Ranges are checked on load.
   "table_rank": false,
   "match_summary": false,
   "hostages": true,
+  "nade_thrower": true,
   "status_flags": true,
   "firing_dot": true,
   "animations": true,
@@ -411,7 +415,7 @@ Ranges are checked on load.
 
 `ui_mode` is `"simple"` (default) or `"advanced"`. Simple keeps the core ESP clean: box, health, name, weapon, distance, the bomb card and a short header with only the toggle and mode keys. It hides the skeleton, status chips, bomb marker, hostage markers and the extra
 elements (money, ping, armor bar, snaplines, firing dot, off-screen arrows,
-grenades, nade warning, area effects, radar, kit markers, look lines, aim
+grenades, nade thrower, nade warning, area effects, radar, kit markers, look lines, aim
 warning, spectators, dropped weapons, ghost trails, focus target, distance
 fade, crosshair fade, far dot, damage numbers, projectile trails, enemy economy, bullet tracers, hitmarker, movement hud, player speed, radar height, head dot, velocity vectors, sound arrows, heard list, arrow info, round hud, radar sites, callout, radar fov, event log, reserve ammo, equipment, dropped ammo, radar enemy fov, clutch esp, player stats, player table, round end, round history, table stats, team utility, round damage, kill feed, show fps, table rank, match summary, radar map); Advanced shows everything as configured. Legit mode and spotted-only are filters and work in both modes.
 `mode_key` (default `F7`)
@@ -435,7 +439,11 @@ the radar as a rounded square instead of a circle. `radar_map` (default
 `false`, Advanced) draws the whole map in the radar panel from the game
 minimap bounds, north up, with every player and world marker. `hostages`
 (default `true`, Advanced) shows hostage markers on screen, on the radar and
-on the full map, and adds `HOSTAGES N` to the match status pill. `focus_target` (default
+on the full map, and adds `HOSTAGES N` to the match status pill. `nade_thrower`
+(default `true`, Advanced) shows who threw each grenade and fire: a `by <name>`
+or `by you` pill under the marker in the thrower's team color, the thrower
+name on off-screen arrows (`HE 1.8s · s1mple`), and a small team-colored ring
+around the grenade or fire dot on the radar. `focus_target` (default
 `false`, Advanced) draws a pulsing halo around the enemy box nearest your
 crosshair. `distance_fade` (default `false`, Advanced) fades far players
 down to 40% between half and full `max_distance`. `crosshair_fade` (default
@@ -715,6 +723,10 @@ view height: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8.
 - Hostages: `C_Hostage::m_nHostageState` (0 idle, 1 grabbed, 2 carried,
   3 rescued, 4 dead) on `hostage_entity` world entities, plus
   `C_CSGameRules::m_iHostagesRemaining` (0..12) and `m_bMapHasRescueZone`.
+- Grenade and fire thrower: `C_BaseEntity::m_hOwnerEntity` on each grenade
+  projectile and inferno is a handle to the thrower's pawn. The reader
+  resolves it through the entity list and matches it to the local player or a
+  player slot for the name and team. A missing or bad handle hides the name.
 - Warmup countdown: `C_CSGameRules::m_fWarmupPeriodEnd` (game time when
   warmup ends; 0..3600 s away shows `WARMUP m:ss`).
 - Killer distance and health: the killer pawn's health (1..100) and origin;
@@ -805,7 +817,7 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **2012 checks, 0 failures** at 1.43.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **2037 checks, 0 failures** at 1.44.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -844,7 +856,8 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   the burning, immune, dom and dom'd chips and icons, the bot tag table
   rows, the match time, domination counts and wins text, the duck, buying
   and zone chips and icons, the hostage state labels, colors and markers,
-  the hostage status part, the warmup countdown, the simple mode rules, the predicted
+  the hostage status part, the warmup countdown, the grenade and fire thrower
+  text, colors, arrow label and config flag, the simple mode rules, the predicted
   rating text and delta, the HURT and TAGGED chips and icons, the killer distance and
   health text, the FPS header text, the round number during round end, the
   loss bonus ladder, cap, text and enemy

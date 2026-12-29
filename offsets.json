@@ -1,6 +1,6 @@
 {
   "source": "https://github.com/a2x/cs2-dumper",
-  "generated_utc": "2026-12-24T03:18:40Z",
+  "generated_utc": "2026-12-29T06:27:52Z",
   "client": {
     "dwEntityList": 40977840,
     "dwLocalPlayerPawn": 39185080,
@@ -156,6 +156,7 @@
     "C_BaseEntity.m_iTeamNum": 999,
     "C_BaseEntity.m_vecAbsVelocity": 1016,
     "C_BaseEntity.m_fFlags": 1012,
+    "C_BaseEntity.m_hOwnerEntity": 1312,
     "C_Hostage.m_nHostageState": 4920
   },
   "relative": {
