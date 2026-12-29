@@ -81,6 +81,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
 - Live config reload: edit `config.json` while it runs; a bad file keeps the old config and shows the error in the header
 - Header bar with brand mark, ON/OFF badge, Simple/Advanced switch, key caps for the active hotkeys and live status. Short messages show there too: `offsets reloaded` or `offsets reload failed: ...` after `F9`, `config reloaded` after a live edit, and `mode: simple` / `mode: advanced` after `F7`.
+- Repo agent: a small rule-based agent checks the repo (version files, README claims, config defaults, offsets, docs, workflows), fixes one safe item per run and learns from the result. In Advanced mode a glass pill under the header shows the last action, hit rate and blocked count from `agent-memory.json` (see [Repo agent](#repo-agent))
 - Auto-update: checks GitHub releases, verifies SHA-256, stages the new exe and offsets, installs on the next start or with `F10` (config: `auto_update`)
 - Smooth fades, bar smoothing, chip slide and glow fade; `animations: false` jumps to the end value
 - Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps` (frames between redraws are merged into the latest one; fonts are built once and reused)
@@ -98,6 +99,7 @@ cmake --build build --config Release --parallel
 .\build\Release\cs2-wraith-tests.exe .        # selftest: offsets + config + math + ESP style
 .\build\Release\cs2-wraith-preview.exe preview.png   # draw a fake scene to a PNG (no game)
 .\build\Release\cs2-wraith.exe --version   # prints the app version
+.\build\Release\cs2-wraith.exe --agent-run   # one repo agent cycle (see Repo agent)
 .\build\Release\cs2-wraith.exe
 ```
 
@@ -188,10 +190,49 @@ PLANTED A rows), `--radar-aim` (radar with an amber aim ring around an
 enemy dot), `--match-over` (round HUD with the MATCH OVER · T WIN pill),
 `--match-paused` (round HUD with the PAUSED pill), `--timeout` (round HUD
 with the T TIMEOUT 0:45 · 3 left pill), `--hurt` (HURT chip on s1mple), `--tagged`
-(TAGGED chip on NiKo) and `--fps` (header with `60 fps`)
-and `--no-bg` (transparent PNG). `--world` shows off-screen
+(TAGGED chip on NiKo), `--fps` (header with `60 fps`)
+and `--agent` (repo agent pill under the header with the last action, hit rate and blocked
+count) and `--no-bg` (transparent PNG). `--world` shows off-screen
 grenade arrows and an aiming arrow; `--radar` shows the rim arrowhead on a
 far enemy. `--spectators` shows the camera mode next to each name.
+
+## Repo agent
+
+cs2-wraith has its own small repo agent. No LLM, not a chat bot: a loop of
+rules and a memory file that learns from results.
+
+- OBSERVE: reads the repo (version files, README claims, config defaults,
+  offsets, docs, workflows, English check). No game process, no build.
+- DECIDE: rules rank fix actions by priority and by the learned success rate
+  of each action kind.
+- ACT: applies one safe, idempotent fix (version header, README version
+  mentions, README selftest count, README config block, offsets refresh).
+- LEARN: saves every result in `agent-memory.json` (wins, losses, blocked
+  actions, last 200 history rows). An action that fails twice for the same
+  target is left alone. Each success raises the rate of that action kind, so
+  the agent picks better over time.
+
+```powershell
+.\build\Release\cs2-wraith.exe --agent-run                 # one cycle
+.\build\Release\cs2-wraith.exe --agent-run --agent-dry-run # observe and decide only
+.\build\Release\cs2-wraith.exe --agent-status              # memory summary
+.\build\Release\cs2-wraith.exe --agent-run --agent-json    # JSON report
+.\build\Release\cs2-wraith.exe --agent-status --agent-json # JSON status
+.\build\Release\cs2-wraith.exe --agent-reset               # archive memory, start fresh
+```
+
+Memory: `agent-memory.json` in the repo root. The report line names the chosen
+action, the hit rate and the blocked count:
+
+```
+agent: Sync README selftest count to 2192 · hit rate 67% (4/6) · 1 blocked
+```
+
+In Advanced mode the overlay shows the same line in a small glass pill under
+the header when `agent-memory.json` is present: last action kind, hit rate
+and blocked count, e.g. `agent: sync_readme_config · hit rate 67% (4/6) · 1 blocked`.
+The preview flag `--agent` draws it too. The agent also runs a cycle when the
+overlay starts from a repo checkout and every 6 hours after that.
 
 ## Auto-update
 
@@ -215,7 +256,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.45.0 ready` and the
+- When an update is ready the header shows `update 1.46.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -830,16 +871,18 @@ src/toast.hpp         short header message with a deadline
 src/config.*          JSON config load/save/validate + reload watcher
 src/offsets.*         offsets.json loader
 src/update.*          auto-update: check, download, verify, stage and apply
+src/agent.*           repo agent: observe, decide, act, learn, memory
 src/math.hpp          world-to-screen
 tools/update_offsets.py
 tools/test_update_offsets.py
 tests/selftest.cpp
 tests/preview.cpp     fake-scene PNG renderer (no game)
+agent-memory.json     repo agent memory (stats, blocked actions, history)
 ```
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **2073 checks, 0 failures** at 1.45.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **2192 checks, 0 failures** at 1.46.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -882,7 +925,8 @@ tests/preview.cpp     fake-scene PNG renderer (no game)
   text, colors, arrow label and config flag, the hostage rescue zone
   validity, label, color and radar gate, the hostage carrier text and colors,
   the rescued flag rule, the new optional offset checks and strip tests,
-  the simple mode rules, the predicted
+  the repo agent checks, rate and score, blocked rule, memory round-trip,
+  dry-run, actions, real cycle and line formats, the simple mode rules, the predicted
   rating text and delta, the HURT and TAGGED chips and icons, the killer distance and
   health text, the FPS header text, the round number during round end, the
   loss bonus ladder, cap, text and enemy

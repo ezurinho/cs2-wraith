@@ -182,6 +182,14 @@ void Overlay::set_config_note(const std::wstring& text) {
     if (hwnd_) PostMessageW(hwnd_, kMsgFrame, 0, 0);
 }
 
+void Overlay::set_agent_line(const std::wstring& text) {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        agent_line_ = text;
+    }
+    if (hwnd_) PostMessageW(hwnd_, kMsgFrame, 0, 0);
+}
+
 void Overlay::set_toast(const std::wstring& text, Rgba color, int duration_ms) {
     {
         std::lock_guard<std::mutex> lock(mu_);
@@ -299,6 +307,7 @@ void Overlay::render() {
     Rgba status_color;
     std::wstring update_note;
     std::wstring config_note;
+    std::wstring agent_line;
     std::wstring toast_text;
     Rgba toast_color{255, 255, 255, 235};
     bool update_ready = false;
@@ -310,6 +319,7 @@ void Overlay::render() {
         status_color = status_color_;
         update_note = update_note_;
         config_note = config_note_;
+        agent_line = agent_line_;
         update_ready = update_ready_.load();
         if (toast_.active(now_ms)) {
             toast_text = toast_.text;
@@ -380,6 +390,7 @@ void Overlay::render() {
         }
         opt.update_ready = update_ready;
         opt.fps = fps_;
+        opt.agent_line = agent_line;
         render_scene(g, snap, effective_config(cfg), anim_, opt, *fonts_);
     }
 

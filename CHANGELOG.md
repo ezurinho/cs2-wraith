@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.46.0
+
+- New repo agent (`src/agent.hpp` and `src/agent.cpp`): a small rule-based
+  loop that observes the repo, decides with rules, applies one safe fix and
+  learns from the result. No LLM, no network, no game process.
+  - OBSERVE checks version consistency, CHANGELOG and README selftest
+    counts, `docs/research/<version>.md`, the README default config block
+    against the real `Config` defaults, README preview flags against
+    `tests/preview.cpp`, `offsets.json` with the real loader and date,
+    simple English in docs, and the release workflow assets. It also reads
+    the saved selftest result, workflow files and dependency signals.
+  - DECIDE ranks fix actions by rule priority and the learned success rate
+    of each action kind (`base * (0.25 + 0.75 * rate)`), with a Laplace
+    prior of 0.5.
+  - ACT applies one idempotent fix: sync the version header, update README
+    version mentions, sync the README selftest count, rewrite the README
+    default config block from `Config` defaults, or refresh `offsets.json`
+    with `tools/update_offsets.py` (hidden process). Dry-run computes the
+    change without writing.
+  - LEARN saves every decision and outcome in `agent-memory.json`: stats
+    per kind, blocked actions after two failures for the same target,
+    cleared by a success, and the last 200 history rows. Saved atomically.
+  - CLI flags: `--agent-run`, `--agent-status`, `--agent-json`,
+    `--agent-dry-run`, `--agent-reset`, plus `--agent-root` and
+    `--agent-memory` for tests and custom paths.
+  - Panel line in Advanced mode: a glass pill under the header shows the
+    last action kind, hit rate and blocked count, e.g.
+    `agent: sync_readme_config · hit rate 67% (4/6) · 1 blocked`. The
+    overlay runs a cycle on startup from a repo checkout and every 6 hours.
+  - Preview flag `--agent`.
+- Selftest: 2192 checks, 0 failures.
+
 ## 1.45.0
 
 - New hostage rescue zone markers with the `rescue_zones` flag (default

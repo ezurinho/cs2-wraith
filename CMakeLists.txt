@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(cs2-wraith VERSION 1.45.0 LANGUAGES CXX)
+project(cs2-wraith VERSION 1.46.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,6 +21,7 @@ add_executable(cs2-wraith WIN32
     src/esp_render.cpp
     src/overlay.cpp
     src/update.cpp
+    src/agent.cpp
 )
 target_include_directories(cs2-wraith PRIVATE src third_party)
 target_link_libraries(cs2-wraith PRIVATE user32 gdi32 gdiplus winmm winhttp bcrypt)
@@ -39,6 +40,7 @@ add_executable(cs2-wraith-tests
     src/offsets.cpp
     src/game_window.cpp
     src/update.cpp
+    src/agent.cpp
 )
 target_include_directories(cs2-wraith-tests PRIVATE src third_party)
 target_link_libraries(cs2-wraith-tests PRIVATE winhttp bcrypt ws2_32)

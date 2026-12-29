@@ -42,6 +42,8 @@ public:
     void set_config_note(const std::wstring& text);
     // 1.6.0: short header message, for example "offsets reloaded".
     void set_toast(const std::wstring& text, Rgba color, int duration_ms = 2500);
+    // 1.46.0: repo agent one-line status under the header (Advanced mode).
+    void set_agent_line(const std::wstring& text);
 
     // For the UI thread: processes pending messages; false means WM_QUIT.
     bool pump();
@@ -88,6 +90,7 @@ private:
     Rgba status_color_{255, 255, 255, 200};
     std::wstring update_note_;
     std::wstring config_note_;
+    std::wstring agent_line_;
     Toast toast_;
     std::atomic<bool> update_ready_{false};
     Config cfg_{};

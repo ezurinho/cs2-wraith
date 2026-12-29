@@ -2154,6 +2154,51 @@ void draw_header(Graphics& g, const Snapshot& snap, const Config& cfg, const Ren
     }
 }
 
+// 1.46.0: repo agent line under the header in Advanced mode. Same glass pill
+// look as the other top-left cards, with an amber dot and the "agent:" tag.
+void draw_agent_pill(Graphics& g, const Config& cfg, const RenderOptions& opt,
+                     const RenderFonts& fonts, float time) {
+    if (!cfg.advanced_ui || opt.agent_line.empty()) return;
+    const float x = 14.0f;
+    const float y = 50.0f;
+    const float h = 24.0f;
+    const float r = h * 0.5f;
+    const float pad_x = 10.0f;
+    const float dot = 6.0f;
+    const float gap = 7.0f;
+    const std::wstring prefix = L"agent:";
+    std::wstring rest = opt.agent_line;
+    if (rest.rfind(L"agent: ", 0) == 0) {
+        rest = rest.substr(7);
+    }
+    const SizeF prefix_sz = measure_text(g, prefix, fonts.chip);
+    const SizeF rest_sz = measure_text(g, rest, fonts.small_font);
+    const float w = pad_x + dot + gap + prefix_sz.Width + gap + rest_sz.Width + pad_x;
+    const EspRect pill{x, y, w, h};
+    const Rgba amber{255, 205, 74, 255};
+    const Rgba muted = muted_text(cfg);
+
+    draw_shadow(g, pill, r, 0.85f);
+    draw_glass(g, pill, r, 1.0f, 190.0f);
+    Pen border(Color(56, 255, 255, 255), 1.0f);
+    stroke_round(g, border, EspRect{x + 0.5f, y + 0.5f, w - 1.0f, h - 1.0f}, r);
+
+    const float cy = y + h * 0.5f;
+    float cx = x + pad_x;
+    const float pulse = cfg.animations ? 0.5f + 0.5f * std::sin(time * 3.0f) : 0.5f;
+    SolidBrush halo(rgba(amber, 0.10f + 0.16f * (1.0f - pulse)));
+    g.FillEllipse(&halo, cx - dot * 0.5f, cy - dot, dot * 2.0f, dot * 2.0f);
+    SolidBrush dotb(rgba(amber, 0.95f));
+    g.FillEllipse(&dotb, cx, cy - dot * 0.5f, dot, dot);
+    cx += dot + gap;
+    draw_text(g, prefix, fonts.chip, rgba(amber, 0.95f),
+              EspRect{cx, y, prefix_sz.Width + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter,
+              false);
+    cx += prefix_sz.Width + gap;
+    draw_text(g, rest, fonts.small_font, rgba(cfg.text_color, 0.92f),
+              EspRect{cx, y, rest_sz.Width + 2.0f, h}, StringAlignmentNear, StringAlignmentCenter);
+}
+
 // 1.9.0: top-right radar. The local player sits at the center facing up and
 // the radar turns with the player yaw. Shows players, the bomb, smokes,
 // fires, grenades and dropped items.
@@ -2668,7 +2713,7 @@ void draw_radar(Graphics& g, const Snapshot& snap, const Config& cfg, const Rend
 // 1.23.0: enemy team money and alive count pill under the header.
 // 1.32.0: compact player table card at the top left.
 void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
-                       const RenderFonts& fonts, float alpha) {
+                       const RenderFonts& fonts, float alpha, float agent_offset) {
     if (alpha <= 0.01f) return;
     const std::vector<PlayerTableRow> rows = player_table_rows(snap);
     if (rows.empty()) return;
@@ -2677,7 +2722,7 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
     const bool rank = cfg.table_rank;
     const float card_w = player_table_width(stats, rank);
     const float card_h = player_table_height(static_cast<int>(rows.size()), teams);
-    const EspRect card{14.0f, 52.0f, card_w, card_h};
+    const EspRect card{14.0f, 52.0f + agent_offset, card_w, card_h};
     const Rgba accent{111, 211, 255, 255};
     const Rgba muted = muted_text(cfg);
 
@@ -2866,7 +2911,7 @@ void draw_player_table(Graphics& g, const Snapshot& snap, const Config& cfg,
 }
 
 void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, const RenderFonts& fonts,
-                       float alpha) {
+                       float alpha, float agent_offset) {
     if (alpha <= 0.01f) return;
     const EnemyEconomy eco = enemy_economy(snap);
     const EnemyBuy buy = enemy_buy(eco.money, eco.alive);
@@ -2899,7 +2944,7 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
                     (spent.empty() ? 0.0f : gap + sep_sz.Width + gap + spent_sz.Width) +
                     (buy.show ? gap + sep_sz.Width + gap + buy_sz.Width : 0.0f) +
                     (loss.empty() ? 0.0f : gap + sep_sz.Width + gap + loss_sz.Width) + pad_x;
-    const EspRect pill{14.0f, player_table_bottom(snap, cfg.player_table), w, h};
+    const EspRect pill{14.0f, player_table_bottom(snap, cfg.player_table) + agent_offset, w, h};
     const Rgba amber{255, 205, 74, 255};
     const Rgba muted = muted_text(cfg);
 
@@ -2978,7 +3023,7 @@ void draw_economy_pill(Graphics& g, const Snapshot& snap, const Config& cfg, con
 // 1.35.0: enemy utility pill under the economy pill. Counts the grenades
 // held by the enemies still alive: HE, flash, smoke, molotov and decoy.
 void draw_team_utility_pill(Graphics& g, const Snapshot& snap, const Config& cfg,
-                            const RenderFonts& fonts, float alpha) {
+                            const RenderFonts& fonts, float alpha, float agent_offset) {
     if (alpha <= 0.01f) return;
     const TeamUtility util = team_utility(snap);
     if (util.alive <= 0) return;
@@ -3012,7 +3057,7 @@ void draw_team_utility_pill(Graphics& g, const Snapshot& snap, const Config& cfg
         }
     }
     const float w = pad_x + dot + gap + title_sz.Width + gap + items_w + pad_x;
-    const float y = player_table_bottom(snap, cfg.player_table) +
+    const float y = player_table_bottom(snap, cfg.player_table) + agent_offset +
                     (cfg.enemy_economy ? 34.0f : 0.0f);
     const EspRect pill{14.0f, y, w, h};
     const Rgba accent{150, 220, 255, 255};
@@ -3122,7 +3167,7 @@ void draw_round_damage_pill(Graphics& g, const Snapshot& snap, const Config& cfg
 }
 
 void draw_spectators(Graphics& g, const Snapshot& snap, const Config& cfg, const RenderFonts& fonts,
-                     float alpha, float time, bool animate) {
+                     float alpha, float time, bool animate, float agent_offset) {
     if (alpha <= 0.01f || snap.spectator_count <= 0) return;
     const float pad_x = 10.0f;
     const float pad_y = 8.0f;
@@ -3156,7 +3201,8 @@ void draw_spectators(Graphics& g, const Snapshot& snap, const Config& cfg, const
     const int rows = shown + (extra > 0 ? 1 : 0);
     const float h = pad_y * 2.0f + title_h + static_cast<float>(rows) * row_h;
     const float table_offset = player_table_bottom(snap, cfg.player_table) - 52.0f;
-    const EspRect card{14.0f, spectators_card_top(cfg.enemy_economy) + table_offset, w, h};
+    const EspRect card{14.0f, spectators_card_top(cfg.enemy_economy) + table_offset + agent_offset,
+                       w, h};
 
     draw_shadow(g, card, 10.0f, alpha * 0.85f);
     draw_glass(g, card, 10.0f, alpha, 190.0f);
@@ -4260,20 +4306,27 @@ void render_scene(Graphics& g, const Snapshot& snap, const Config& cfg, EspAnima
         draw_hitmarker(g, W, H, anim.hitmarker_kill, anim.hitmarker_age);
     }
 
+    const bool show_agent = cfg.advanced_ui && !opt.agent_line.empty();
+    const float agent_offset = show_agent ? 28.0f : 0.0f;
+    if (show_agent) {
+        draw_agent_pill(g, cfg, opt, fonts, anim.time);
+    }
+
     if (anim.table_alpha > 0.01f) {
-        draw_player_table(g, snap, cfg, fonts, anim.table_alpha);
+        draw_player_table(g, snap, cfg, fonts, anim.table_alpha, agent_offset);
     }
 
     if (anim.spectator_alpha > 0.01f) {
-        draw_spectators(g, snap, cfg, fonts, anim.spectator_alpha, anim.time, cfg.animations);
+        draw_spectators(g, snap, cfg, fonts, anim.spectator_alpha, anim.time, cfg.animations,
+                        agent_offset);
     }
 
     if (anim.economy_alpha > 0.01f) {
-        draw_economy_pill(g, snap, cfg, fonts, anim.economy_alpha);
+        draw_economy_pill(g, snap, cfg, fonts, anim.economy_alpha, agent_offset);
     }
 
     if (anim.utility_alpha > 0.01f) {
-        draw_team_utility_pill(g, snap, cfg, fonts, anim.utility_alpha);
+        draw_team_utility_pill(g, snap, cfg, fonts, anim.utility_alpha, agent_offset);
     }
 
     if (anim.heard_alpha > 0.01f) {

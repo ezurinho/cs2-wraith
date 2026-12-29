@@ -130,6 +130,8 @@ struct Config {
     bool load_or_create(const std::filesystem::path& file, std::string& err);
     bool load(const std::filesystem::path& file, std::string& err);
     bool save(const std::filesystem::path& file, std::string& err) const;
+    // 1.46.0: config as pretty JSON text, shared by save() and the repo agent.
+    std::string to_json() const;
 };
 
 // Change stamp for config.json: size and last write time.

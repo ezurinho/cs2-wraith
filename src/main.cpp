@@ -11,6 +11,7 @@
 #include <string>
 #include <thread>
 
+#include "agent.hpp"
 #include "config.hpp"
 #include "entities.hpp"
 #include "game_window.hpp"
@@ -32,6 +33,14 @@ struct Options {
     std::filesystem::path apply_dir;
     unsigned long wait_pid = 0;
     bool restart = false;
+    // 1.46.0: repo agent CLI.
+    bool agent_run = false;
+    bool agent_status = false;
+    bool agent_json = false;
+    bool agent_dry_run = false;
+    bool agent_reset = false;
+    std::filesystem::path agent_root;
+    std::filesystem::path agent_memory;
 };
 
 std::filesystem::path exe_dir() {
@@ -61,6 +70,20 @@ Options parse_args(int argc, wchar_t** argv) {
             opt.wait_pid = static_cast<unsigned long>(wcstoul(argv[++i], nullptr, 10));
         } else if (a == L"--restart") {
             opt.restart = true;
+        } else if (a == L"--agent-run") {
+            opt.agent_run = true;
+        } else if (a == L"--agent-status") {
+            opt.agent_status = true;
+        } else if (a == L"--agent-json") {
+            opt.agent_json = true;
+        } else if (a == L"--agent-dry-run") {
+            opt.agent_dry_run = true;
+        } else if (a == L"--agent-reset") {
+            opt.agent_reset = true;
+        } else if (a == L"--agent-root" && i + 1 < argc) {
+            opt.agent_root = argv[++i];
+        } else if (a == L"--agent-memory" && i + 1 < argc) {
+            opt.agent_memory = argv[++i];
         }
     }
     return opt;
@@ -201,32 +224,52 @@ void reader_thread(Shared* shared, Overlay* overlay, std::filesystem::path offse
 
 // 1.3.0: check GitHub in the background, stage a verified update and show a
 // note in the header. Nothing blocks the overlay and nothing pops up.
+// 1.46.0: the same thread runs the repo agent on startup and every 6 hours
+// when the exe sits in a repo checkout, and keeps the header pill in sync.
 void update_thread(Shared* shared, Overlay* overlay, std::filesystem::path dir) {
     auto wait_ms = [&](long long total_ms) {
         for (long long waited = 0; waited < total_ms && shared->running.load(); waited += 250) {
             std::this_thread::sleep_for(std::chrono::milliseconds(250));
         }
     };
+    const std::filesystem::path agent_root = find_repo_root(dir);
+    const bool repo_here = is_repo_root(agent_root);
+    const std::filesystem::path agent_mem = agent_root / "agent-memory.json";
     wait_ms(5000);
+    auto next_agent = std::chrono::steady_clock::now();
+    auto next_update = next_agent;
     while (shared->running.load()) {
-        if (!overlay->config().auto_update) {
-            wait_ms(60000);
-            continue;
+        const auto now = std::chrono::steady_clock::now();
+        if (repo_here && now >= next_agent) {
+            AgentOptions aopt;
+            aopt.root = agent_root;
+            aopt.memory_path = agent_mem;
+            const AgentCycleReport rep = run_cycle(aopt);
+            overlay->set_agent_line(agent_panel_line_w(rep.memory));
+            next_agent = now + std::chrono::hours(6);
         }
-        UpdateOptions uopt;
-        uopt.exe_dir = dir;
-        const UpdateResult res = check_and_stage(uopt);
-        if (res.state == UpdateResult::State::Staged) {
-            append_update_log(dir, "staged " + res.version);
-            const std::wstring ver(res.version.begin(), res.version.end());
-            overlay->set_update_note(L"update " + ver + L" ready", true);
-            return;
+        if (overlay->config().auto_update && now >= next_update) {
+            UpdateOptions uopt;
+            uopt.exe_dir = dir;
+            const UpdateResult res = check_and_stage(uopt);
+            if (res.state == UpdateResult::State::Staged) {
+                append_update_log(dir, "staged " + res.version);
+                const std::wstring ver(res.version.begin(), res.version.end());
+                overlay->set_update_note(L"update " + ver + L" ready", true);
+                return;
+            }
+            if (res.state == UpdateResult::State::Failed) {
+                append_update_log(dir, "check failed: " + res.message);
+            }
+            next_update = now + std::chrono::hours(6);
         }
-        if (res.state == UpdateResult::State::Failed) {
-            append_update_log(dir, "check failed: " + res.message);
-        }
-        wait_ms(6LL * 60 * 60 * 1000);
+        wait_ms(15000);
     }
+}
+
+void print_text(const std::string& text) {
+    std::fwrite(text.data(), 1, text.size(), stdout);
+    std::fflush(stdout);
 }
 
 }  // namespace
@@ -249,6 +292,39 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
 
     const std::filesystem::path dir = exe_dir();
+    // 1.46.0: repo agent CLI. Headless, no overlay window, no update helper.
+    if (opt.agent_run || opt.agent_status || opt.agent_reset) {
+        const std::filesystem::path root =
+            opt.agent_root.empty() ? find_repo_root(dir) : opt.agent_root;
+        const std::filesystem::path memory =
+            opt.agent_memory.empty() ? root / "agent-memory.json" : opt.agent_memory;
+        if (opt.agent_reset) {
+            std::filesystem::path archived;
+            std::string rerr;
+            if (!reset_agent_memory(memory, archived, rerr)) {
+                print_text("agent reset failed: " + rerr + "\n");
+                return 1;
+            }
+            if (archived.empty()) {
+                print_text("agent memory reset (no old memory to archive)\n");
+            } else {
+                print_text("agent memory archived to " + archived.string() + "\n");
+            }
+            if (!opt.agent_status && !opt.agent_run) return 0;
+        }
+        if (opt.agent_status) {
+            const AgentStatus st = wraith::status(memory);
+            print_text(opt.agent_json ? agent_status_json(st) + "\n" : agent_status_text(st));
+            return 0;
+        }
+        AgentOptions aopt;
+        aopt.root = root;
+        aopt.memory_path = memory;
+        aopt.dry_run = opt.agent_dry_run;
+        const AgentCycleReport rep = run_cycle(aopt);
+        print_text(opt.agent_json ? agent_report_json(rep) + "\n" : rep.report_line + "\n");
+        return 0;
+    }
     // A staged update installs itself before anything else starts.
     if (staged_update_ready(dir)) {
         std::string uerr;
@@ -274,6 +350,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!overlay.create(instance, cfg, err)) {
         show_error(L"cs2-wraith", L"overlay error: " + std::wstring(err.begin(), err.end()));
         return 1;
+    }
+    {
+        // 1.46.0: show the last saved repo agent line right away.
+        AgentMemory mem;
+        std::string merr;
+        const std::filesystem::path agent_mem = find_repo_root(dir) / "agent-memory.json";
+        if (load_agent_memory(agent_mem, mem, merr) && !mem.history.empty()) {
+            overlay.set_agent_line(agent_panel_line_w(mem));
+        }
     }
 
     Shared shared;

@@ -365,6 +365,7 @@ int main(int argc, char** argv) {
     bool warmup = false;
     bool nade_thrower = false;
     bool rescue_zones = false;
+    bool agent = false;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--alt") alt = true;
@@ -547,6 +548,10 @@ int main(int argc, char** argv) {
             radar_sites = true;
             radar_fov = true;
         }
+        else if (a == "--agent") {
+            // 1.46.0: repo agent line under the header (Advanced mode).
+            agent = true;
+        }
         else out_path = a;
     }
 
@@ -591,7 +596,7 @@ int main(int argc, char** argv) {
         round_end_damage || utility_stack || kill_feed || kill_feed_radar || you_died ||
         match_point || overtime || round_end_mvp || bomb_events || match_over || match_paused ||
         timeout || hurt || tagged || fps || burning || immune || bot_tag || domination || dropped ||
-        duck || buying || zone || hostages || warmup || nade_thrower || rescue_zones) {
+        duck || buying || zone || hostages || warmup || nade_thrower || rescue_zones || agent) {
         cfg.advanced_ui = true;
     }
     if (paused) cfg.enabled = false;
@@ -1890,6 +1895,10 @@ int main(int argc, char** argv) {
             opt.update_ready = true;
         }
         if (fps) opt.fps = 60.0f;
+        if (agent) {
+            opt.agent_line =
+                L"agent: sync_readme_config \u00B7 hit rate 67% (4/6) \u00B7 1 blocked";
+        }
         render_scene(g, snap, eff, anim, opt, fonts);
 
         CLSID png{};

@@ -19,6 +19,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "agent.hpp"
 #include "config.hpp"
 #include "entities.hpp"
 #include "esp_style.hpp"
@@ -6092,6 +6093,667 @@ __declspec(noinline) void test_rescue_zones_round() {
     check(world_hostage_grabber_text(h).empty(), "empty carrier name shows no text");
 }
 
+// 1.46.0: repo agent observe/decide/act/learn/run_cycle/status.
+__declspec(noinline) void test_agent_round() {
+    using namespace wraith;
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path tmp = fs::temp_directory_path() / "cs2-wraith-selftest" / "agent";
+    fs::remove_all(tmp, ec);
+    fs::create_directories(tmp, ec);
+
+    auto read_file = [](const fs::path& p) {
+        std::ifstream in(p, std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        return ss.str();
+    };
+    auto write_file = [](const fs::path& p, const std::string& text) {
+        std::ofstream out(p, std::ios::binary | std::ios::trunc);
+        out << text;
+    };
+
+    const fs::path repo = find_repo_root(fs::current_path());
+    check(is_repo_root(repo), "agent finds the repo root");
+    check(find_repo_root(repo / "src") == repo, "agent walks up to the repo root");
+    check(!is_repo_root(tmp), "temp dir is not a repo root");
+
+    // ---- OBSERVE on the real repo ----
+    const std::string fixed_now = "2026-12-29T20:00:00Z";
+    const AgentObservation real = observe(repo, fixed_now);
+    check(real.version == kWraithVersion, "agent observes the repo version");
+    check(real.version_cmake == kWraithVersion && real.version_header == kWraithVersion &&
+              real.version_changelog == kWraithVersion,
+          "agent parses every version source");
+    check(real.tests.total > 2000 && real.tests.failed == 0, "agent reads the saved selftest result");
+    check(real.checks.size() == 9, "agent runs nine repo checks");
+    bool all_ok = true;
+    for (const AgentCheck& c : real.checks) {
+        if (!c.ok) {
+            all_ok = false;
+            std::printf("  agent check failed: %s: %s\n", c.name.c_str(), c.detail.c_str());
+        }
+    }
+    check(all_ok, "all repo checks pass on the real repo");
+    check(real.errors.empty(), "no repo errors on the real repo");
+    check(!real.ci.workflows.empty() && real.ci.state == "unknown", "agent sees workflow files");
+    check(real.deps.pinned >= 1 && real.deps.outdated == 0 && real.deps.missing == 0,
+          "agent sees pinned deps and fresh offsets");
+    check(real.timestamp == fixed_now, "agent keeps the given timestamp");
+
+    // ---- temp copy of the repo for action and cycle tests ----
+    const fs::path trepo = tmp / "repo";
+    fs::create_directories(trepo, ec);
+    const char* kCopy[] = {"CMakeLists.txt", "README.md", "CHANGELOG.md", "SECURITY.md", "LICENSE",
+                           "offsets.json", "src/update.hpp", "tests/preview.cpp",
+                           "tools/update_offsets.py", ".github/workflows/build.yml",
+                           ".github/workflows/windows-release.yml"};
+    for (const char* rel : kCopy) {
+        const fs::path dst = trepo / rel;
+        fs::create_directories(dst.parent_path(), ec);
+        fs::copy_file(repo / rel, dst, fs::copy_options::overwrite_existing, ec);
+    }
+    {
+        const fs::path dst = trepo / "docs" / "research" / (real.version + ".md");
+        fs::create_directories(dst.parent_path(), ec);
+        fs::copy_file(repo / "docs" / "research" / (real.version + ".md"), dst,
+                      fs::copy_options::overwrite_existing, ec);
+    }
+    const std::string pristine_readme = read_file(trepo / "README.md");
+    const std::string pristine_header = read_file(trepo / "src" / "update.hpp");
+    const std::string pristine_offsets = read_file(trepo / "offsets.json");
+    const std::string pristine_security = read_file(trepo / "SECURITY.md");
+    auto restore_repo = [&]() {
+        write_file(trepo / "README.md", pristine_readme);
+        write_file(trepo / "src" / "update.hpp", pristine_header);
+        write_file(trepo / "offsets.json", pristine_offsets);
+        write_file(trepo / "SECURITY.md", pristine_security);
+    };
+
+    const AgentObservation copy_obs = observe(trepo, fixed_now);
+    bool copy_ok = true;
+    for (const AgentCheck& c : copy_obs.checks) {
+        if (!c.ok) {
+            copy_ok = false;
+            std::printf("  agent copy check failed: %s: %s\n", c.name.c_str(), c.detail.c_str());
+        }
+    }
+    check(copy_ok, "all repo checks pass on a temp copy");
+    check(copy_obs.version == real.version && copy_obs.readme_selftest == real.readme_selftest,
+          "temp copy observes the same facts");
+
+    // ---- rate, score and ranking ----
+    AgentMemory empty_mem;
+    check(std::fabs(agent_rate(empty_mem, "sync_readme_config") - 0.5) < 1e-9,
+          "agent rate starts at 0.5");
+    check(agent_hit_rate(empty_mem) == 0.0 && agent_total_tries(empty_mem) == 0,
+          "empty memory has zero hit rate");
+    AgentObservation o;
+    o.version = "1.46.0";
+    o.version_cmake = "1.46.0";
+    o.version_header = "1.45.0";
+    o.version_readme = "1.45.0";
+    o.changelog_selftest = 100;
+    o.readme_selftest = 90;
+    AgentCheck vc;
+    vc.name = "version_consistency";
+    vc.ok = false;
+    vc.detail = "header and README are old";
+    o.checks.push_back(vc);
+    AgentCheck rs;
+    rs.name = "readme_selftest";
+    rs.ok = false;
+    rs.detail = "README 90 checks != CHANGELOG 100";
+    o.checks.push_back(rs);
+    const auto cands = decide(o, empty_mem);
+    check(cands.size() == 3, "decide emits one candidate per failing rule");
+    check(cands[0].kind == "sync_version_header" && cands[0].base == 0.95 &&
+              std::fabs(cands[0].score - 0.95 * 0.625) < 1e-9,
+          "header fix ranks first with the 0.5 prior");
+    check(cands[1].kind == "sync_readme_version" && cands[1].base == 0.85 &&
+              std::fabs(cands[1].score - 0.85 * 0.625) < 1e-9,
+          "README version fix uses the 0.5 prior");
+    check(cands[2].kind == "sync_readme_selftest" && cands[2].base == 0.80 &&
+              std::fabs(cands[2].score - 0.80 * 0.625) < 1e-9,
+          "README selftest fix uses the 0.5 prior");
+    check(cands[0].id == "sync_version_header:src/update.hpp" &&
+              cands[0].expected == "src/update.hpp matches CMakeLists.txt",
+          "candidate id and expected are filled");
+    check(cands[0].reason.find("src/update.hpp says 1.45.0") != std::string::npos,
+          "candidate reason names the stale file");
+
+    const AgentCandidate header_cand = cands[0];
+    const AgentCandidate readme_cand = cands[1];
+    const AgentCandidate selftest_cand = cands[2];
+
+    AgentMemory learned_mem;
+    apply_learning(learned_mem, readme_cand, {true, true, "updated"}, fixed_now);
+    check(learned_mem.stats["sync_readme_version"].wins == 1 &&
+              learned_mem.stats["sync_readme_version"].losses == 0 &&
+              learned_mem.stats["sync_readme_version"].tries == 1 &&
+              learned_mem.stats["sync_readme_version"].last == fixed_now,
+          "one win updates the kind stats");
+    check(std::fabs(agent_rate(learned_mem, "sync_readme_version") - 2.0 / 3.0) < 1e-9,
+          "one win raises the rate");
+    check(std::fabs(agent_hit_rate(learned_mem) - 1.0) < 1e-9 &&
+              agent_total_wins(learned_mem) == 1 && agent_total_tries(learned_mem) == 1,
+          "hit rate after one win");
+    const auto cands2 = decide(o, learned_mem);
+    check(cands2[0].kind == "sync_readme_version",
+          "a learned success changes the chosen action");
+    check(std::fabs(cands2[0].score - 0.85 * (0.25 + 0.75 * 2.0 / 3.0)) < 1e-9,
+          "score grows with the learned rate");
+    check(std::fabs(cands2[1].score - 0.95 * 0.625) < 1e-9,
+          "untried kinds keep the 0.5 prior");
+
+    AgentMemory loss_mem;
+    apply_learning(loss_mem, readme_cand, {false, false, "nope"}, fixed_now);
+    check(std::fabs(agent_rate(loss_mem, "sync_readme_version") - 1.0 / 3.0) < 1e-9,
+          "one loss lowers the rate");
+    check(agent_hit_rate(loss_mem) == 0.0, "hit rate after one loss");
+
+    AgentMemory cap_mem;
+    for (int i = 0; i < 205; ++i) {
+        apply_learning(cap_mem, readme_cand, {true, true, "ok " + std::to_string(i)}, fixed_now);
+    }
+    check(cap_mem.history.size() == 200, "history is capped at 200 entries");
+    check(cap_mem.history.back().detail == "ok 204" && cap_mem.history.front().detail == "ok 5",
+          "history keeps the newest entries");
+    check(cap_mem.stats["sync_readme_version"].wins == 205 &&
+              cap_mem.stats["sync_readme_version"].tries == 205,
+          "stats count every action beyond the history cap");
+
+    // ---- blocked after two failures, cleared by a success ----
+    AgentMemory blocked_mem;
+    AgentCandidate off_cand;
+    off_cand.id = "refresh_offsets:offsets.json";
+    off_cand.kind = "refresh_offsets";
+    off_cand.context = "offsets.json";
+    off_cand.title = "Regenerate offsets.json from the dumper";
+    off_cand.base = 0.90;
+    off_cand.score = 0.90 * 0.625;
+    apply_learning(blocked_mem, off_cand, {false, false, "failed one"}, "2026-12-29T20:00:00Z");
+    check(blocked_mem.blocked.empty() && !agent_is_blocked(blocked_mem, off_cand.kind, off_cand.context),
+          "one failure is not blocked");
+    apply_learning(blocked_mem, off_cand, {false, false, "failed two"}, "2026-12-29T20:01:00Z");
+    check(blocked_mem.blocked.size() == 1 && blocked_mem.blocked[0].failures == 2 &&
+              blocked_mem.blocked[0].since == "2026-12-29T20:00:00Z" &&
+              agent_is_blocked(blocked_mem, off_cand.kind, off_cand.context),
+          "two failures block the action");
+    check(!agent_is_blocked(blocked_mem, off_cand.kind, "other-context") &&
+              !agent_is_blocked(blocked_mem, "other_kind", off_cand.context),
+          "block is per kind and context");
+    apply_learning(blocked_mem, off_cand, {true, true, "fixed"}, "2026-12-29T20:02:00Z");
+    check(blocked_mem.blocked.empty() && !agent_is_blocked(blocked_mem, off_cand.kind, off_cand.context),
+          "a success clears the block");
+
+    // ---- memory persistence, malformed file, learn(), reset ----
+    const fs::path memfile = tmp / "persist" / "agent-memory.json";
+    fs::create_directories(memfile.parent_path(), ec);
+    std::string serr;
+    check(save_agent_memory(memfile, blocked_mem, serr), "save_agent_memory writes the file");
+    check(!fs::exists(fs::path(memfile.string() + ".tmp")), "save leaves no temp file");
+    AgentMemory reloaded;
+    std::string lerr;
+    check(load_agent_memory(memfile, reloaded, lerr), "load_agent_memory reads the file");
+    check(reloaded.version == 1 && reloaded.stats.size() == blocked_mem.stats.size() &&
+              reloaded.history.size() == blocked_mem.history.size() &&
+              reloaded.blocked.size() == blocked_mem.blocked.size(),
+          "memory round-trips");
+    check(reloaded.stats["refresh_offsets"].wins == 1 &&
+              reloaded.stats["refresh_offsets"].losses == 2 &&
+              reloaded.stats["refresh_offsets"].tries == 3 &&
+              reloaded.stats["refresh_offsets"].last == "2026-12-29T20:02:00Z",
+          "stats round-trip");
+    check(reloaded.history.back().ok && reloaded.history.back().detail == "fixed" &&
+              reloaded.history.front().detail == "failed one",
+          "history round-trips in order");
+    check(std::fabs(agent_hit_rate(reloaded) - agent_hit_rate(blocked_mem)) < 1e-9,
+          "hit rate round-trips");
+    AgentMemory missing_mem;
+    check(load_agent_memory(tmp / "nope.json", missing_mem, lerr) && missing_mem.stats.empty(),
+          "missing memory loads empty");
+    write_file(tmp / "bad-memory.json", "{bad");
+    AgentMemory bad_mem;
+    check(!load_agent_memory(tmp / "bad-memory.json", bad_mem, lerr) && !lerr.empty(),
+          "malformed memory is refused");
+    const AgentMemory learned_file = learn(readme_cand, {true, true, "ok"}, tmp / "learn.json", fixed_now);
+    check(fs::exists(tmp / "learn.json") &&
+              learned_file.stats.at("sync_readme_version").wins == 1,
+          "learn saves the memory file");
+    const fs::path reset_mem = tmp / "reset" / "agent-memory.json";
+    fs::create_directories(reset_mem.parent_path(), ec);
+    save_agent_memory(reset_mem, blocked_mem, serr);
+    fs::path archived;
+    std::string rerr;
+    check(reset_agent_memory(reset_mem, archived, rerr) && fs::exists(archived) &&
+              archived.filename().string().rfind("agent-memory.archive-", 0) == 0,
+          "reset archives the old memory");
+    AgentMemory after_reset;
+    check(load_agent_memory(reset_mem, after_reset, lerr) && after_reset.stats.empty() &&
+              after_reset.history.empty() && after_reset.blocked.empty(),
+          "reset starts with fresh memory");
+
+    // ---- actions on the temp repo ----
+    const std::string ver = real.version;
+    // sync_version_header
+    restore_repo();
+    {
+        std::string hdr = read_file(trepo / "src" / "update.hpp");
+        const std::string good = "#define CS2_WRAITH_VERSION \"" + ver + "\"";
+        const std::string old = "#define CS2_WRAITH_VERSION \"1.45.0\"";
+        if (hdr.find(good) != std::string::npos) hdr.replace(hdr.find(good), good.size(), old);
+        write_file(trepo / "src" / "update.hpp", hdr);
+        const AgentObservation ob = observe(trepo, fixed_now);
+        check(ob.version_header == "1.45.0", "observe reads the stale header version");
+        bool vc_ok = false;
+        for (const AgentCheck& c : ob.checks) {
+            if (c.name == "version_consistency") vc_ok = !c.ok;
+        }
+        check(vc_ok, "version_consistency fails on a stale header");
+        const auto dc = decide(ob, AgentMemory{});
+        check(!dc.empty() && dc[0].kind == "sync_version_header", "decide picks the header fix first");
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.dry_run = true;
+        const AgentActionResult dry = act(dc[0], aopt);
+        check(dry.ok && dry.changed && read_file(trepo / "src" / "update.hpp") == hdr,
+              "dry-run header fix does not write");
+        aopt.dry_run = false;
+        const AgentActionResult fixed = act(dc[0], aopt);
+        check(fixed.ok && fixed.changed &&
+                  read_file(trepo / "src" / "update.hpp").find(good) != std::string::npos,
+              "sync_version_header updates src/update.hpp");
+        const AgentActionResult again = act(dc[0], aopt);
+        check(again.ok && !again.changed, "sync_version_header is idempotent");
+        check(observe(trepo, fixed_now).version_header == ver, "header check passes after the fix");
+    }
+
+    // sync_readme_version
+    restore_repo();
+    {
+        std::string rd = read_file(trepo / "README.md");
+        const std::string up = "update " + ver + " ready";
+        const std::string at = "at " + ver + ".";
+        check(rd.find(up) != std::string::npos && rd.find(at) != std::string::npos,
+              "README has the version mentions to test");
+        if (rd.find(up) != std::string::npos) rd.replace(rd.find(up), up.size(), "update 0.0.1 ready");
+        if (rd.find(at) != std::string::npos) rd.replace(rd.find(at), at.size(), "at 0.0.1.");
+        write_file(trepo / "README.md", rd);
+        const AgentObservation ob = observe(trepo, fixed_now);
+        check(ob.version_readme == "0.0.1", "observe reads the stale README version");
+        const auto dc = decide(ob, AgentMemory{});
+        const AgentCandidate* rc = nullptr;
+        for (const AgentCandidate& c : dc) {
+            if (c.kind == "sync_readme_version") rc = &c;
+        }
+        check(rc != nullptr, "decide emits sync_readme_version");
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.dry_run = true;
+        const AgentActionResult dry = rc ? act(*rc, aopt) : AgentActionResult{};
+        check(dry.ok && dry.changed && read_file(trepo / "README.md") == rd,
+              "dry-run README version fix does not write");
+        aopt.dry_run = false;
+        const AgentActionResult fixed = rc ? act(*rc, aopt) : AgentActionResult{};
+        const std::string after = read_file(trepo / "README.md");
+        check(fixed.ok && fixed.changed && after.find("update " + ver + " ready") != std::string::npos &&
+                  after.find("at " + ver + ".") != std::string::npos,
+              "sync_readme_version updates both README mentions");
+        const AgentActionResult again = rc ? act(*rc, aopt) : AgentActionResult{};
+        check(again.ok && !again.changed, "sync_readme_version is idempotent");
+        check(observe(trepo, fixed_now).version_readme == ver,
+              "README version check passes after the fix");
+    }
+
+    // sync_readme_selftest
+    restore_repo();
+    {
+        std::string rd = read_file(trepo / "README.md");
+        const std::string good = "**" + std::to_string(real.readme_selftest) + " checks";
+        check(rd.find(good) != std::string::npos, "README has the selftest count to test");
+        if (rd.find(good) != std::string::npos) rd.replace(rd.find(good), good.size(), "**1234 checks");
+        write_file(trepo / "README.md", rd);
+        const AgentObservation ob = observe(trepo, fixed_now);
+        check(ob.readme_selftest == 1234, "observe reads the README selftest count");
+        const auto dc = decide(ob, AgentMemory{});
+        const AgentCandidate* sc = nullptr;
+        for (const AgentCandidate& c : dc) {
+            if (c.kind == "sync_readme_selftest") sc = &c;
+        }
+        check(sc != nullptr, "decide emits sync_readme_selftest");
+        AgentOptions aopt;
+        aopt.root = trepo;
+        const AgentActionResult fixed = sc ? act(*sc, aopt) : AgentActionResult{};
+        const std::string after = read_file(trepo / "README.md");
+        check(fixed.ok && fixed.changed && after.find(good) != std::string::npos,
+              "sync_readme_selftest restores the CHANGELOG count");
+        const AgentActionResult again = sc ? act(*sc, aopt) : AgentActionResult{};
+        check(again.ok && !again.changed, "sync_readme_selftest is idempotent");
+    }
+
+    // sync_readme_config
+    restore_repo();
+    {
+        std::string rd = read_file(trepo / "README.md");
+        const std::string good = "\"rescue_zones\": true";
+        check(rd.find(good) != std::string::npos, "README has the config key to test");
+        if (rd.find(good) != std::string::npos) rd.replace(rd.find(good), good.size(), "\"rescue_zones\": false");
+        write_file(trepo / "README.md", rd);
+        const AgentObservation ob = observe(trepo, fixed_now);
+        bool cfg_failed = false;
+        for (const AgentCheck& c : ob.checks) {
+            if (c.name == "config_defaults" && !c.ok) cfg_failed = true;
+        }
+        check(cfg_failed, "config_defaults fails on a stale README config value");
+        const auto dc = decide(ob, AgentMemory{});
+        const AgentCandidate* cc = nullptr;
+        for (const AgentCandidate& c : dc) {
+            if (c.kind == "sync_readme_config") cc = &c;
+        }
+        check(cc != nullptr, "decide emits sync_readme_config");
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.dry_run = true;
+        const AgentActionResult dry = cc ? act(*cc, aopt) : AgentActionResult{};
+        check(dry.ok && dry.changed && read_file(trepo / "README.md") == rd,
+              "dry-run README config fix does not write");
+        aopt.dry_run = false;
+        const AgentActionResult fixed = cc ? act(*cc, aopt) : AgentActionResult{};
+        const std::string after = read_file(trepo / "README.md");
+        check(fixed.ok && fixed.changed && after.find(good) != std::string::npos,
+              "sync_readme_config rewrites the default config block");
+        const AgentActionResult again = cc ? act(*cc, aopt) : AgentActionResult{};
+        check(again.ok && !again.changed, "sync_readme_config is idempotent");
+        bool cfg_ok = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "config_defaults") cfg_ok = c.ok;
+        }
+        check(cfg_ok, "config_defaults passes after the fix");
+    }
+
+    // refresh_offsets failure is honest and blocks after two tries
+    restore_repo();
+    {
+        write_file(trepo / "offsets.json", "{\"client\":{}}");
+        const AgentObservation ob = observe(trepo, fixed_now);
+        bool off_failed = false;
+        for (const AgentCheck& c : ob.checks) {
+            if (c.name == "offsets_valid" && !c.ok) off_failed = true;
+        }
+        check(off_failed, "offsets_valid fails on a bad offsets.json");
+        const auto dc = decide(ob, AgentMemory{});
+        check(!dc.empty() && dc[0].kind == "refresh_offsets", "decide picks refresh_offsets");
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.allow_commands = false;
+        const AgentActionResult res = act(dc[0], aopt);
+        check(!res.ok && res.detail.find("commands are disabled") != std::string::npos,
+              "refresh_offsets reports disabled commands honestly");
+        aopt.allow_commands = true;
+        fs::remove(trepo / "tools" / "update_offsets.py", ec);
+        const AgentActionResult missing = act(dc[0], aopt);
+        check(!missing.ok && missing.detail.find("tools/update_offsets.py not found") != std::string::npos,
+              "refresh_offsets reports a missing tool honestly");
+        AgentMemory bmem;
+        apply_learning(bmem, dc[0], res, fixed_now);
+        apply_learning(bmem, dc[0], res, fixed_now);
+        check(agent_is_blocked(bmem, "refresh_offsets", "offsets.json"),
+              "two refresh_offsets failures block it");
+    }
+    fs::copy_file(repo / "tools" / "update_offsets.py", trepo / "tools" / "update_offsets.py",
+                  fs::copy_options::overwrite_existing, ec);
+
+    // english check catches Spanish
+    restore_repo();
+    {
+        write_file(trepo / "SECURITY.md", pristine_security + "\nesto es una prueba\n");
+        bool eng_failed = false;
+        std::string detail;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "english_docs") {
+                eng_failed = !c.ok;
+                detail = c.detail;
+            }
+        }
+        check(eng_failed && detail.find("Spanish hits") != std::string::npos,
+              "english_docs catches Spanish text");
+    }
+
+    // preview flag truth check
+    restore_repo();
+    {
+        std::string rd = read_file(trepo / "README.md");
+        const std::size_t pos = rd.find("## Build");
+        if (pos != std::string::npos) rd.insert(pos + 8, "\n`--ghost-flag` preview flag\n");
+        write_file(trepo / "README.md", rd);
+        bool flags_failed = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_preview_flags" && !c.ok) flags_failed = true;
+        }
+        check(flags_failed, "readme_preview_flags catches an undocumented flag");
+    }
+
+    // ---- dry-run cycle ----
+    restore_repo();
+    {
+        std::string rd = read_file(trepo / "README.md");
+        const std::string up = "update " + ver + " ready";
+        if (rd.find(up) != std::string::npos) rd.replace(rd.find(up), up.size(), "update 0.0.1 ready");
+        write_file(trepo / "README.md", rd);
+        const fs::path dry_mem = tmp / "dry-memory.json";
+        fs::remove(dry_mem, ec);
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.memory_path = dry_mem;
+        aopt.dry_run = true;
+        aopt.now = fixed_now;
+        const AgentCycleReport rep = run_cycle(aopt);
+        check(rep.has_chosen && rep.chosen.kind == "sync_readme_version",
+              "dry-run cycle picks the README version fix");
+        check(rep.result.ok && !rep.result.changed &&
+                  rep.result.detail.find("dry run: would") == 0,
+              "dry-run cycle reports what it would do");
+        check(!fs::exists(dry_mem), "dry-run cycle does not write memory");
+        check(read_file(trepo / "README.md") == rd, "dry-run cycle does not change README");
+        check(rep.memory.history.empty() && rep.memory.stats.empty(),
+              "dry-run cycle does not learn");
+        check(rep.report_line == "agent: Update README version mentions to " + ver +
+                                     " \u00B7 hit rate 0% (0/0) \u00B7 0 blocked",
+              "dry-run cycle report line");
+    }
+
+    // ---- real cycle, memory persists across runs ----
+    restore_repo();
+    {
+        std::string rd = read_file(trepo / "README.md");
+        const std::string up = "update " + ver + " ready";
+        if (rd.find(up) != std::string::npos) rd.replace(rd.find(up), up.size(), "update 0.0.1 ready");
+        write_file(trepo / "README.md", rd);
+        const fs::path cycle_mem = tmp / "cycle-memory.json";
+        fs::remove(cycle_mem, ec);
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.memory_path = cycle_mem;
+        aopt.now = fixed_now;
+        const AgentCycleReport rep = run_cycle(aopt);
+        check(rep.has_chosen && rep.chosen.kind == "sync_readme_version",
+              "real cycle picks the README version fix");
+        check(rep.result.ok && rep.result.changed, "real cycle applies the fix");
+        check(fs::exists(cycle_mem), "real cycle writes the memory file");
+        check(rep.report_line == "agent: Update README version mentions to " + ver +
+                                     " \u00B7 hit rate 100% (1/1) \u00B7 0 blocked",
+              "real cycle report line after a win");
+        AgentMemory cm;
+        std::string cerr;
+        check(load_agent_memory(cycle_mem, cm, cerr) &&
+                  cm.stats["sync_readme_version"].wins == 1 &&
+                  cm.stats["sync_readme_version"].tries == 1 && cm.history.size() == 1 &&
+                  cm.history.back().ok && cm.history.back().kind == "sync_readme_version",
+              "real cycle saves the decision and outcome");
+        check(agent_panel_line(cm) ==
+                  "agent: sync_readme_version \u00B7 hit rate 100% (1/1) \u00B7 0 blocked",
+              "panel line after the real cycle");
+        check(read_file(trepo / "README.md").find("update " + ver + " ready") != std::string::npos,
+              "real cycle fixed README on disk");
+
+        const AgentCycleReport rep2 = run_cycle(aopt);
+        check(!rep2.has_chosen && rep2.result.detail == "nothing to do",
+              "second cycle has nothing to do");
+        check(rep2.report_line == "agent: nothing to do \u00B7 hit rate 100% (1/1) \u00B7 0 blocked",
+              "second cycle report line");
+        AgentMemory cm2;
+        check(load_agent_memory(cycle_mem, cm2, cerr) && cm2.history.size() == 1 &&
+                  cm2.stats["sync_readme_version"].wins == 1,
+              "memory persists across runs");
+
+        std::string rd2 = read_file(trepo / "README.md");
+        const std::string good = "**" + std::to_string(real.readme_selftest) + " checks";
+        if (rd2.find(good) != std::string::npos) rd2.replace(rd2.find(good), good.size(), "**1234 checks");
+        write_file(trepo / "README.md", rd2);
+        const AgentCycleReport rep3 = run_cycle(aopt);
+        check(rep3.has_chosen && rep3.chosen.kind == "sync_readme_selftest" && rep3.result.ok,
+              "third cycle picks the selftest fix");
+        AgentMemory cm3;
+        check(load_agent_memory(cycle_mem, cm3, cerr) &&
+                  cm3.stats.size() == 2 && cm3.stats["sync_readme_selftest"].wins == 1 &&
+                  agent_total_wins(cm3) == 2 && agent_total_tries(cm3) == 2 &&
+                  std::fabs(agent_hit_rate(cm3) - 1.0) < 1e-9 && cm3.history.size() == 2,
+              "memory accumulates both kinds across runs");
+    }
+
+    // ---- blocked candidate is skipped by run_cycle ----
+    restore_repo();
+    {
+        write_file(trepo / "offsets.json", "{\"client\":{}}");
+        const fs::path blocked_file = tmp / "blocked-memory.json";
+        AgentMemory bmem;
+        AgentCandidate bc;
+        bc.id = "refresh_offsets:offsets.json";
+        bc.kind = "refresh_offsets";
+        bc.context = "offsets.json";
+        bc.title = "Regenerate offsets.json from the dumper";
+        bc.base = 0.90;
+        bc.score = 0.90 * 0.625;
+        apply_learning(bmem, bc, {false, false, "one"}, fixed_now);
+        apply_learning(bmem, bc, {false, false, "two"}, fixed_now);
+        std::string berr;
+        save_agent_memory(blocked_file, bmem, berr);
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.memory_path = blocked_file;
+        aopt.now = fixed_now;
+        aopt.allow_commands = false;
+        const AgentCycleReport rep = run_cycle(aopt);
+        check(!rep.has_chosen && rep.skipped_blocked == 1,
+              "run_cycle skips an action blocked after two failures");
+        check(rep.result.detail == "nothing to do", "blocked-only cycle does nothing");
+        check(rep.report_line == "agent: nothing to do \u00B7 hit rate 0% (0/2) \u00B7 1 blocked",
+              "blocked-only cycle report line");
+        AgentMemory after;
+        std::string aerr;
+        check(load_agent_memory(blocked_file, after, aerr) && after.blocked.size() == 1 &&
+                  after.history.size() == 2,
+              "blocked cycle leaves the memory untouched");
+    }
+    restore_repo();
+
+    // ---- real repo run cycle (memory in temp dir) ----
+    {
+        const fs::path repo_mem = tmp / "real-repo-memory.json";
+        fs::remove(repo_mem, ec);
+        AgentOptions aopt;
+        aopt.root = repo;
+        aopt.memory_path = repo_mem;
+        aopt.now = fixed_now;
+        aopt.dry_run = !all_ok;  // never edit the real repo if a check fails
+        const AgentCycleReport rep = run_cycle(aopt);
+        check(!rep.has_chosen && rep.result.detail == "nothing to do",
+              "real repo cycle has nothing to do");
+        check(fs::exists(repo_mem), "real repo cycle writes the memory file");
+        AgentMemory rm;
+        std::string rmerr;
+        check(load_agent_memory(repo_mem, rm, rmerr) && rm.stats.empty() && rm.history.empty(),
+              "real repo memory starts clean");
+        check(rep.report_line == "agent: nothing to do \u00B7 hit rate 0% (0/0) \u00B7 0 blocked",
+              "real repo cycle report line");
+    }
+
+    // ---- panel line, report line, status and JSON shapes ----
+    {
+        AgentMemory lm;
+        lm.stats["sync_readme_config"] = AgentStats{4, 2, 6, fixed_now};
+        lm.blocked.push_back(AgentBlocked{"refresh_offsets", "offsets.json", 2, fixed_now});
+        lm.history.push_back(
+            AgentHistoryEntry{fixed_now, "sync_readme_config", "README.md", 0.6, true, "rewrote"});
+        check(agent_panel_line(lm) ==
+                  "agent: sync_readme_config \u00B7 hit rate 67% (4/6) \u00B7 1 blocked",
+              "panel line format");
+        check(agent_panel_line_w(lm) ==
+                  L"agent: sync_readme_config \u00B7 hit rate 67% (4/6) \u00B7 1 blocked",
+              "wide panel line format");
+        check(agent_report_line("Sync README selftest count to 2073", lm) ==
+                  "agent: Sync README selftest count to 2073 \u00B7 hit rate 67% (4/6) \u00B7 1 blocked",
+              "report line format");
+        AgentMemory idle;
+        check(agent_panel_line(idle) == "agent: idle \u00B7 hit rate 0% (0/0) \u00B7 0 blocked",
+              "empty panel line");
+        check(agent_report_line("", idle) ==
+                  "agent: nothing to do \u00B7 hit rate 0% (0/0) \u00B7 0 blocked",
+              "nothing-to-do line");
+
+        const fs::path smem = tmp / "status-memory.json";
+        std::string serr2;
+        save_agent_memory(smem, lm, serr2);
+        const AgentStatus st = wraith::status(smem);
+        check(std::fabs(st.hit_rate - 4.0 / 6.0) < 1e-9 && st.wins == 4 && st.tries == 6 &&
+                  st.blocked_count == 1 && st.has_last && st.last.kind == "sync_readme_config" &&
+                  st.per_kind.count("sync_readme_config") == 1,
+              "status reads the memory summary");
+        const std::string st_text = agent_status_text(st);
+        check(st_text.find("hit rate: 67% (4/6)") != std::string::npos &&
+                  st_text.find("blocked: 1") != std::string::npos &&
+                  st_text.find("last: " + fixed_now) != std::string::npos,
+              "status text is simple English");
+        const std::string st_json = agent_status_json(st);
+        const auto sj = nlohmann::json::parse(st_json, nullptr, false);
+        check(!sj.is_discarded() && sj.contains("hit_rate") && sj.contains("per_kind") &&
+                  sj.contains("blocked") && sj.contains("last_history"),
+              "status JSON has the contract fields");
+
+        const std::string oj = agent_observation_json(real);
+        const auto oj_parsed = nlohmann::json::parse(oj, nullptr, false);
+        check(!oj_parsed.is_discarded() && oj_parsed.contains("version") &&
+                  oj_parsed.contains("tests") && oj_parsed.contains("checks") &&
+                  oj_parsed.contains("ci") && oj_parsed.contains("errors") &&
+                  oj_parsed.contains("deps") && oj_parsed.contains("timestamp") &&
+                  oj_parsed["checks"].size() == real.checks.size(),
+              "observation JSON has the contract fields");
+        AgentCycleReport fake_rep;
+        fake_rep.observation = real;
+        fake_rep.has_chosen = true;
+        fake_rep.chosen = readme_cand;
+        fake_rep.result = {true, true, "updated"};
+        fake_rep.memory = lm;
+        fake_rep.report_line = "agent: test";
+        const auto rj = nlohmann::json::parse(agent_report_json(fake_rep), nullptr, false);
+        check(!rj.is_discarded() && rj.contains("observation") && rj.contains("candidates") &&
+                  rj.contains("chosen") && rj.contains("result") && rj.contains("memory") &&
+                  rj.contains("report_line") && rj["chosen"]["kind"] == "sync_readme_version",
+              "report JSON has the contract fields");
+    }
+
+    // ---- default config JSON ----
+    {
+        const auto cj = nlohmann::json::parse(config_defaults_json(), nullptr, false);
+        check(!cj.is_discarded() && cj.size() == 105 && cj["rescue_zones"] == true &&
+                  cj["ui_mode"] == "simple" && cj["max_distance"] == 3000.0,
+              "Config::to_json gives the default config");
+    }
+
+    fs::remove_all(tmp, ec);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -7698,6 +8360,7 @@ int main(int argc, char** argv) {
     test_hostage_warmup_round();
     test_nade_thrower_round();
     test_rescue_zones_round();
+    test_agent_round();
 
     // ---- world to screen ----
     {
@@ -8325,16 +8988,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.46.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.45.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.46.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.45.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.46.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -8367,13 +9030,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.45.0",
-                  ("check_and_stage stages 1.45.0: " + res.message).c_str());
+            check(res.state == UpdateResult::State::Staged && res.version == "1.46.0",
+                  ("check_and_stage stages 1.46.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.45.0", "staged_update_version reads 1.45.0");
+            check(staged_update_version(stage_dir) == "1.46.0", "staged_update_version reads 1.46.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.45.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.46.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -8527,7 +9190,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.45.0";
+            uopt.current_version = "1.46.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -8539,7 +9202,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.46.0";
+            uopt.current_version = "1.47.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -8556,13 +9219,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.45.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.46.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.46.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -8571,39 +9234,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.46.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.46.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.46.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.46.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.47.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.46.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.46.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.45.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.46.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

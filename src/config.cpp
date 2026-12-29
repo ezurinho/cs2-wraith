@@ -354,7 +354,7 @@ bool Config::load(const std::filesystem::path& file, std::string& err) {
     return true;
 }
 
-bool Config::save(const std::filesystem::path& file, std::string& err) const {
+std::string Config::to_json() const {
     json j = {
         {"enabled", enabled},
         {"show_enemies", show_enemies},
@@ -462,7 +462,10 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
         {"visible_color", color_to_hex(visible_color)},
         {"text_color", color_to_hex(text_color)},
     };
+    return j.dump(2);
+}
 
+bool Config::save(const std::filesystem::path& file, std::string& err) const {
     std::error_code ec;
     if (!file.parent_path().empty()) {
         std::filesystem::create_directories(file.parent_path(), ec);
@@ -474,7 +477,7 @@ bool Config::save(const std::filesystem::path& file, std::string& err) const {
             err = "cannot write " + tmp.string();
             return false;
         }
-        out << j.dump(2) << '\n';
+        out << to_json() << '\n';
         if (!out.good()) {
             err = "write failed for " + tmp.string();
             return false;
