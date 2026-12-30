@@ -12,6 +12,9 @@
 // kinds, cycle and idle counters, observation time saved in memory, history
 // and last-observe validation in memory health, README checks for the agent
 // check count and action kinds, and single-read observation of every doc.
+// 1.49.0: time-decayed recency in scoring, context-aware initial cooldown,
+// history-to-stats consistency check and repair, README check list sync and
+// layout file check.
 
 #include <filesystem>
 #include <map>
@@ -169,13 +172,18 @@ struct AgentStatus {
 };
 
 // Blocked actions wait this many minutes before one retry probe. Each failed
-// probe doubles the wait up to the max. A kind with a strong record starts
-// with the faster wait instead.
+// probe doubles the wait up to the max. A kind or target with a strong record
+// starts with the faster wait; a weak target starts with the slow wait.
 inline constexpr int kAgentBlockCooldownMinutes = 30;
 inline constexpr int kAgentFastCooldownMinutes = 15;
+inline constexpr int kAgentSlowCooldownMinutes = 60;
 inline constexpr int kAgentMaxCooldownMinutes = 1440;
 inline constexpr int kAgentFastCooldownMinTries = 3;
 inline constexpr double kAgentFastCooldownMinRate = 0.6;
+
+// Recent outcomes fade with age: a row kAgentRecencyHalfLifeHours old counts
+// half as much as a fresh row.
+inline constexpr double kAgentRecencyHalfLifeHours = 24.0;
 
 // Walks up from `start` to the folder with CMakeLists.txt and src/update.hpp.
 // Falls back to `start` when no repo root is found.
@@ -196,8 +204,12 @@ double agent_context_rate(const AgentMemory& memory, const std::string& kind,
                           const std::string& context);
 double agent_recent_rate(const AgentMemory& memory, const std::string& kind,
                          const std::string& context);
+double agent_recent_rate(const AgentMemory& memory, const std::string& kind,
+                         const std::string& context, const std::string& now);
 double agent_effective_rate(const AgentMemory& memory, const std::string& kind,
                             const std::string& context);
+double agent_effective_rate(const AgentMemory& memory, const std::string& kind,
+                            const std::string& context, const std::string& now);
 double agent_confidence(const AgentStats& stats);
 double agent_hit_rate(const AgentMemory& memory);
 int agent_total_wins(const AgentMemory& memory);
@@ -205,8 +217,12 @@ int agent_total_tries(const AgentMemory& memory);
 std::string agent_context_key(const std::string& kind, const std::string& context);
 std::vector<std::string> agent_known_kinds();
 bool agent_is_known_kind(const std::string& kind);
-// First cooldown for a new block: 15 minutes when the kind has a strong
-// record (at least 3 tries and a rate of 0.6 or more), else 30 minutes.
+std::vector<std::string> agent_check_names();
+// First cooldown for a new block: 60 minutes when the target has a weak
+// record (2 or more losses and a rate of 0.4 or less); 15 minutes when the
+// target or the kind has a strong record (rate 0.6 or more); else 30 minutes.
+int agent_initial_cooldown(const AgentMemory& memory, const std::string& kind,
+                           const std::string& context);
 int agent_initial_cooldown(const AgentMemory& memory, const std::string& kind);
 std::vector<AgentCandidate> decide(const AgentObservation& observation,
                                    const AgentMemory& memory = AgentMemory{});

@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.49.0
+
+- Repo agent round 4: three new checks, one new action, time-decayed
+  learning and history-based memory repair.
+  - OBSERVE runs 19 checks now. New checks: `layout_files` (every path in the
+    README Layout block exists and every file in src/, tests/ and tools/ is
+    listed), `memory_history_match` (stats, contexts, streaks and blocks
+    match the history rows when the history is complete) and
+    `readme_agent_check_names` (the README Repo agent section lists every
+    check name). The English check now scans bytes once for accents and uses
+    a string view word lookup, and both memory checks share one loaded copy.
+  - New action: `sync_readme_agent_check_names` appends missing check names
+    to the `Checks:` line in the README Repo agent section (or adds the
+    line). `repair_memory` now rebuilds stats, contexts, streaks and blocked
+    entries from a complete history, so the agent can heal drift by itself.
+  - Better learning: the recency-weighted rate now also fades with row age
+    (24 hour half-life), so old wins and losses pull less than fresh ones.
+    The first cooldown for a new block is context-aware: 60 minutes for a
+    weak target (2 or more losses and a rate of 0.4 or less), 15 minutes for
+    a strong target or a reliable kind, else 30 minutes.
+  - Sharper rules: the memory repair candidate combines the memory health
+    and history match checks, and `decide` scores with the observation time.
+  - Fix: `run_cycle` reloads the memory file after an action, so the learn
+    step no longer overwrites the repaired memory that `repair_memory` just
+    saved with the stale copy loaded at the start of the cycle.
+- README: Repo agent section updated with the new checks, action and
+  learning rules. `docs/research/1.49.0.md` added.
+- Selftest: 2303 checks, 0 failures.
+
 ## 1.48.0
 
 - Repo agent round 3: new README truth checks, sharper memory health and
