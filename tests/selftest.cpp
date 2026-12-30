@@ -6126,7 +6126,7 @@ __declspec(noinline) void test_agent_round() {
               real.version_changelog == kWraithVersion,
           "agent parses every version source");
     check(real.tests.total > 2000 && real.tests.failed == 0, "agent reads the saved selftest result");
-    check(real.checks.size() == 14, "agent runs fourteen repo checks");
+    check(real.checks.size() == 16, "agent runs sixteen repo checks");
     {
         int new_checks = 0;
         for (const AgentCheck& c : real.checks) {
@@ -6137,6 +6137,11 @@ __declspec(noinline) void test_agent_round() {
             }
         }
         check(new_checks == 5, "agent runs the five new 1.47.0 checks");
+        int latest_checks = 0;
+        for (const AgentCheck& c : real.checks) {
+            if (c.name == "readme_agent_kinds" || c.name == "readme_agent_checks") ++latest_checks;
+        }
+        check(latest_checks == 2, "agent runs the two new 1.48.0 checks");
     }
     check(real.observe_ms >= 0.0 && real.observe_ms < 5000.0, "observe reports its duration");
     bool all_ok = true;
@@ -6439,7 +6444,9 @@ __declspec(noinline) void test_agent_round() {
         AgentMemory nm;
         apply_learning(nm, off_cand, {false, false, "one"}, "2026-12-29T20:00:00Z");
         apply_learning(nm, off_cand, {false, false, "two"}, "2026-12-29T20:01:00Z");
-        nm.last_observe = AgentLastObserve{"2026-12-29T20:02:00Z", 12, 14};
+        nm.last_observe = AgentLastObserve{"2026-12-29T20:02:00Z", 12, 14, 12.5};
+        nm.cycles = 3;
+        nm.idle_cycles = 1;
         const fs::path nmfile = tmp / "new-fields.json";
         std::string nserr;
         check(save_agent_memory(nmfile, nm, nserr), "save writes the new memory fields");
@@ -6452,8 +6459,9 @@ __declspec(noinline) void test_agent_round() {
                   nr.blocked[0].cooldown_min == 30 &&
                   nr.blocked[0].cooldown_until == "2026-12-29T20:31:00Z" &&
                   nr.last_observe.ts == "2026-12-29T20:02:00Z" &&
-                  nr.last_observe.checks_ok == 12 && nr.last_observe.checks_total == 14,
-              "contexts, streaks, cooldown and last observe round-trip");
+                  nr.last_observe.checks_ok == 12 && nr.last_observe.checks_total == 14 &&
+                  nr.last_observe.observe_ms == 12.5 && nr.cycles == 3 && nr.idle_cycles == 1,
+              "contexts, streaks, cooldown, last observe and cycles round-trip");
     }
     AgentMemory missing_mem;
     check(load_agent_memory(tmp / "nope.json", missing_mem, lerr) && missing_mem.stats.empty(),
@@ -6883,6 +6891,275 @@ __declspec(noinline) void test_agent_round() {
         fs::remove(sick_mem, ec);
     }
 
+    // ---- 1.48.0: known kinds, confidence-weighted context rate, adaptive cooldown ----
+    {
+        const std::vector<std::string> kinds = agent_known_kinds();
+        check(kinds.size() == 10 && agent_is_known_kind("sync_readme_agent_checks") &&
+                  agent_is_known_kind("sync_readme_agent_kinds") &&
+                  !agent_is_known_kind("ghost_kind"),
+              "agent lists ten known action kinds including the two new ones");
+
+        AgentMemory cm;
+        AgentCandidate ac;
+        ac.id = "sync_readme_version:README.md";
+        ac.kind = "sync_readme_version";
+        ac.context = "README.md";
+        for (int i = 0; i < 4; ++i) {
+            apply_learning(cm, ac, {true, true, "ok"},
+                           "2026-12-29T20:0" + std::to_string(i) + ":00Z");
+        }
+        const AgentStats ctx_stats = cm.contexts["sync_readme_version|README.md"];
+        const double conf = agent_confidence(ctx_stats);
+        const double kind_rate = agent_rate(cm, ac.kind);
+        const double ctx_rate = agent_context_rate(cm, ac.kind, ac.context);
+        const double recent = agent_recent_rate(cm, ac.kind, ac.context);
+        const double expected = (0.5 * conf) * ctx_rate +
+                                (1.0 - 0.5 * conf - 0.2) * kind_rate + 0.2 * recent;
+        check(std::fabs(agent_effective_rate(cm, ac.kind, ac.context) - expected) < 1e-9 &&
+                  std::fabs(conf - 4.0 / 6.0) < 1e-9,
+              "effective rate weights the context by its confidence");
+
+        AgentMemory sm;
+        AgentCandidate win = ac;
+        AgentCandidate lose = ac;
+        lose.id = "sync_readme_version:docs/README.md";
+        lose.context = "docs/README.md";
+        for (int i = 0; i < 6; ++i) {
+            apply_learning(sm, lose, {false, false, "no"},
+                           "2026-12-29T21:0" + std::to_string(i) + ":00Z");
+        }
+        apply_learning(sm, win, {true, true, "ok"}, "2026-12-29T21:10:00Z");
+        const double eff = agent_effective_rate(sm, win.kind, win.context);
+        check(eff < agent_context_rate(sm, win.kind, win.context) &&
+                  eff > agent_rate(sm, win.kind),
+              "a single context win is shrunk toward the kind rate");
+
+        AgentMemory m;
+        AgentCandidate off;
+        off.id = "refresh_offsets:offsets.json";
+        off.kind = "refresh_offsets";
+        off.context = "offsets.json";
+        check(agent_initial_cooldown(m, off.kind) == kAgentBlockCooldownMinutes,
+              "an untried kind starts with the 30 minute cooldown");
+        for (int i = 0; i < 4; ++i) {
+            apply_learning(m, off, {true, true, "ok"},
+                           "2026-12-29T20:0" + std::to_string(i) + ":00Z");
+        }
+        check(agent_initial_cooldown(m, off.kind) == kAgentFastCooldownMinutes,
+              "a reliable kind gets the faster 15 minute cooldown");
+        apply_learning(m, off, {false, false, "fail 1"}, "2026-12-29T20:10:00Z");
+        apply_learning(m, off, {false, false, "fail 2"}, "2026-12-29T20:11:00Z");
+        check(m.blocked.size() == 1 && m.blocked[0].cooldown_min == kAgentFastCooldownMinutes &&
+                  m.blocked[0].cooldown_until == "2026-12-29T20:26:00Z",
+              "a reliable kind blocks with a 15 minute cooldown");
+        check(agent_is_blocked(m, off.kind, off.context, "2026-12-29T20:20:00Z") &&
+                  !agent_is_blocked(m, off.kind, off.context, "2026-12-29T20:26:00Z"),
+              "the fast cooldown opens after 15 minutes");
+        apply_learning(m, off, {false, false, "probe failed"}, "2026-12-29T20:26:00Z");
+        check(m.blocked[0].cooldown_min == 30 &&
+                  m.blocked[0].cooldown_until == "2026-12-29T20:56:00Z",
+              "a failed probe doubles the fast cooldown to 30 minutes");
+
+        AgentMemory weak;
+        for (int i = 0; i < 2; ++i) {
+            apply_learning(weak, off, {true, true, "ok"},
+                           "2026-12-29T20:0" + std::to_string(i) + ":00Z");
+        }
+        for (int i = 0; i < 2; ++i) {
+            apply_learning(weak, off, {false, false, "fail"},
+                           "2026-12-29T20:1" + std::to_string(i) + ":00Z");
+        }
+        check(weak.blocked.size() == 1 &&
+                  weak.blocked[0].cooldown_min == kAgentBlockCooldownMinutes &&
+                  weak.blocked[0].cooldown_until == "2026-12-29T20:41:00Z",
+              "a weak kind blocks with the 30 minute cooldown");
+    }
+
+    // ---- 1.48.0: README agent check count and action kinds checks + actions ----
+    restore_repo();
+    {
+        std::string rd = read_file(trepo / "README.md");
+        const std::string good_rd = rd;
+        const std::string good_count = "runs 16 cheap repo checks";
+        const std::size_t sec_pos = rd.find("## Repo agent");
+        const std::size_t count_pos =
+            sec_pos == std::string::npos ? std::string::npos : rd.find(good_count, sec_pos);
+        check(count_pos != std::string::npos, "README states the 16 check count");
+        if (count_pos != std::string::npos) {
+            rd.replace(count_pos, good_count.size(), "runs 5 cheap repo checks");
+        }
+        write_file(trepo / "README.md", rd);
+        bool checks_failed = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_agent_checks" && !c.ok) checks_failed = true;
+        }
+        check(checks_failed, "readme_agent_checks catches a stale check count");
+        const auto dc = decide(observe(trepo, fixed_now), AgentMemory{});
+        const AgentCandidate* cc = nullptr;
+        for (const AgentCandidate& c : dc) {
+            if (c.kind == "sync_readme_agent_checks") cc = &c;
+        }
+        check(cc != nullptr, "decide emits sync_readme_agent_checks");
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.dry_run = true;
+        const AgentActionResult dry = cc ? act(*cc, aopt) : AgentActionResult{};
+        check(dry.ok && dry.changed && read_file(trepo / "README.md") == rd,
+              "dry-run agent check count fix does not write");
+        aopt.dry_run = false;
+        const AgentActionResult fixed = cc ? act(*cc, aopt) : AgentActionResult{};
+        bool checks_ok = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_agent_checks" && c.ok) checks_ok = true;
+        }
+        check(fixed.ok && fixed.changed && checks_ok &&
+                  read_file(trepo / "README.md").find(good_count) != std::string::npos,
+              "sync_readme_agent_checks sets the real check count");
+        const AgentActionResult again = cc ? act(*cc, aopt) : AgentActionResult{};
+        check(again.ok && !again.changed, "sync_readme_agent_checks is idempotent");
+        write_file(trepo / "README.md", good_rd);
+    }
+    restore_repo();
+    {
+        std::string rd = read_file(trepo / "README.md");
+        const std::string good_rd = rd;
+        const std::string kind = "`sync_readme_agent_kinds`";
+        check(rd.find(kind) != std::string::npos, "README lists the new action kind");
+        if (rd.find(kind) != std::string::npos) {
+            rd.replace(rd.find(kind), kind.size(), "`sync_readme_agent_kind`");
+        }
+        write_file(trepo / "README.md", rd);
+        bool kinds_failed = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_agent_kinds" && !c.ok) kinds_failed = true;
+        }
+        check(kinds_failed, "readme_agent_kinds catches a missing action kind");
+        const auto dc = decide(observe(trepo, fixed_now), AgentMemory{});
+        const AgentCandidate* kc = nullptr;
+        for (const AgentCandidate& c : dc) {
+            if (c.kind == "sync_readme_agent_kinds") kc = &c;
+        }
+        check(kc != nullptr, "decide emits sync_readme_agent_kinds");
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.dry_run = true;
+        const AgentActionResult dry = kc ? act(*kc, aopt) : AgentActionResult{};
+        check(dry.ok && dry.changed && read_file(trepo / "README.md") == rd,
+              "dry-run agent kinds fix does not write");
+        aopt.dry_run = false;
+        const AgentActionResult fixed = kc ? act(*kc, aopt) : AgentActionResult{};
+        bool kinds_ok = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_agent_kinds" && c.ok) kinds_ok = true;
+        }
+        const std::string after = read_file(trepo / "README.md");
+        check(fixed.ok && fixed.changed && kinds_ok && after.find(kind) != std::string::npos &&
+                  after.find("Action kinds:") != std::string::npos,
+              "sync_readme_agent_kinds adds the missing kind to the Action kinds line");
+        const AgentActionResult again = kc ? act(*kc, aopt) : AgentActionResult{};
+        check(again.ok && !again.changed, "sync_readme_agent_kinds is idempotent");
+
+        std::string no_line = good_rd;
+        const std::size_t ap = no_line.find("Action kinds:");
+        if (ap != std::string::npos) {
+            const std::size_t ls = no_line.rfind('\n', ap);
+            const std::size_t from = ls == std::string::npos ? ap : ls + 1;
+            const std::size_t le = no_line.find('\n', ap);
+            no_line.erase(from, (le == std::string::npos ? no_line.size() : le + 1) - from);
+        }
+        write_file(trepo / "README.md", no_line);
+        bool no_line_failed = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_agent_kinds" && !c.ok) no_line_failed = true;
+        }
+        const AgentActionResult added = kc ? act(*kc, aopt) : AgentActionResult{};
+        bool added_ok = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_agent_kinds" && c.ok) added_ok = true;
+        }
+        check(no_line_failed && added.ok && added.changed && added_ok &&
+                  read_file(trepo / "README.md").find("Action kinds:") != std::string::npos,
+              "sync_readme_agent_kinds adds a new Action kinds line when missing");
+        write_file(trepo / "README.md", good_rd);
+    }
+
+    // ---- 1.48.0: memory health checks history, last observe and cycles ----
+    {
+        const fs::path bad_extra_mem = tmp / "bad-extra-memory.json";
+        nlohmann::json bj;
+        bj["version"] = 1;
+        bj["stats"] = nlohmann::json::object();
+        bj["contexts"] = nlohmann::json::object();
+        bj["blocked"] = nlohmann::json::array();
+        bj["history"] = nlohmann::json::array(
+            {{{"ts", fixed_now},
+              {"kind", "sync_readme_config"},
+              {"context", "README.md"},
+              {"score", 0.5},
+              {"ok", true},
+              {"detail", "good row"}},
+             {{"ts", "not-a-time"},
+              {"kind", "sync_readme_config"},
+              {"context", "README.md"},
+              {"score", 0.5},
+              {"ok", true},
+              {"detail", "bad time"}},
+             {{"ts", fixed_now},
+              {"kind", "ghost_kind"},
+              {"context", "README.md"},
+              {"score", 0.5},
+              {"ok", true},
+              {"detail", "unknown kind"}}});
+        bj["last_observe"] = {{"ts", fixed_now},
+                              {"checks_ok", 20},
+                              {"checks_total", 16},
+                              {"observe_ms", -1.0}};
+        bj["cycles"] = 1;
+        bj["idle_cycles"] = 3;
+        write_file(bad_extra_mem, bj.dump(2));
+        const AgentObservation ob = observe(trepo, fixed_now, bad_extra_mem);
+        bool health_failed = false;
+        std::string detail;
+        for (const AgentCheck& c : ob.checks) {
+            if (c.name == "memory_health" && !c.ok) {
+                health_failed = true;
+                detail = c.detail;
+            }
+        }
+        check(health_failed &&
+                  detail.find("unknown history kind ghost_kind") != std::string::npos &&
+                  detail.find("bad time") != std::string::npos &&
+                  detail.find("ok count exceeds total") != std::string::npos &&
+                  detail.find("idle cycles exceed total cycles") != std::string::npos,
+              "memory_health catches bad history, last observe and cycles");
+        const auto dc = decide(ob, AgentMemory{});
+        const AgentCandidate* rc = nullptr;
+        for (const AgentCandidate& c : dc) {
+            if (c.kind == "repair_memory") rc = &c;
+        }
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.memory_path = bad_extra_mem;
+        const AgentActionResult fixed = rc ? act(*rc, aopt) : AgentActionResult{};
+        AgentMemory repaired;
+        std::string lerr3;
+        bool health_ok = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now, bad_extra_mem).checks) {
+            if (c.name == "memory_health" && c.ok) health_ok = true;
+        }
+        check(fixed.ok && fixed.changed && health_ok &&
+                  load_agent_memory(bad_extra_mem, repaired, lerr3) && repaired.history.size() == 1 &&
+                  repaired.history[0].detail == "good row" &&
+                  repaired.last_observe.checks_ok == 16 &&
+                  repaired.last_observe.checks_total == 16 &&
+                  repaired.last_observe.observe_ms == 0.0 &&
+                  repaired.cycles == 1 && repaired.idle_cycles == 1,
+              "repair_memory drops bad history, clamps last observe and idle cycles");
+        const AgentActionResult again = rc ? act(*rc, aopt) : AgentActionResult{};
+        check(again.ok && !again.changed, "repair_memory stays idempotent on the new fields");
+        fs::remove(bad_extra_mem, ec);
+    }
+
     // ---- dry-run cycle ----
     restore_repo();
     {
@@ -6905,8 +7182,9 @@ __declspec(noinline) void test_agent_round() {
               "dry-run cycle reports what it would do");
         check(!fs::exists(dry_mem), "dry-run cycle does not write memory");
         check(read_file(trepo / "README.md") == rd, "dry-run cycle does not change README");
-        check(rep.memory.history.empty() && rep.memory.stats.empty(),
-              "dry-run cycle does not learn");
+        check(rep.memory.history.empty() && rep.memory.stats.empty() &&
+                  rep.memory.cycles == 0 && rep.memory.idle_cycles == 0,
+              "dry-run cycle does not learn or count cycles");
         check(rep.report_line == "agent: Update README version mentions to " + ver +
                                      " \u00B7 hit rate 0% (0/0) \u00B7 0 blocked",
               "dry-run cycle report line");
@@ -6940,6 +7218,10 @@ __declspec(noinline) void test_agent_round() {
                   cm.stats["sync_readme_version"].tries == 1 && cm.history.size() == 1 &&
                   cm.history.back().ok && cm.history.back().kind == "sync_readme_version",
               "real cycle saves the decision and outcome");
+        check(cm.cycles == 1 && cm.idle_cycles == 0 &&
+                  cm.last_observe.checks_total == 16 &&
+                  cm.last_observe.checks_ok == 15 && cm.last_observe.observe_ms >= 0.0,
+              "real cycle counts cycles and saves the observe time");
         check(agent_panel_line(cm) ==
                   "agent: sync_readme_version \u00B7 hit rate 100% (1/1) \u00B7 0 blocked",
               "panel line after the real cycle");
@@ -6953,8 +7235,9 @@ __declspec(noinline) void test_agent_round() {
               "second cycle report line");
         AgentMemory cm2;
         check(load_agent_memory(cycle_mem, cm2, cerr) && cm2.history.size() == 1 &&
-                  cm2.stats["sync_readme_version"].wins == 1,
-              "memory persists across runs");
+                  cm2.stats["sync_readme_version"].wins == 1 && cm2.cycles == 2 &&
+                  cm2.idle_cycles == 1,
+              "memory persists across runs and counts idle cycles");
 
         std::string rd2 = read_file(trepo / "README.md");
         const std::string good = "**" + std::to_string(real.readme_selftest) + " checks";
@@ -6967,7 +7250,8 @@ __declspec(noinline) void test_agent_round() {
         check(load_agent_memory(cycle_mem, cm3, cerr) &&
                   cm3.stats.size() == 2 && cm3.stats["sync_readme_selftest"].wins == 1 &&
                   agent_total_wins(cm3) == 2 && agent_total_tries(cm3) == 2 &&
-                  std::fabs(agent_hit_rate(cm3) - 1.0) < 1e-9 && cm3.history.size() == 2,
+                  std::fabs(agent_hit_rate(cm3) - 1.0) < 1e-9 && cm3.history.size() == 2 &&
+                  cm3.cycles == 3 && cm3.idle_cycles == 1,
               "memory accumulates both kinds across runs");
     }
 
@@ -7013,7 +7297,8 @@ __declspec(noinline) void test_agent_round() {
                   em2.history.back().kind == "sync_readme_version" && em2.blocked.size() == 1 &&
                   em2.stats["sync_readme_version"].wins == 1 &&
                   em2.last_observe.ts == "2026-12-29T20:10:00Z" &&
-                  em2.last_observe.checks_total == 14 && em2.last_observe.checks_ok == 12,
+                  em2.last_observe.checks_total == 16 && em2.last_observe.checks_ok == 14 &&
+                  em2.cycles == 1 && em2.idle_cycles == 0,
               "the cycle records exploration and the observation in memory");
         write_file(trepo / "offsets.json", "{\"client\":{}}");
         AgentOptions aopt2;
@@ -7027,10 +7312,10 @@ __declspec(noinline) void test_agent_round() {
               "after the cooldown the blocked action is probed once");
         AgentMemory em3;
         check(load_agent_memory(ex_mem, em3, eerr) && em3.blocked.size() == 1 &&
-                  em3.blocked[0].failures == 3 && em3.blocked[0].cooldown_min == 60 &&
-                  em3.blocked[0].cooldown_until == "2026-12-29T21:35:00Z" &&
+                  em3.blocked[0].failures == 3 && em3.blocked[0].cooldown_min == 30 &&
+                  em3.blocked[0].cooldown_until == "2026-12-29T21:05:00Z" &&
                   em3.history.back().probe && !em3.history.back().ok,
-              "a failed probe doubles the cooldown");
+              "a failed probe doubles the reliable kind cooldown from 15 to 30 minutes");
         check(agent_is_blocked(em3, "refresh_offsets", "offsets.json", "2026-12-29T20:40:00Z"),
               "the doubled cooldown holds");
     }
@@ -7103,7 +7388,9 @@ __declspec(noinline) void test_agent_round() {
         lm.stats["sync_readme_config"] = AgentStats{4, 2, 6, fixed_now};
         lm.blocked.push_back(AgentBlocked{"refresh_offsets", "offsets.json", 2, fixed_now});
         lm.contexts["sync_readme_config|README.md"] = AgentStats{4, 2, 6, fixed_now, 0};
-        lm.last_observe = AgentLastObserve{fixed_now, 13, 14};
+        lm.last_observe = AgentLastObserve{fixed_now, 13, 14, 12.4};
+        lm.cycles = 5;
+        lm.idle_cycles = 2;
         lm.history.push_back(
             AgentHistoryEntry{fixed_now, "sync_readme_config", "README.md", 0.6, true, "rewrote"});
         check(agent_panel_line(lm) ==
@@ -7138,9 +7425,10 @@ __declspec(noinline) void test_agent_round() {
         check(st_text.find("confidence 75%") != std::string::npos &&
                   st_text.find("contexts:") != std::string::npos &&
                   st_text.find("sync_readme_config|README.md") != std::string::npos &&
-                  st_text.find("last observe: " + fixed_now + " 13/14 checks ok") !=
-                      std::string::npos,
-              "status text shows confidence, contexts and the last observation");
+                  st_text.find("last observe: " + fixed_now + " 13/14 checks ok (12 ms)") !=
+                      std::string::npos &&
+                  st_text.find("cycles: 5 (2 idle)") != std::string::npos,
+              "status text shows confidence, contexts, cycles and the last observation");
         const std::string st_json = agent_status_json(st);
         const auto sj = nlohmann::json::parse(st_json, nullptr, false);
         check(!sj.is_discarded() && sj.contains("hit_rate") && sj.contains("per_kind") &&
@@ -7150,8 +7438,10 @@ __declspec(noinline) void test_agent_round() {
                   sj["per_kind"]["sync_readme_config"]["confidence"] == 0.75 &&
                   sj["per_kind"]["sync_readme_config"].contains("streak") &&
                   sj["contexts"].contains("sync_readme_config|README.md") &&
-                  sj["last_observe"]["checks_ok"] == 13,
-              "status JSON shows confidence, contexts and last observe");
+                  sj["last_observe"]["checks_ok"] == 13 &&
+                  sj["last_observe"]["observe_ms"] == 12.4 &&
+                  sj["cycles"] == 5 && sj["idle_cycles"] == 2,
+              "status JSON shows confidence, contexts, cycles and last observe");
 
         const std::string oj = agent_observation_json(real);
         const auto oj_parsed = nlohmann::json::parse(oj, nullptr, false);
@@ -9423,16 +9713,16 @@ int main(int argc, char** argv) {
         server.route("/dl/SHA256SUMS.txt", MockServer::Reply{200, sums_body, ""});
         server.route("/dl/offsets.json", MockServer::Reply{200, offsets_body, ""});
         server.route("/releases/latest",
-                     MockServer::Reply{200, build_release("v1.47.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                     MockServer::Reply{200, build_release("v1.48.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
         server.route("/releases/redirect", MockServer::Reply{302, "", base + "/releases/latest"});
         server.route("/releases/evil-redirect", MockServer::Reply{302, "", "http://evil.example/release.json"});
 
         {
             std::string herr;
             const HttpResult r = http_get(base + "/releases/latest", kMaxReleaseJsonBytes, true, herr);
-            check(r.status == 200 && r.body.find("v1.47.0") != std::string::npos, "http_get reads the mock release");
+            check(r.status == 200 && r.body.find("v1.48.0") != std::string::npos, "http_get reads the mock release");
             const HttpResult rr = http_get(base + "/releases/redirect", kMaxReleaseJsonBytes, true, herr);
-            check(rr.status == 200 && rr.body.find("v1.47.0") != std::string::npos, "http_get follows a local redirect");
+            check(rr.status == 200 && rr.body.find("v1.48.0") != std::string::npos, "http_get follows a local redirect");
             const HttpResult evil = http_get(base + "/releases/evil-redirect", kMaxReleaseJsonBytes, true, herr);
             check(evil.status == 0 && herr.find("not allowed") != std::string::npos, "redirect to a bad host refused");
             const HttpResult missing = http_get(base + "/nope", kMaxReleaseJsonBytes, true, herr);
@@ -9465,13 +9755,13 @@ int main(int argc, char** argv) {
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
-            check(res.state == UpdateResult::State::Staged && res.version == "1.47.0",
+            check(res.state == UpdateResult::State::Staged && res.version == "1.48.0",
                   ("check_and_stage stages 1.47.0: " + res.message).c_str());
             check(staged_update_ready(stage_dir), "staged_update_ready sees pending.json");
-            check(staged_update_version(stage_dir) == "1.47.0", "staged_update_version reads 1.47.0");
+            check(staged_update_version(stage_dir) == "1.48.0", "staged_update_version reads 1.47.0");
             PendingUpdate pend;
             std::string perr;
-            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.47.0" &&
+            check(read_pending(stage_dir / "update", pend, perr) && pend.version == "1.48.0" &&
                       pend.exe_sha256 == self_hash && pend.exe_size == self_bytes.size() && pend.has_offsets &&
                       pend.offsets_sha256 == offsets_hash && pend.offsets_size == offsets_body.size(),
                   "pending.json round-trips");
@@ -9625,7 +9915,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-uptodate";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.47.0";
+            uopt.current_version = "1.48.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -9637,7 +9927,7 @@ int main(int argc, char** argv) {
             uopt.exe_dir = tmp_dir / "update-newer";
             std::filesystem::remove_all(uopt.exe_dir, ec);
             std::filesystem::create_directories(uopt.exe_dir, ec);
-            uopt.current_version = "1.48.0";
+            uopt.current_version = "1.49.0";
             uopt.release_url = base + "/releases/latest";
             uopt.allow_local_http = true;
             const UpdateResult res = check_and_stage(uopt);
@@ -9654,13 +9944,13 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/bad-digest",
-                         MockServer::Reply{200, build_release("v1.47.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.48.0", std::string(64, 'a'), self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("bad-digest", "/releases/bad-digest");
         }
         {
             const std::string wrong_sums = std::string(64, 'b') + "  cs2-wraith.exe\n";
             server.route("/dl/SHA256SUMS-bad.txt", MockServer::Reply{200, wrong_sums, ""});
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.47.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.48.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["browser_download_url"] = base + "/dl/SHA256SUMS-bad.txt";
             j["assets"][1]["size"] = wrong_sums.size();
             j["assets"][1]["digest"] = "sha256:" + sha256_bytes_hex(wrong_sums.data(), wrong_sums.size());
@@ -9669,39 +9959,39 @@ int main(int argc, char** argv) {
         }
         {
             server.route("/releases/no-digest",
-                         MockServer::Reply{200, build_release("v1.47.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
+                         MockServer::Reply{200, build_release("v1.48.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, false), ""});
             fail_case("no-digest", "/releases/no-digest");
         }
         {
             server.route("/releases/no-sums",
-                         MockServer::Reply{200, build_release("v1.47.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.48.0", self_hash, self_bytes.size(), sums_body, offsets_hash, false, true, true), ""});
             fail_case("no-sums", "/releases/no-sums");
         }
         {
             // 1.5.0: the checksum file itself must carry a GitHub digest.
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.47.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.48.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1].erase("digest");
             server.route("/releases/no-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("no-sums-digest", "/releases/no-sums-digest");
         }
         {
             server.route("/releases/wrong-version",
-                         MockServer::Reply{200, build_release("v1.48.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.49.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true), ""});
             fail_case("wrong-version", "/releases/wrong-version");
         }
         {
             server.route("/releases/bad-offsets",
-                         MockServer::Reply{200, build_release("v1.47.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
+                         MockServer::Reply{200, build_release("v1.48.0", self_hash, self_bytes.size(), sums_body, std::string(64, 'c'), true, true, true), ""});
             fail_case("bad-offsets", "/releases/bad-offsets");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.47.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.48.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][1]["digest"] = "sha256:" + std::string(64, 'd');
             server.route("/releases/bad-sums-digest", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-sums-digest", "/releases/bad-sums-digest");
         }
         {
-            nlohmann::json j = nlohmann::json::parse(build_release("v1.47.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
+            nlohmann::json j = nlohmann::json::parse(build_release("v1.48.0", self_hash, self_bytes.size(), sums_body, offsets_hash, true, true, true));
             j["assets"][0]["browser_download_url"] = "http://evil.example/cs2-wraith.exe";
             server.route("/releases/bad-asset-url", MockServer::Reply{200, j.dump(), ""});
             fail_case("bad-asset-url", "/releases/bad-asset-url");

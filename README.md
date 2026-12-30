@@ -81,7 +81,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
 - Live config reload: edit `config.json` while it runs; a bad file keeps the old config and shows the error in the header
 - Header bar with brand mark, ON/OFF badge, Simple/Advanced switch, key caps for the active hotkeys and live status. Short messages show there too: `offsets reloaded` or `offsets reload failed: ...` after `F9`, `config reloaded` after a live edit, and `mode: simple` / `mode: advanced` after `F7`.
-- Repo agent: a small rule-based agent runs 14 cheap repo checks (version files, README claims, config defaults, offsets, docs, workflows, research docs, changelog order, README agent flags and example, memory health), fixes one safe item per run and learns from the result with per-target rates, streaks and cooldowns. In Advanced mode a glass pill under the header shows the last action, hit rate and blocked count from `agent-memory.json` (see [Repo agent](#repo-agent))
+- Repo agent: a small rule-based agent runs 16 cheap repo checks (version files, README claims, config defaults, offsets, docs, workflows, research docs, changelog order, README agent flags, example, check count and action kinds, memory health), fixes one safe item per run and learns from the result with confidence-weighted target rates, streaks and cooldowns. In Advanced mode a glass pill under the header shows the last action, hit rate and blocked count from `agent-memory.json` (see [Repo agent](#repo-agent))
 - Auto-update: checks GitHub releases, verifies SHA-256, stages the new exe and offsets, installs on the next start or with `F10` (config: `auto_update`)
 - Smooth fades, bar smoothing, chip slide and glow fade; `animations: false` jumps to the end value
 - Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps` (frames between redraws are merged into the latest one; fonts are built once and reused)
@@ -201,27 +201,31 @@ far enemy. `--spectators` shows the camera mode next to each name.
 cs2-wraith has its own small repo agent. No LLM, not a chat bot: a loop of
 rules and a memory file that learns from results.
 
-- OBSERVE: runs 14 cheap repo checks (version files, README claims, config
+- OBSERVE: runs 16 cheap repo checks (version files, README claims, config
   defaults, offsets, docs, workflows, English check, research docs, changelog
-  order, README agent flags, README agent example, memory health). It reads
-  only the first 16 KB of the vendored JSON header for the version and scans
-  docs with a plain word pass, so a cycle stays fast. No game process, no
-  build.
+  order, README agent flags, README agent example, README agent check count,
+  README action kinds, memory health). It reads README, CHANGELOG and every
+  research doc once per cycle, reads only the first 16 KB of the vendored
+  JSON header for the version and scans docs with a plain word pass, so a
+  cycle stays fast. No game process, no build.
 - DECIDE: rules rank fix actions by priority and by the learned rate of each
   action kind and target (`base * (0.25 + 0.75 * rate)`). The rate blends the
   target rate, the kind rate and a recency-weighted rate that reacts faster to
-  the newest results.
+  the newest results; the target weight grows with its confidence
+  (`tries / (tries + 2)`), so one lucky result does not outweigh the kind.
 - ACT: applies one safe, idempotent fix (version header, README version
   mentions, README selftest count, README config block, README agent flags,
-  README agent example line, memory repair, offsets refresh).
+  README agent check count, README action kinds, README agent example line,
+  memory repair, offsets refresh).
 - LEARN: saves every result in `agent-memory.json` (wins, losses, streaks,
-  per-target stats, blocked actions, last 200 history rows, last
-  observation). Two failures in a row for the same action and target block
-  it; a success resets the streak and clears the block. A blocked action
-  waits 30 minutes before one retry probe, and each failed probe doubles the
-  wait. When the top action is blocked, the agent explores the next ranked
-  action. Each success raises the rate of that action kind and target, so the
-  agent picks better over time.
+  per-target stats, blocked actions, last 200 history rows, last observation
+  with its duration, total cycles and idle cycles). Two failures in a row for
+  the same action and target block it; a success resets the streak and clears
+  the block. A blocked action waits 30 minutes (15 for a reliable kind with
+  at least 3 tries and a rate of 0.6 or more) before one retry probe, and
+  each failed probe doubles the wait. When the top action is blocked, the
+  agent explores the next ranked action. Each success raises the rate of that
+  action kind and target, so the agent picks better over time.
 
 ```powershell
 .\build\Release\cs2-wraith.exe --agent-run                 # one cycle
@@ -236,7 +240,7 @@ Memory: `agent-memory.json` in the repo root. The report line names the chosen
 action, the hit rate and the blocked count:
 
 ```
-agent: Sync README selftest count to 2248 · hit rate 67% (4/6) · 1 blocked
+agent: Sync README selftest count to 2275 · hit rate 67% (4/6) · 1 blocked
 ```
 
 In Advanced mode the overlay shows the same line in a small glass pill under
@@ -246,6 +250,8 @@ The preview flag `--agent` draws it too. The agent also runs a cycle when the
 overlay starts from a repo checkout and every 6 hours after that.
 
 Extra flags for custom paths: `--agent-memory <file>` (memory file) and `--agent-root <dir>` (repo folder).
+
+Action kinds: `sync_version_header`, `sync_readme_version`, `sync_readme_selftest`, `sync_readme_config`, `refresh_offsets`, `sync_readme_agent_flags`, `sync_readme_agent_checks`, `sync_readme_agent_kinds`, `sync_readme_agent_example`, `repair_memory`.
 
 ## Auto-update
 
@@ -269,7 +275,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.47.0 ready` and the
+- When an update is ready the header shows `update 1.48.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -895,7 +901,7 @@ agent-memory.json     repo agent memory (stats, blocked actions, history)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **2248 checks, 0 failures** at 1.47.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **2275 checks, 0 failures** at 1.48.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -939,8 +945,10 @@ agent-memory.json     repo agent memory (stats, blocked actions, history)
   validity, label, color and radar gate, the hostage carrier text and colors,
   the rescued flag rule, the new optional offset checks and strip tests,
   the repo agent checks, rate and score, context-aware and recency-weighted
-  rates, failure streak and cooldown rules, blocked top action exploration,
-  memory health and repair, README agent flags and example checks, memory
+  rates, confidence-weighted target rates, failure streak and cooldown rules,
+  adaptive cooldown, cycle and idle counters, blocked top action exploration,
+  memory health and repair, README agent flags, example, check count and
+  action kinds checks, memory history and last observe validation, memory
   round-trip, dry-run, actions, real cycle and line formats, the simple mode rules, the predicted
   rating text and delta, the HURT and TAGGED chips and icons, the killer distance and
   health text, the FPS header text, the round number during round end, the

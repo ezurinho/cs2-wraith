@@ -288,6 +288,23 @@ bool mentions_flag(const std::string& text, const std::string& flag) {
     return false;
 }
 
+// Whole-token match for action kinds like sync_readme_agent_checks: the
+// token may not touch a letter, digit, underscore or dash on either side.
+bool mentions_token(const std::string& text, const std::string& token) {
+    auto is_word = [](unsigned char c) {
+        return std::isalnum(c) != 0 || c == '_' || c == '-';
+    };
+    std::size_t pos = 0;
+    while ((pos = text.find(token, pos)) != std::string::npos) {
+        const bool before_ok = pos == 0 || !is_word(static_cast<unsigned char>(text[pos - 1]));
+        const std::size_t after = pos + token.size();
+        const bool after_ok = after >= text.size() || !is_word(static_cast<unsigned char>(text[after]));
+        if (before_ok && after_ok) return true;
+        pos = after;
+    }
+    return false;
+}
+
 bool find_agent_example_line(const std::string& readme, std::size_t& start, std::size_t& len) {
     std::size_t pos = 0;
     while (pos <= readme.size()) {
@@ -434,7 +451,10 @@ json history_to_json(const std::vector<AgentHistoryEntry>& history) {
 }
 
 json last_observe_to_json(const AgentLastObserve& lo) {
-    return {{"ts", lo.ts}, {"checks_ok", lo.checks_ok}, {"checks_total", lo.checks_total}};
+    return {{"ts", lo.ts},
+            {"checks_ok", lo.checks_ok},
+            {"checks_total", lo.checks_total},
+            {"observe_ms", lo.observe_ms}};
 }
 
 json memory_to_json(const AgentMemory& memory) {
@@ -443,7 +463,9 @@ json memory_to_json(const AgentMemory& memory) {
             {"contexts", stats_to_json(memory.contexts)},
             {"blocked", blocked_to_json(memory.blocked)},
             {"history", history_to_json(memory.history)},
-            {"last_observe", last_observe_to_json(memory.last_observe)}};
+            {"last_observe", last_observe_to_json(memory.last_observe)},
+            {"cycles", memory.cycles},
+            {"idle_cycles", memory.idle_cycles}};
 }
 
 json observation_to_json(const AgentObservation& o) {
@@ -498,7 +520,9 @@ json memory_summary_json(const AgentMemory& memory) {
             {"per_kind", per_kind_json(memory.stats)},
             {"contexts", per_kind_json(memory.contexts)},
             {"blocked", blocked_to_json(memory.blocked)},
-            {"last_observe", last_observe_to_json(memory.last_observe)}};
+            {"last_observe", last_observe_to_json(memory.last_observe)},
+            {"cycles", memory.cycles},
+            {"idle_cycles", memory.idle_cycles}};
 }
 
 const AgentCheck* find_check(const AgentObservation& obs, const std::string& name) {
@@ -604,7 +628,9 @@ double agent_recent_rate(const AgentMemory& memory, const std::string& kind,
 
 // Scoring rate: the target rate leads when the target has history, the kind
 // rate backs it up, and the recency-weighted rate pulls both toward what
-// happened lately.
+// happened lately. The target weight grows with its confidence
+// (tries / (tries + 2)), so one lucky result on a target does not outweigh
+// the whole kind.
 double agent_effective_rate(const AgentMemory& memory, const std::string& kind,
                             const std::string& context) {
     const double kind_rate = agent_rate(memory, kind);
@@ -614,7 +640,10 @@ double agent_effective_rate(const AgentMemory& memory, const std::string& kind,
         return 0.6 * kind_rate + 0.4 * recent;
     }
     const double ctx_rate = agent_context_rate(memory, kind, context);
-    return 0.5 * ctx_rate + 0.3 * kind_rate + 0.2 * recent;
+    const double ctx_weight = 0.5 * agent_confidence(it->second);
+    const double recent_weight = 0.2;
+    const double kind_weight = 1.0 - ctx_weight - recent_weight;
+    return ctx_weight * ctx_rate + kind_weight * kind_rate + recent_weight * recent;
 }
 
 double agent_confidence(const AgentStats& stats) {
@@ -622,15 +651,29 @@ double agent_confidence(const AgentStats& stats) {
     return static_cast<double>(tries) / static_cast<double>(tries + 2);
 }
 
+std::vector<std::string> agent_known_kinds() {
+    return {"sync_version_header",      "sync_readme_version",
+            "sync_readme_selftest",     "sync_readme_config",
+            "refresh_offsets",          "sync_readme_agent_flags",
+            "sync_readme_agent_checks", "sync_readme_agent_kinds",
+            "sync_readme_agent_example", "repair_memory"};
+}
+
 bool agent_is_known_kind(const std::string& kind) {
-    static const char* kKinds[] = {"sync_version_header", "sync_readme_version",
-                                   "sync_readme_selftest", "sync_readme_config",
-                                   "refresh_offsets",      "sync_readme_agent_flags",
-                                   "sync_readme_agent_example", "repair_memory"};
-    for (const char* k : kKinds) {
+    for (const std::string& k : agent_known_kinds()) {
         if (kind == k) return true;
     }
     return false;
+}
+
+int agent_initial_cooldown(const AgentMemory& memory, const std::string& kind) {
+    const auto it = memory.stats.find(kind);
+    if (it == memory.stats.end()) return kAgentBlockCooldownMinutes;
+    if (it->second.tries >= kAgentFastCooldownMinTries &&
+        agent_rate(memory, kind) >= kAgentFastCooldownMinRate) {
+        return kAgentFastCooldownMinutes;
+    }
+    return kAgentBlockCooldownMinutes;
 }
 
 int agent_total_wins(const AgentMemory& memory) {
@@ -692,6 +735,30 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
     obs.changelog_failures = cl.failures;
     const ReadmeFacts rf = have_readme ? parse_readme_facts(readme_text) : ReadmeFacts{};
     obs.readme_selftest = rf.selftest;
+
+    // 1.48.0: read every research doc once and share it across the docs
+    // checks (docs_research, english_docs, research_docs). README and
+    // CHANGELOG are already in memory above.
+    std::vector<std::pair<std::string, std::string>> research_texts;
+    {
+        std::error_code ec;
+        const std::filesystem::path rdir = root / "docs" / "research";
+        std::vector<std::filesystem::path> found;
+        if (std::filesystem::is_directory(rdir, ec)) {
+            for (const auto& entry : std::filesystem::directory_iterator(rdir, ec)) {
+                if (entry.is_regular_file() && entry.path().extension() == ".md") {
+                    found.push_back(entry.path());
+                }
+            }
+        }
+        std::sort(found.begin(), found.end());
+        for (const auto& path : found) {
+            std::string text;
+            if (read_text(path, text)) {
+                research_texts.emplace_back(path.filename().string(), std::move(text));
+            }
+        }
+    }
 
     if (!obs.version_cmake.empty()) {
         obs.version = obs.version_cmake;
@@ -810,10 +877,18 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
         AgentCheck c;
         c.name = "docs_research";
         const std::string rel = "docs/research/" + obs.version + ".md";
-        std::string text;
-        const bool have = !obs.version.empty() && read_text(root / "docs" / "research" /
-                                                               (obs.version + ".md"),
-                                                           text);
+        const std::string want = obs.version + ".md";
+        const std::string* found_text = nullptr;
+        if (!obs.version.empty()) {
+            for (const auto& [name, text] : research_texts) {
+                if (name == want) {
+                    found_text = &text;
+                    break;
+                }
+            }
+        }
+        const bool have = found_text != nullptr;
+        const std::string text = have ? *found_text : std::string();
         const std::string prefix = "# Research for " + obs.version;
         c.ok = have && text.rfind(prefix, 0) == 0 && text.size() >= 80;
         if (c.ok) {
@@ -989,22 +1064,14 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
     {
         AgentCheck c;
         c.name = "english_docs";
-        std::vector<std::filesystem::path> docs;
-        docs.push_back(root / "README.md");
-        docs.push_back(root / "CHANGELOG.md");
-        docs.push_back(root / "SECURITY.md");
-        std::error_code ec;
-        const std::filesystem::path research = root / "docs" / "research";
-        if (std::filesystem::is_directory(research, ec)) {
-            std::vector<std::filesystem::path> found;
-            for (const auto& entry : std::filesystem::directory_iterator(research, ec)) {
-                if (entry.is_regular_file() && entry.path().extension() == ".md") {
-                    found.push_back(entry.path());
-                }
-            }
-            std::sort(found.begin(), found.end());
-            docs.insert(docs.end(), found.begin(), found.end());
+        std::vector<std::pair<std::string, const std::string*>> docs;
+        if (have_readme) docs.emplace_back("README.md", &readme_text);
+        if (have_changelog) docs.emplace_back("CHANGELOG.md", &changelog_text);
+        std::string security_text;
+        if (read_text(root / "SECURITY.md", security_text)) {
+            docs.emplace_back("SECURITY.md", &security_text);
         }
+        for (const auto& [name, text] : research_texts) docs.emplace_back(name, &text);
         static const char* kAccents[] = {"\xC3\xA1", "\xC3\xA9", "\xC3\xAD", "\xC3\xB3",
                                          "\xC3\xBA", "\xC3\xBC", "\xC3\xB1", "\xC3\x81",
                                          "\xC3\x89", "\xC3\x8D", "\xC3\x93", "\xC3\x9A",
@@ -1017,11 +1084,9 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
         int scanned = 0;
         int hits = 0;
         std::vector<std::string> samples;
-        for (const auto& path : docs) {
-            std::string text;
-            if (!read_text(path, text)) continue;
+        for (const auto& [name, text_ptr] : docs) {
+            const std::string& text = *text_ptr;
             ++scanned;
-            const std::string name = path.filename().string();
             for (const char* a : kAccents) {
                 std::size_t pos = 0;
                 while ((pos = text.find(a, pos)) != std::string::npos) {
@@ -1105,39 +1170,23 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
     {
         AgentCheck c;
         c.name = "research_docs";
-        std::error_code ec;
-        const std::filesystem::path dir = root / "docs" / "research";
-        std::vector<std::filesystem::path> found;
-        if (std::filesystem::is_directory(dir, ec)) {
-            for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
-                if (entry.is_regular_file() && entry.path().extension() == ".md") {
-                    found.push_back(entry.path());
-                }
-            }
-        }
-        std::sort(found.begin(), found.end());
         std::vector<std::string> bad;
-        for (const auto& path : found) {
-            std::string text;
-            if (!read_text(path, text)) {
-                bad.push_back(path.filename().string() + " unreadable");
-                continue;
-            }
-            const std::string ver = path.stem().string();
+        for (const auto& [name, text] : research_texts) {
+            const std::string ver = name.size() > 3 ? name.substr(0, name.size() - 3) : name;
             const std::size_t nl = text.find('\n');
             const std::string first =
                 trim(text.substr(0, nl == std::string::npos ? text.size() : nl));
             if (first != "# Research for " + ver) {
-                bad.push_back(path.filename().string() + " heading");
+                bad.push_back(name + " heading");
             } else if (text.size() < 80) {
-                bad.push_back(path.filename().string() + " too short");
+                bad.push_back(name + " too short");
             }
         }
-        c.ok = !found.empty() && bad.empty();
-        if (found.empty()) {
+        c.ok = !research_texts.empty() && bad.empty();
+        if (research_texts.empty()) {
             c.detail = "no research docs found";
         } else if (bad.empty()) {
-            c.detail = std::to_string(found.size()) + " research docs clean";
+            c.detail = std::to_string(research_texts.size()) + " research docs clean";
         } else {
             c.detail = "research docs: ";
             for (std::size_t i = 0; i < bad.size() && i < 4; ++i) {
@@ -1367,6 +1416,40 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
                                 }
                             }
                         }
+                        for (const AgentHistoryEntry& h : m.history) {
+                            if (!agent_is_known_kind(h.kind)) {
+                                problems.push_back(
+                                    "unknown history kind " +
+                                    (h.kind.empty() ? std::string("(empty)") : h.kind));
+                            } else if (h.context.empty()) {
+                                problems.push_back("history " + h.kind + " has no context");
+                            } else {
+                                std::time_t t = 0;
+                                if (!parse_utc(h.ts, t)) {
+                                    problems.push_back("history " + h.kind + " has a bad time");
+                                }
+                            }
+                        }
+                        if (m.cycles < 0) problems.push_back("negative cycle count");
+                        if (m.idle_cycles < 0) problems.push_back("negative idle cycle count");
+                        if (m.idle_cycles > m.cycles) {
+                            problems.push_back("idle cycles exceed total cycles");
+                        }
+                        const AgentLastObserve& lo = m.last_observe;
+                        if (!lo.ts.empty()) {
+                            std::time_t t = 0;
+                            if (!parse_utc(lo.ts, t)) {
+                                problems.push_back("last observe has a bad time");
+                            }
+                        }
+                        if (lo.checks_ok < 0 || lo.checks_total < 0) {
+                            problems.push_back("last observe has negative checks");
+                        } else if (lo.checks_ok > lo.checks_total) {
+                            problems.push_back("last observe ok count exceeds total");
+                        }
+                        if (!(lo.observe_ms >= 0.0)) {
+                            problems.push_back("last observe has a bad duration");
+                        }
                     }
                 }
             }
@@ -1387,6 +1470,60 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
                 if (problems.size() > 4) {
                     c.detail += " (+" + std::to_string(problems.size() - 4) + ")";
                 }
+            }
+        }
+        obs.checks.push_back(c);
+    }
+
+    // ---- readme_agent_kinds (README Repo agent section lists every action kind) ----
+    {
+        AgentCheck c;
+        c.name = "readme_agent_kinds";
+        const std::string section = have_readme ? level2_section(readme_text, "## Repo agent") : "";
+        const std::vector<std::string> kinds = agent_known_kinds();
+        std::vector<std::string> missing;
+        for (const std::string& k : kinds) {
+            if (!mentions_token(section, k)) missing.push_back(k);
+        }
+        if (!have_readme) {
+            c.detail = "README.md missing";
+        } else if (section.empty()) {
+            c.detail = "README.md has no Repo agent section";
+        } else if (missing.empty()) {
+            c.ok = true;
+            c.detail = std::to_string(kinds.size()) + " action kinds documented in README";
+        } else {
+            c.detail = "README Repo agent section misses: ";
+            for (std::size_t i = 0; i < missing.size(); ++i) {
+                if (i) c.detail += ", ";
+                c.detail += missing[i];
+            }
+        }
+        obs.checks.push_back(c);
+    }
+
+    // ---- readme_agent_checks (README Repo agent section states the real check count) ----
+    {
+        AgentCheck c;
+        c.name = "readme_agent_checks";
+        const int expected = static_cast<int>(obs.checks.size()) + 1;  // this check is last
+        const std::string section = have_readme ? level2_section(readme_text, "## Repo agent") : "";
+        static const std::regex crx(R"(runs\s+([0-9]+)\s+cheap\s+repo\s+checks)");
+        std::smatch m;
+        if (!have_readme) {
+            c.detail = "README.md missing";
+        } else if (section.empty()) {
+            c.detail = "README.md has no Repo agent section";
+        } else if (!std::regex_search(section, m, crx)) {
+            c.detail = "README Repo agent section has no check count";
+        } else {
+            const int stated = std::atoi(m[1].str().c_str());
+            c.ok = stated == expected;
+            if (c.ok) {
+                c.detail = "README says " + std::to_string(stated) + " cheap repo checks";
+            } else {
+                c.detail = "README says " + std::to_string(stated) +
+                           " cheap repo checks but observe runs " + std::to_string(expected);
             }
         }
         obs.checks.push_back(c);
@@ -1501,6 +1638,18 @@ std::vector<AgentCandidate> decide(const AgentObservation& obs, const AgentMemor
         add("sync_readme_agent_flags", "README.md", "Document the agent CLI flags in README",
             c ? c->detail : "README Repo agent section misses agent flags", 0.70,
             "README.md lists every agent flag from src/main.cpp");
+    }
+    if (check_failed(obs, "readme_agent_checks")) {
+        const AgentCheck* c = find_check(obs, "readme_agent_checks");
+        add("sync_readme_agent_checks", "README.md", "Sync the README agent check count",
+            c ? c->detail : "README check count differs from the real check count", 0.68,
+            "README.md states the real number of repo checks");
+    }
+    if (check_failed(obs, "readme_agent_kinds")) {
+        const AgentCheck* c = find_check(obs, "readme_agent_kinds");
+        add("sync_readme_agent_kinds", "README.md", "Document the agent action kinds in README",
+            c ? c->detail : "README Repo agent section misses action kinds", 0.66,
+            "README.md lists every agent action kind");
     }
     if (check_failed(obs, "readme_agent_example")) {
         const AgentCheck* c = find_check(obs, "readme_agent_example");
@@ -1716,6 +1865,88 @@ AgentActionResult act(const AgentCandidate& candidate, const AgentOptions& optio
         return done(true, "added agent flags to README.md: " + names);
     }
 
+    if (candidate.kind == "sync_readme_agent_checks") {
+        std::string readme;
+        if (!read_text(root / "README.md", readme)) return fail("cannot read README.md");
+        const std::size_t sec_pos = readme.find("## Repo agent");
+        if (sec_pos == std::string::npos) return fail("README.md has no Repo agent section");
+        const std::size_t next = readme.find("\n## ", sec_pos + 1);
+        const std::size_t sec_end = next == std::string::npos ? readme.size() : next;
+        const std::string sec = readme.substr(sec_pos, sec_end - sec_pos);
+        static const std::regex crx(R"((runs\s+)([0-9]+)(\s+cheap\s+repo\s+checks))");
+        if (!std::regex_search(sec, crx)) {
+            return fail("README Repo agent section has no check count");
+        }
+        const int count = static_cast<int>(observe(root, "", options.memory_path).checks.size());
+        const std::string new_sec = replace_matches(
+            sec, crx,
+            [&](const std::smatch& m) { return m[1].str() + std::to_string(count) + m[3].str(); });
+        if (new_sec == sec) {
+            return done(false, "README.md already says " + std::to_string(count) + " repo checks");
+        }
+        if (dry) return done(true, "would set README agent check count to " + std::to_string(count));
+        std::string updated = readme;
+        updated.replace(sec_pos, sec_end - sec_pos, new_sec);
+        std::string err;
+        if (!write_text_atomic(root / "README.md", updated, err)) return fail(err);
+        return done(true, "set README agent check count to " + std::to_string(count));
+    }
+
+    if (candidate.kind == "sync_readme_agent_kinds") {
+        std::string readme;
+        if (!read_text(root / "README.md", readme)) return fail("cannot read README.md");
+        const std::size_t sec_pos = readme.find("## Repo agent");
+        if (sec_pos == std::string::npos) return fail("README.md has no Repo agent section");
+        const std::size_t next = readme.find("\n## ", sec_pos + 1);
+        const std::size_t sec_end = next == std::string::npos ? readme.size() : next;
+        const std::string sec = readme.substr(sec_pos, sec_end - sec_pos);
+        std::vector<std::string> missing;
+        for (const std::string& k : agent_known_kinds()) {
+            if (!mentions_token(sec, k)) missing.push_back(k);
+        }
+        if (missing.empty()) return done(false, "README.md already lists every action kind");
+        std::string names;
+        for (std::size_t i = 0; i < missing.size(); ++i) {
+            if (i) names += ", ";
+            names += missing[i];
+        }
+        static const std::string kMarker = "Action kinds:";
+        const std::size_t marker = readme.find(kMarker, sec_pos);
+        if (marker != std::string::npos && marker < sec_end) {
+            const std::size_t line_start = readme.rfind('\n', marker);
+            const std::size_t from = line_start == std::string::npos ? 0 : line_start + 1;
+            std::size_t line_end = readme.find('\n', marker);
+            if (line_end == std::string::npos) line_end = readme.size();
+            std::string line = readme.substr(from, line_end - from);
+            if (!line.empty() && line.back() == '.') line.pop_back();
+            for (const std::string& k : missing) line += ", `" + k + "`";
+            line += ".";
+            if (dry) return done(true, "would add action kinds to README.md: " + names);
+            std::string updated = readme;
+            updated.replace(from, line_end - from, line);
+            std::string err;
+            if (!write_text_atomic(root / "README.md", updated, err)) return fail(err);
+            return done(true, "added action kinds to README.md: " + names);
+        }
+        std::string line = "Action kinds: ";
+        for (std::size_t i = 0; i < missing.size(); ++i) {
+            if (i) line += ", ";
+            line += "`" + missing[i] + "`";
+        }
+        line += ".";
+        if (dry) return done(true, "would add action kinds to README.md: " + names);
+        std::string updated = readme;
+        if (next == std::string::npos) {
+            if (!updated.empty() && updated.back() != '\n') updated.push_back('\n');
+            updated += "\n" + line + "\n";
+        } else {
+            updated.insert(next, "\n" + line + "\n");
+        }
+        std::string err;
+        if (!write_text_atomic(root / "README.md", updated, err)) return fail(err);
+        return done(true, "added action kinds to README.md: " + names);
+    }
+
     if (candidate.kind == "sync_readme_agent_example") {
         std::string changelog, readme;
         if (!read_text(root / "CHANGELOG.md", changelog)) return fail("cannot read CHANGELOG.md");
@@ -1868,7 +2099,9 @@ AgentActionResult act(const AgentCandidate& candidate, const AgentOptions& optio
         {
             std::vector<AgentHistoryEntry> kept;
             for (const AgentHistoryEntry& h : fixed.history) {
-                if (h.kind.empty() || h.ts.empty()) {
+                std::time_t ht = 0;
+                if (h.kind.empty() || !agent_is_known_kind(h.kind) || h.context.empty() ||
+                    !parse_utc(h.ts, ht)) {
                     fixes.push_back("dropped bad history row");
                     continue;
                 }
@@ -1882,6 +2115,44 @@ AgentActionResult act(const AgentCandidate& candidate, const AgentOptions& optio
                 }
             }
             fixed.history = kept;
+        }
+        if (fixed.cycles < 0) {
+            fixed.cycles = 0;
+            fixes.push_back("fixed cycle count");
+        }
+        if (fixed.idle_cycles < 0) {
+            fixed.idle_cycles = 0;
+            fixes.push_back("fixed idle cycle count");
+        }
+        if (fixed.idle_cycles > fixed.cycles) {
+            fixed.idle_cycles = fixed.cycles;
+            fixes.push_back("clamped idle cycles");
+        }
+        {
+            AgentLastObserve& lo = fixed.last_observe;
+            if (!lo.ts.empty()) {
+                std::time_t lt = 0;
+                if (!parse_utc(lo.ts, lt)) {
+                    lo = AgentLastObserve{};
+                    fixes.push_back("cleared bad last observe");
+                }
+            }
+            if (lo.checks_total < 0) {
+                lo.checks_total = 0;
+                fixes.push_back("fixed last observe total");
+            }
+            if (lo.checks_ok < 0) {
+                lo.checks_ok = 0;
+                fixes.push_back("fixed last observe ok count");
+            }
+            if (lo.checks_ok > lo.checks_total) {
+                lo.checks_ok = lo.checks_total;
+                fixes.push_back("clamped last observe ok count");
+            }
+            if (!(lo.observe_ms >= 0.0)) {
+                lo.observe_ms = 0.0;
+                fixes.push_back("fixed last observe duration");
+            }
         }
         fixed.version = 1;
         const bool changed = raw_history_trim || memory_to_json(before).dump() != memory_to_json(fixed).dump();
@@ -1980,8 +2251,8 @@ void apply_learning(AgentMemory& memory, const AgentCandidate& candidate,
             b.context = candidate.context;
             b.failures = ctx.streak;
             b.since = since;
-            b.cooldown_min = kAgentBlockCooldownMinutes;
-            b.cooldown_until = add_minutes_utc(ts, kAgentBlockCooldownMinutes);
+            b.cooldown_min = agent_initial_cooldown(memory, candidate.kind);
+            b.cooldown_until = add_minutes_utc(ts, b.cooldown_min);
             memory.blocked.push_back(b);
         }
     }
@@ -2072,7 +2343,10 @@ bool load_agent_memory(const std::filesystem::path& file, AgentMemory& out, std:
             m.last_observe.ts = lo.value("ts", "");
             m.last_observe.checks_ok = lo.value("checks_ok", 0);
             m.last_observe.checks_total = lo.value("checks_total", 0);
+            m.last_observe.observe_ms = lo.value("observe_ms", 0.0);
         }
+        m.cycles = j.value("cycles", 0);
+        m.idle_cycles = j.value("idle_cycles", 0);
         out = std::move(m);
         return true;
     } catch (const std::exception& e) {
@@ -2159,6 +2433,7 @@ AgentCycleReport run_cycle(const AgentOptions& options) {
         for (const AgentCheck& c : rep.observation.checks) {
             if (c.ok) ++lo.checks_ok;
         }
+        lo.observe_ms = rep.observation.observe_ms;
         memory.last_observe = lo;
     };
 
@@ -2171,6 +2446,7 @@ AgentCycleReport run_cycle(const AgentOptions& options) {
         rep.result = act(rep.chosen, options);
         apply_learning(memory, rep.chosen, rep.result, now, rep.explored,
                        rep.retried_after_cooldown);
+        memory.cycles += 1;
         record_observe();
         std::string serr;
         if (!save_agent_memory(rep.memory_path, memory, serr)) {
@@ -2180,6 +2456,8 @@ AgentCycleReport run_cycle(const AgentOptions& options) {
         rep.result.ok = true;
         rep.result.changed = false;
         rep.result.detail = "nothing to do";
+        memory.cycles += 1;
+        memory.idle_cycles += 1;
         record_observe();
         std::string serr;
         if (!save_agent_memory(rep.memory_path, memory, serr)) {
@@ -2205,6 +2483,8 @@ AgentStatus status(const std::filesystem::path& memory_path) {
     st.contexts = memory.contexts;
     st.blocked = memory.blocked;
     st.last_observe = memory.last_observe;
+    st.cycles = memory.cycles;
+    st.idle_cycles = memory.idle_cycles;
     if (!memory.history.empty()) {
         st.has_last = true;
         st.last = memory.history.back();
@@ -2239,6 +2519,7 @@ std::string agent_status_text(const AgentStatus& st) {
     std::ostringstream os;
     os << "agent status\n";
     os << "hit rate: " << percent_text(st.hit_rate) << "% (" << st.wins << "/" << st.tries << ")\n";
+    os << "cycles: " << st.cycles << " (" << st.idle_cycles << " idle)\n";
     if (st.per_kind.empty()) {
         os << "actions: none yet\n";
     } else {
@@ -2271,8 +2552,9 @@ std::string agent_status_text(const AgentStatus& st) {
         os << "\n";
     }
     if (!st.last_observe.ts.empty()) {
+        const int ms = static_cast<int>(st.last_observe.observe_ms + 0.5);
         os << "last observe: " << st.last_observe.ts << " " << st.last_observe.checks_ok << "/"
-           << st.last_observe.checks_total << " checks ok\n";
+           << st.last_observe.checks_total << " checks ok (" << ms << " ms)\n";
     }
     if (st.has_last) {
         os << "last: " << st.last.ts << " " << st.last.kind << " (" << st.last.context << ") "
@@ -2312,7 +2594,8 @@ std::string agent_status_json(const AgentStatus& st) {
                 {"tries", st.tries},            {"per_kind", per_kind},
                 {"contexts", contexts},         {"blocked", blocked},
                 {"blocked_count", st.blocked_count}, {"last_history", last},
-                {"last_observe", last_observe_to_json(st.last_observe)}}
+                {"last_observe", last_observe_to_json(st.last_observe)},
+                {"cycles", st.cycles},          {"idle_cycles", st.idle_cycles}}
         .dump(2);
 }
 

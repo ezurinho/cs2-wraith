@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.48.0
+
+- Repo agent round 3: new README truth checks, sharper memory health and
+  better learning.
+  - OBSERVE runs 16 checks now. New checks: `readme_agent_checks` (the README
+    Repo agent section states the real number of checks) and
+    `readme_agent_kinds` (the README Repo agent section lists every action
+    kind). `memory_health` also checks history rows (known kind, context and
+    ISO time), the last observation (valid time, ok <= total, duration) and
+    the cycle counters. Observation reads README, CHANGELOG and every
+    research doc once and shares them across the docs checks, and saves its
+    duration in memory.
+  - New actions: `sync_readme_agent_checks` updates the check count in the
+    README Repo agent section, and `sync_readme_agent_kinds` adds missing
+    action kinds to the `Action kinds:` line (or adds the line).
+    `repair_memory` now also drops bad history rows and clamps the last
+    observation and cycle counters.
+  - Better learning: context rates are weighted by confidence
+    (`tries / (tries + 2)`), so one lucky result on a target does not
+    outweigh the kind. A reliable kind (at least 3 tries and a rate of 0.6 or
+    more) blocks with a 15 minute cooldown instead of 30. Memory tracks
+    `cycles` and `idle_cycles`, and status shows them plus the last
+    observation time in milliseconds.
+- README: Repo agent section updated with the new checks, actions and
+  learning rules. `docs/research/1.48.0.md` added.
+- Selftest: 2275 checks, 0 failures.
+
 ## 1.47.0
 
 - Repo agent round 2: sharper checks, three new actions and better learning.

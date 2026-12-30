@@ -8,6 +8,10 @@
 // reset on success, cooldown before retrying a blocked action, exploration
 // of the next ranked action, per-kind confidence in status, memory health
 // check and repair, and README truth checks for the agent flags and example.
+// 1.48.0: confidence-weighted context rates, adaptive cooldown for reliable
+// kinds, cycle and idle counters, observation time saved in memory, history
+// and last-observe validation in memory health, README checks for the agent
+// check count and action kinds, and single-read observation of every doc.
 
 #include <filesystem>
 #include <map>
@@ -107,6 +111,7 @@ struct AgentLastObserve {
     std::string ts;
     int checks_ok = 0;
     int checks_total = 0;
+    double observe_ms = 0.0;
 };
 
 struct AgentMemory {
@@ -116,6 +121,8 @@ struct AgentMemory {
     std::vector<AgentBlocked> blocked;
     std::vector<AgentHistoryEntry> history;
     AgentLastObserve last_observe;
+    int cycles = 0;       // every real (non dry-run) cycle, act or idle
+    int idle_cycles = 0;  // cycles where nothing needed a fix
 };
 
 struct AgentActionResult {
@@ -157,12 +164,18 @@ struct AgentStatus {
     bool has_last = false;
     AgentHistoryEntry last;
     AgentLastObserve last_observe;
+    int cycles = 0;
+    int idle_cycles = 0;
 };
 
 // Blocked actions wait this many minutes before one retry probe. Each failed
-// probe doubles the wait up to the max.
+// probe doubles the wait up to the max. A kind with a strong record starts
+// with the faster wait instead.
 inline constexpr int kAgentBlockCooldownMinutes = 30;
+inline constexpr int kAgentFastCooldownMinutes = 15;
 inline constexpr int kAgentMaxCooldownMinutes = 1440;
+inline constexpr int kAgentFastCooldownMinTries = 3;
+inline constexpr double kAgentFastCooldownMinRate = 0.6;
 
 // Walks up from `start` to the folder with CMakeLists.txt and src/update.hpp.
 // Falls back to `start` when no repo root is found.
@@ -190,7 +203,11 @@ double agent_hit_rate(const AgentMemory& memory);
 int agent_total_wins(const AgentMemory& memory);
 int agent_total_tries(const AgentMemory& memory);
 std::string agent_context_key(const std::string& kind, const std::string& context);
+std::vector<std::string> agent_known_kinds();
 bool agent_is_known_kind(const std::string& kind);
+// First cooldown for a new block: 15 minutes when the kind has a strong
+// record (at least 3 tries and a rate of 0.6 or more), else 30 minutes.
+int agent_initial_cooldown(const AgentMemory& memory, const std::string& kind);
 std::vector<AgentCandidate> decide(const AgentObservation& observation,
                                    const AgentMemory& memory = AgentMemory{});
 // With an empty `now`, any block with 2 failures counts as blocked. With
