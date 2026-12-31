@@ -15,6 +15,9 @@
 // 1.49.0: time-decayed recency in scoring, context-aware initial cooldown,
 // history-to-stats consistency check and repair, README check list sync and
 // layout file check.
+// 1.50.0: failure-streak penalty in scoring, win streaks with hot-streak
+// cooldowns, recent hit rate in status, offsets freshness, workflow pin and
+// README link checks, and README learning line sync.
 
 #include <filesystem>
 #include <map>
@@ -87,7 +90,8 @@ struct AgentStats {
     int losses = 0;
     int tries = 0;
     std::string last;
-    int streak = 0;  // consecutive failures; reset on a success
+    int streak = 0;      // consecutive failures; reset on a success
+    int win_streak = 0;  // consecutive successes; reset on a failure
 };
 
 struct AgentBlocked {
@@ -158,6 +162,9 @@ struct AgentCycleReport {
 
 struct AgentStatus {
     double hit_rate = 0.0;
+    double recent_hit_rate = 0.0;  // hit rate over the newest history rows
+    int recent_rows = 0;
+    int win_streak = 0;            // current run of wins in the history
     int wins = 0;
     int tries = 0;
     int blocked_count = 0;
@@ -180,10 +187,18 @@ inline constexpr int kAgentSlowCooldownMinutes = 60;
 inline constexpr int kAgentMaxCooldownMinutes = 1440;
 inline constexpr int kAgentFastCooldownMinTries = 3;
 inline constexpr double kAgentFastCooldownMinRate = 0.6;
+inline constexpr int kAgentHotWinStreak = 2;
+inline constexpr int kAgentHotKindWinStreak = 3;
 
 // Recent outcomes fade with age: a row kAgentRecencyHalfLifeHours old counts
 // half as much as a fresh row.
 inline constexpr double kAgentRecencyHalfLifeHours = 24.0;
+inline constexpr double kAgentRecencyDecay = 0.8;
+inline constexpr int kAgentRecencyWindow = 20;
+// Each consecutive failure of a target lowers its effective rate by this
+// much, up to two failures.
+inline constexpr double kAgentFailureStreakPenalty = 0.04;
+inline constexpr int kAgentFailurePenaltyMax = 2;
 
 // Walks up from `start` to the folder with CMakeLists.txt and src/update.hpp.
 // Falls back to `start` when no repo root is found.
@@ -218,9 +233,12 @@ std::string agent_context_key(const std::string& kind, const std::string& contex
 std::vector<std::string> agent_known_kinds();
 bool agent_is_known_kind(const std::string& kind);
 std::vector<std::string> agent_check_names();
-// First cooldown for a new block: 60 minutes when the target has a weak
-// record (2 or more losses and a rate of 0.4 or less); 15 minutes when the
-// target or the kind has a strong record (rate 0.6 or more); else 30 minutes.
+// One-line summary of the learning constants, also written into the README.
+std::string agent_learning_line();
+// First cooldown for a new block: 15 minutes when the target or the kind is
+// on a hot win streak (2 or 3 wins in a row); 60 minutes when the target has
+// a weak record (2 or more losses and a rate of 0.4 or less); 15 minutes when
+// the target or the kind has a strong record (rate 0.6 or more); else 30.
 int agent_initial_cooldown(const AgentMemory& memory, const std::string& kind,
                            const std::string& context);
 int agent_initial_cooldown(const AgentMemory& memory, const std::string& kind);

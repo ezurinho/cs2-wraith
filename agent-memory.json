@@ -2,63 +2,79 @@
   "blocked": [],
   "contexts": {
     "repair_memory|agent-memory.json": {
-      "last": "2026-12-30T05:00:18Z",
+      "last": "2026-12-31T01:19:49Z",
       "losses": 0,
       "streak": 0,
-      "tries": 7,
-      "wins": 7
+      "tries": 8,
+      "win_streak": 8,
+      "wins": 8
     },
     "sync_readme_agent_check_names|README.md": {
-      "last": "2026-12-30T02:18:57Z",
-      "losses": 0,
-      "streak": 0,
-      "tries": 1,
-      "wins": 1
-    },
-    "sync_readme_agent_checks|README.md": {
-      "last": "2026-12-30T02:18:53Z",
+      "last": "2026-12-31T01:19:49Z",
       "losses": 0,
       "streak": 0,
       "tries": 2,
+      "win_streak": 2,
       "wins": 2
     },
-    "sync_readme_agent_example|README.md": {
-      "last": "2026-12-30T05:00:18Z",
+    "sync_readme_agent_checks|README.md": {
+      "last": "2026-12-31T01:19:49Z",
       "losses": 0,
       "streak": 0,
-      "tries": 4,
-      "wins": 4
+      "tries": 3,
+      "win_streak": 3,
+      "wins": 3
+    },
+    "sync_readme_agent_example|README.md": {
+      "last": "2026-12-31T01:19:49Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 5,
+      "win_streak": 5,
+      "wins": 5
     },
     "sync_readme_agent_flags|README.md": {
       "last": "2026-12-29T23:14:21Z",
       "losses": 0,
       "streak": 0,
       "tries": 1,
+      "win_streak": 1,
       "wins": 1
     },
     "sync_readme_agent_kinds|README.md": {
-      "last": "2026-12-30T02:18:55Z",
-      "losses": 0,
-      "streak": 0,
-      "tries": 2,
-      "wins": 2
-    },
-    "sync_readme_selftest|README.md": {
-      "last": "2026-12-30T05:00:18Z",
-      "losses": 0,
-      "streak": 0,
-      "tries": 4,
-      "wins": 4
-    },
-    "sync_readme_version|README.md": {
-      "last": "2026-12-30T02:18:42Z",
+      "last": "2026-12-31T01:19:49Z",
       "losses": 0,
       "streak": 0,
       "tries": 3,
+      "win_streak": 3,
       "wins": 3
+    },
+    "sync_readme_agent_learning|README.md": {
+      "last": "2026-12-31T01:19:49Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 1,
+      "win_streak": 1,
+      "wins": 1
+    },
+    "sync_readme_selftest|README.md": {
+      "last": "2026-12-31T01:19:48Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 5,
+      "win_streak": 5,
+      "wins": 5
+    },
+    "sync_readme_version|README.md": {
+      "last": "2026-12-31T01:19:48Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 4,
+      "win_streak": 4,
+      "wins": 4
     }
   },
-  "cycles": 23,
+  "cycles": 32,
   "history": [
     {
       "context": "README.md",
@@ -299,71 +315,167 @@
       "probe": false,
       "score": 0.502484838435733,
       "ts": "2026-12-30T05:00:18Z"
+    },
+    {
+      "context": "README.md",
+      "detail": "updated README.md version mentions to 1.50.0",
+      "explored": false,
+      "kind": "sync_readme_version",
+      "ok": true,
+      "probe": false,
+      "score": 0.7079875786076436,
+      "ts": "2026-12-31T01:19:48Z"
+    },
+    {
+      "context": "README.md",
+      "detail": "set README.md selftest count to 2336",
+      "explored": false,
+      "kind": "sync_readme_selftest",
+      "ok": true,
+      "probe": false,
+      "score": 0.6857653584059549,
+      "ts": "2026-12-31T01:19:48Z"
+    },
+    {
+      "context": "README.md",
+      "detail": "set README agent example to 2336 checks",
+      "explored": false,
+      "kind": "sync_readme_agent_example",
+      "ok": true,
+      "probe": false,
+      "score": 0.5572745022101175,
+      "ts": "2026-12-31T01:19:49Z"
+    },
+    {
+      "context": "README.md",
+      "detail": "set README agent check count to 23",
+      "explored": false,
+      "kind": "sync_readme_agent_checks",
+      "ok": true,
+      "probe": false,
+      "score": 0.5428223575185758,
+      "ts": "2026-12-31T01:19:49Z"
+    },
+    {
+      "context": "README.md",
+      "detail": "added action kinds to README.md: sync_readme_agent_learning",
+      "explored": false,
+      "kind": "sync_readme_agent_kinds",
+      "ok": true,
+      "probe": false,
+      "score": 0.5268572367903859,
+      "ts": "2026-12-31T01:19:49Z"
+    },
+    {
+      "context": "agent-memory.json",
+      "detail": "repaired agent-memory.json: rebuilt stats from history, rebuilt contexts from history",
+      "explored": false,
+      "kind": "repair_memory",
+      "ok": true,
+      "probe": false,
+      "score": 0.502050696258261,
+      "ts": "2026-12-31T01:19:49Z"
+    },
+    {
+      "context": "README.md",
+      "detail": "added check names to README.md: readme_links, offsets_fresh, workflow_pins, readme_agent_learning",
+      "explored": false,
+      "kind": "sync_readme_agent_check_names",
+      "ok": true,
+      "probe": false,
+      "score": 0.4738204709754156,
+      "ts": "2026-12-31T01:19:49Z"
+    },
+    {
+      "context": "README.md",
+      "detail": "added the learning line to README.md",
+      "explored": false,
+      "kind": "sync_readme_agent_learning",
+      "ok": true,
+      "probe": false,
+      "score": 0.39375,
+      "ts": "2026-12-31T01:19:49Z"
     }
   ],
-  "idle_cycles": 3,
+  "idle_cycles": 4,
   "last_observe": {
-    "checks_ok": 19,
-    "checks_total": 19,
-    "observe_ms": 35.4789,
-    "ts": "2026-12-30T05:00:19Z"
+    "checks_ok": 23,
+    "checks_total": 23,
+    "observe_ms": 35.0411,
+    "ts": "2026-12-31T01:19:50Z"
   },
   "stats": {
     "repair_memory": {
-      "last": "2026-12-30T05:00:18Z",
+      "last": "2026-12-31T01:19:49Z",
       "losses": 0,
       "streak": 0,
-      "tries": 7,
-      "wins": 7
+      "tries": 8,
+      "win_streak": 8,
+      "wins": 8
     },
     "sync_readme_agent_check_names": {
-      "last": "2026-12-30T02:18:57Z",
-      "losses": 0,
-      "streak": 0,
-      "tries": 1,
-      "wins": 1
-    },
-    "sync_readme_agent_checks": {
-      "last": "2026-12-30T02:18:53Z",
+      "last": "2026-12-31T01:19:49Z",
       "losses": 0,
       "streak": 0,
       "tries": 2,
+      "win_streak": 2,
       "wins": 2
     },
-    "sync_readme_agent_example": {
-      "last": "2026-12-30T05:00:18Z",
+    "sync_readme_agent_checks": {
+      "last": "2026-12-31T01:19:49Z",
       "losses": 0,
       "streak": 0,
-      "tries": 4,
-      "wins": 4
+      "tries": 3,
+      "win_streak": 3,
+      "wins": 3
+    },
+    "sync_readme_agent_example": {
+      "last": "2026-12-31T01:19:49Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 5,
+      "win_streak": 5,
+      "wins": 5
     },
     "sync_readme_agent_flags": {
       "last": "2026-12-29T23:14:21Z",
       "losses": 0,
       "streak": 0,
       "tries": 1,
+      "win_streak": 1,
       "wins": 1
     },
     "sync_readme_agent_kinds": {
-      "last": "2026-12-30T02:18:55Z",
-      "losses": 0,
-      "streak": 0,
-      "tries": 2,
-      "wins": 2
-    },
-    "sync_readme_selftest": {
-      "last": "2026-12-30T05:00:18Z",
-      "losses": 0,
-      "streak": 0,
-      "tries": 4,
-      "wins": 4
-    },
-    "sync_readme_version": {
-      "last": "2026-12-30T02:18:42Z",
+      "last": "2026-12-31T01:19:49Z",
       "losses": 0,
       "streak": 0,
       "tries": 3,
+      "win_streak": 3,
       "wins": 3
+    },
+    "sync_readme_agent_learning": {
+      "last": "2026-12-31T01:19:49Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 1,
+      "win_streak": 1,
+      "wins": 1
+    },
+    "sync_readme_selftest": {
+      "last": "2026-12-31T01:19:48Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 5,
+      "win_streak": 5,
+      "wins": 5
+    },
+    "sync_readme_version": {
+      "last": "2026-12-31T01:19:48Z",
+      "losses": 0,
+      "streak": 0,
+      "tries": 4,
+      "win_streak": 4,
+      "wins": 4
     }
   },
   "version": 1

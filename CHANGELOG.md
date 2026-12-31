@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.50.0
+
+- Repo agent round 5: four new checks, one new action, failure-streak
+  penalty, win streaks and faster observation.
+  - OBSERVE runs 23 checks now. New checks: `offsets_fresh` (offsets.json
+    generated time is at most 7 days old), `workflow_pins` (every workflow
+    pins actions to 40 character commit SHAs, keeps read-only permissions
+    and avoids `pull_request_target`), `readme_links` (every relative link
+    and image in README.md points at a real file) and
+    `readme_agent_learning` (the README Repo agent section states the exact
+    learning line built from the constants). Every workflow file is read
+    once and shared by `release_workflow`, `workflow_pins` and the CI
+    signal.
+  - New action: `sync_readme_agent_learning` replaces the stale learning
+    line in the README Repo agent section, or adds the line at the end of
+    the section. `refresh_offsets` now comes from the `offsets_fresh`
+    check.
+  - Better learning: each consecutive failure of a target lowers its
+    effective rate by 0.04, up to two failures. Memory tracks `win_streak`
+    for every kind and target (saved, loaded, rebuilt from history and
+    validated by memory health). A hot target (2 wins in a row) or a hot
+    kind (3 wins in a row) gets the fast 15 minute cooldown, and ties in
+    `decide` prefer the kind with fewer tries.
+  - Better status: status shows the recent hit rate over the last 20
+    history rows and the current win streak, in text and JSON, plus the
+    per-kind and per-target win streak.
+- README: Repo agent section updated with the new checks, action, learning
+  line and status fields. `docs/research/1.50.0.md` added.
+- Selftest: 2336 checks, 0 failures.
+
 ## 1.49.0
 
 - Repo agent round 4: three new checks, one new action, time-decayed

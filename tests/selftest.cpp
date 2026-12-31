@@ -6126,7 +6126,7 @@ __declspec(noinline) void test_agent_round() {
               real.version_changelog == kWraithVersion,
           "agent parses every version source");
     check(real.tests.total > 2000 && real.tests.failed == 0, "agent reads the saved selftest result");
-    check(real.checks.size() == 19, "agent runs nineteen repo checks");
+    check(real.checks.size() == 23, "agent runs twenty-three repo checks");
     {
         int new_checks = 0;
         for (const AgentCheck& c : real.checks) {
@@ -6150,12 +6150,20 @@ __declspec(noinline) void test_agent_round() {
             }
         }
         check(newest_checks == 3, "agent runs the three new 1.49.0 checks");
+        int newest_150_checks = 0;
+        for (const AgentCheck& c : real.checks) {
+            if (c.name == "offsets_fresh" || c.name == "workflow_pins" ||
+                c.name == "readme_links" || c.name == "readme_agent_learning") {
+                ++newest_150_checks;
+            }
+        }
+        check(newest_150_checks == 4, "agent runs the four new 1.50.0 checks");
         const std::vector<std::string> names = agent_check_names();
         bool names_match = names.size() == real.checks.size();
         for (std::size_t i = 0; names_match && i < names.size(); ++i) {
             if (names[i] != real.checks[i].name) names_match = false;
         }
-        check(names_match && names.size() == 19, "agent_check_names matches observe order");
+        check(names_match && names.size() == 23, "agent_check_names matches observe order");
     }
     check(real.observe_ms >= 0.0 && real.observe_ms < 5000.0, "observe reports its duration");
     bool all_ok = true;
@@ -6177,7 +6185,7 @@ __declspec(noinline) void test_agent_round() {
     fs::create_directories(trepo, ec);
     const char* kCopy[] = {"CMakeLists.txt", "README.md", "CHANGELOG.md", "SECURITY.md", "LICENSE",
                            "offsets.json", "agent-memory.json", ".github/workflows/build.yml",
-                           ".github/workflows/windows-release.yml"};
+                           ".github/workflows/windows-release.yml", "docs/preview.png"};
     for (const char* rel : kCopy) {
         const fs::path dst = trepo / rel;
         fs::create_directories(dst.parent_path(), ec);
@@ -6911,11 +6919,12 @@ __declspec(noinline) void test_agent_round() {
     // ---- 1.48.0: known kinds, confidence-weighted context rate, adaptive cooldown ----
     {
         const std::vector<std::string> kinds = agent_known_kinds();
-        check(kinds.size() == 11 && agent_is_known_kind("sync_readme_agent_checks") &&
+        check(kinds.size() == 12 && agent_is_known_kind("sync_readme_agent_checks") &&
                   agent_is_known_kind("sync_readme_agent_kinds") &&
                   agent_is_known_kind("sync_readme_agent_check_names") &&
+                  agent_is_known_kind("sync_readme_agent_learning") &&
                   !agent_is_known_kind("ghost_kind"),
-              "agent lists eleven known action kinds including the new one");
+              "agent lists twelve known action kinds including the new one");
 
         AgentMemory cm;
         AgentCandidate ac;
@@ -6998,11 +7007,11 @@ __declspec(noinline) void test_agent_round() {
     {
         std::string rd = read_file(trepo / "README.md");
         const std::string good_rd = rd;
-        const std::string good_count = "runs 19 cheap repo checks";
+        const std::string good_count = "runs 23 cheap repo checks";
         const std::size_t sec_pos = rd.find("## Repo agent");
         const std::size_t count_pos =
             sec_pos == std::string::npos ? std::string::npos : rd.find(good_count, sec_pos);
-        check(count_pos != std::string::npos, "README states the 19 check count");
+        check(count_pos != std::string::npos, "README states the 23 check count");
         if (count_pos != std::string::npos) {
             rd.replace(count_pos, good_count.size(), "runs 5 cheap repo checks");
         }
@@ -7500,6 +7509,376 @@ __declspec(noinline) void test_agent_round() {
         fs::remove(cycle_repair_mem, ec);
     }
 
+    // ---- 1.50.0: offsets_fresh check and stale offsets decision ----
+    restore_repo();
+    {
+        std::string off_text = read_file(trepo / "offsets.json");
+        const std::string good_off = off_text;
+        const std::string gen = "2026-12-29T17:53:46Z";
+        check(off_text.find(gen) != std::string::npos, "offsets.json has the known generated time");
+        if (off_text.find(gen) != std::string::npos) {
+            off_text.replace(off_text.find(gen), gen.size(), "2026-01-01T00:00:00Z");
+        }
+        write_file(trepo / "offsets.json", off_text);
+        bool fresh_failed = false, valid_ok = false;
+        std::string fresh_detail;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "offsets_valid") valid_ok = c.ok;
+            if (c.name == "offsets_fresh" && !c.ok) {
+                fresh_failed = true;
+                fresh_detail = c.detail;
+            }
+        }
+        check(valid_ok && fresh_failed &&
+                  fresh_detail.find("days old (max 7)") != std::string::npos,
+              "offsets_fresh catches an offsets file older than 7 days");
+        const auto dc = decide(observe(trepo, fixed_now), AgentMemory{});
+        const AgentCandidate* rc = nullptr;
+        for (const AgentCandidate& c : dc) {
+            if (c.kind == "refresh_offsets") rc = &c;
+        }
+        check(rc != nullptr && std::fabs(rc->base - 0.60) < 1e-9 &&
+                  rc->reason.find("days old") != std::string::npos,
+              "decide emits refresh_offsets from the offsets_fresh check");
+        write_file(trepo / "offsets.json", good_off);
+        bool fresh_ok = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "offsets_fresh" && c.ok) fresh_ok = true;
+        }
+        check(fresh_ok, "offsets_fresh passes on the current offsets.json");
+        write_file(trepo / "offsets.json", "{\"client\":{}}");
+        bool invalid_failed = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "offsets_fresh" && !c.ok &&
+                c.detail.find("not valid") != std::string::npos) {
+                invalid_failed = true;
+            }
+        }
+        check(invalid_failed, "offsets_fresh fails when offsets.json does not load");
+        write_file(trepo / "offsets.json", good_off);
+    }
+    restore_repo();
+
+    // ---- 1.50.0: workflow_pins check ----
+    {
+        const fs::path bfile = trepo / ".github" / "workflows" / "build.yml";
+        const std::string good_build = read_file(bfile);
+        bool pins_ok = false;
+        std::string pins_detail;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "workflow_pins") {
+                pins_ok = c.ok;
+                pins_detail = c.detail;
+            }
+        }
+        check(pins_ok &&
+                  pins_detail.find("2 workflows pinned to commit SHAs") != std::string::npos,
+              "workflow_pins passes on pinned read-only workflows");
+        std::string unpinned = good_build;
+        const std::string sha = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
+        check(unpinned.find(sha) != std::string::npos, "build workflow pins checkout to a SHA");
+        if (unpinned.find(sha) != std::string::npos) {
+            unpinned.replace(unpinned.find(sha), sha.size(), "actions/checkout@v7");
+        }
+        write_file(bfile, unpinned);
+        bool unpinned_failed = false;
+        std::string unpinned_detail;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "workflow_pins" && !c.ok) {
+                unpinned_failed = true;
+                unpinned_detail = c.detail;
+            }
+        }
+        check(unpinned_failed &&
+                  unpinned_detail.find("unpinned actions/checkout@v7") != std::string::npos,
+              "workflow_pins catches an action tag that is not a commit SHA");
+        write_file(bfile, good_build);
+        std::string no_perms = good_build;
+        const std::string perms = "permissions:\n  contents: read\n";
+        if (no_perms.find(perms) != std::string::npos) {
+            no_perms.replace(no_perms.find(perms), perms.size(), "");
+        }
+        write_file(bfile, no_perms);
+        bool perms_failed = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "workflow_pins" && !c.ok &&
+                c.detail.find("no read-only permissions") != std::string::npos) {
+                perms_failed = true;
+            }
+        }
+        check(perms_failed, "workflow_pins catches missing read-only permissions");
+        write_file(bfile, good_build + "\non: pull_request_target\n");
+        bool target_failed = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "workflow_pins" && !c.ok &&
+                c.detail.find("pull_request_target") != std::string::npos) {
+                target_failed = true;
+            }
+        }
+        check(target_failed, "workflow_pins catches pull_request_target");
+        write_file(bfile, good_build);
+    }
+
+    // ---- 1.50.0: readme_links check ----
+    {
+        bool links_ok = false;
+        std::string links_detail;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_links") {
+                links_ok = c.ok;
+                links_detail = c.detail;
+            }
+        }
+        check(links_ok && links_detail.find("2 relative links resolve") != std::string::npos,
+              "readme_links passes on the README links");
+        std::string rd = read_file(trepo / "README.md");
+        const std::string good_rd = rd;
+        const std::string target = "docs/preview.png";
+        check(rd.find(target) != std::string::npos, "README links the preview image");
+        if (rd.find(target) != std::string::npos) {
+            rd.replace(rd.find(target), target.size(), "docs/missing_preview.png");
+        }
+        write_file(trepo / "README.md", rd);
+        bool missing_failed = false;
+        std::string missing_detail;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_links" && !c.ok) {
+                missing_failed = true;
+                missing_detail = c.detail;
+            }
+        }
+        check(missing_failed &&
+                  missing_detail.find("docs/missing_preview.png") != std::string::npos,
+              "readme_links catches a broken relative link");
+        write_file(trepo / "README.md", good_rd);
+    }
+    restore_repo();
+
+    // ---- 1.50.0: readme_agent_learning check and action ----
+    {
+        const std::string want = agent_learning_line();
+        check(want ==
+                  "Learning: Laplace rate, 0.8 decay over 20 rows, 24 h half-life, 0.04 failure "
+                  "streak penalty, 15/30/60 min cooldown up to 1440 min, 2 failures block.",
+              "agent learning line matches the constants");
+        std::string rd = read_file(trepo / "README.md");
+        const std::string good_rd = rd;
+        check(rd.find(want) != std::string::npos, "README states the learning line");
+        std::string bad = rd;
+        const std::size_t lp = bad.find(want);
+        if (lp != std::string::npos) {
+            bad.replace(lp, want.size(), "Learning: old constants.");
+        }
+        write_file(trepo / "README.md", bad);
+        bool learning_failed = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_agent_learning" && !c.ok) learning_failed = true;
+        }
+        check(learning_failed, "readme_agent_learning catches a stale learning line");
+        const auto dc = decide(observe(trepo, fixed_now), AgentMemory{});
+        const AgentCandidate* lc = nullptr;
+        for (const AgentCandidate& c : dc) {
+            if (c.kind == "sync_readme_agent_learning") lc = &c;
+        }
+        check(lc != nullptr && std::fabs(lc->base - 0.63) < 1e-9,
+              "decide emits sync_readme_agent_learning");
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.dry_run = true;
+        const AgentActionResult dry = lc ? act(*lc, aopt) : AgentActionResult{};
+        check(dry.ok && dry.changed && read_file(trepo / "README.md") == bad,
+              "dry-run learning line fix does not write");
+        aopt.dry_run = false;
+        const AgentActionResult fixed = lc ? act(*lc, aopt) : AgentActionResult{};
+        bool learning_ok = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_agent_learning" && c.ok) learning_ok = true;
+        }
+        check(fixed.ok && fixed.changed && learning_ok &&
+                  read_file(trepo / "README.md").find(want) != std::string::npos,
+              "sync_readme_agent_learning replaces a stale learning line");
+        const AgentActionResult again = lc ? act(*lc, aopt) : AgentActionResult{};
+        check(again.ok && !again.changed, "sync_readme_agent_learning is idempotent");
+
+        std::string no_line = good_rd;
+        const std::size_t wl = no_line.find(want);
+        if (wl != std::string::npos) {
+            const std::size_t ls = no_line.rfind('\n', wl);
+            const std::size_t from = ls == std::string::npos ? wl : ls + 1;
+            const std::size_t le = no_line.find('\n', wl);
+            no_line.erase(from, (le == std::string::npos ? no_line.size() : le + 1) - from);
+        }
+        write_file(trepo / "README.md", no_line);
+        bool no_line_failed = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_agent_learning" && !c.ok) no_line_failed = true;
+        }
+        const auto dc2 = decide(observe(trepo, fixed_now), AgentMemory{});
+        const AgentCandidate* lc2 = nullptr;
+        for (const AgentCandidate& c : dc2) {
+            if (c.kind == "sync_readme_agent_learning") lc2 = &c;
+        }
+        const AgentActionResult added = lc2 ? act(*lc2, aopt) : AgentActionResult{};
+        bool added_ok = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "readme_agent_learning" && c.ok) added_ok = true;
+        }
+        check(no_line_failed && added.ok && added.changed && added_ok &&
+                  read_file(trepo / "README.md").find(want) != std::string::npos,
+              "sync_readme_agent_learning adds the learning line when missing");
+        write_file(trepo / "README.md", good_rd);
+    }
+    restore_repo();
+
+    // ---- 1.50.0: failure-streak penalty, win streaks and hot cooldowns ----
+    {
+        AgentMemory pm;
+        AgentCandidate pc;
+        pc.id = "sync_readme_config:README.md";
+        pc.kind = "sync_readme_config";
+        pc.context = "README.md";
+        apply_learning(pm, pc, {true, true, "win 1"}, "2026-12-29T20:00:00Z");
+        apply_learning(pm, pc, {true, true, "win 2"}, "2026-12-29T20:01:00Z");
+        check(pm.stats["sync_readme_config"].win_streak == 2 &&
+                  pm.contexts["sync_readme_config|README.md"].win_streak == 2,
+              "wins grow the kind and target win streaks");
+        apply_learning(pm, pc, {false, false, "loss 1"}, "2026-12-29T20:02:00Z");
+        const AgentStats ps1 = pm.contexts["sync_readme_config|README.md"];
+        const double krate = agent_rate(pm, pc.kind);
+        const double crate = agent_context_rate(pm, pc.kind, pc.context);
+        const double recent = agent_recent_rate(pm, pc.kind, pc.context);
+        const double cw = 0.5 * agent_confidence(ps1);
+        const double blend1 = cw * crate + (1.0 - cw - 0.2) * krate + 0.2 * recent;
+        check(ps1.streak == 1 && ps1.win_streak == 0 &&
+                  std::fabs(agent_effective_rate(pm, pc.kind, pc.context) -
+                            (blend1 - kAgentFailureStreakPenalty)) < 1e-9,
+              "one recent failure lowers the effective rate by the penalty");
+        apply_learning(pm, pc, {false, false, "loss 2"}, "2026-12-29T20:03:00Z");
+        const AgentStats ps2 = pm.contexts["sync_readme_config|README.md"];
+        const double krate2 = agent_rate(pm, pc.kind);
+        const double crate2 = agent_context_rate(pm, pc.kind, pc.context);
+        const double recent2 = agent_recent_rate(pm, pc.kind, pc.context);
+        const double cw2 = 0.5 * agent_confidence(ps2);
+        const double blend2 = cw2 * crate2 + (1.0 - cw2 - 0.2) * krate2 + 0.2 * recent2;
+        check(ps2.streak == 2 &&
+                  std::fabs(agent_effective_rate(pm, pc.kind, pc.context) -
+                            (blend2 - 2.0 * kAgentFailureStreakPenalty)) < 1e-9,
+              "two failures in a row double the penalty");
+        apply_learning(pm, pc, {false, false, "loss 3"}, "2026-12-29T20:04:00Z");
+        const AgentStats ps3 = pm.contexts["sync_readme_config|README.md"];
+        const double krate3 = agent_rate(pm, pc.kind);
+        const double crate3 = agent_context_rate(pm, pc.kind, pc.context);
+        const double recent3 = agent_recent_rate(pm, pc.kind, pc.context);
+        const double cw3 = 0.5 * agent_confidence(ps3);
+        const double blend3 = cw3 * crate3 + (1.0 - cw3 - 0.2) * krate3 + 0.2 * recent3;
+        check(ps3.streak == 3 &&
+                  std::fabs(agent_effective_rate(pm, pc.kind, pc.context) -
+                            std::max(0.0, blend3 - 2.0 * kAgentFailureStreakPenalty)) < 1e-9,
+              "the failure penalty caps at two failures");
+
+        const fs::path wmem = tmp / "win-streak-memory.json";
+        std::string werr;
+        AgentMemory wm2;
+        apply_learning(wm2, pc, {true, true, "win 1"}, "2026-12-29T20:00:00Z");
+        apply_learning(wm2, pc, {true, true, "win 2"}, "2026-12-29T20:01:00Z");
+        apply_learning(wm2, pc, {true, true, "win 3"}, "2026-12-29T20:02:00Z");
+        check(save_agent_memory(wmem, wm2, werr), "memory with win streaks saves");
+        AgentMemory wm3;
+        check(load_agent_memory(wmem, wm3, werr) &&
+                  wm3.stats["sync_readme_config"].win_streak == 3 &&
+                  wm3.contexts["sync_readme_config|README.md"].win_streak == 3,
+              "win streaks round trip through the memory file");
+        nlohmann::json wj = nlohmann::json::parse(read_file(wmem));
+        wj["stats"]["sync_readme_config"]["win_streak"] = -2;
+        wj["contexts"]["sync_readme_config|README.md"]["win_streak"] = -1;
+        write_file(wmem, wj.dump(2));
+        bool neg_failed = false;
+        std::string neg_detail;
+        for (const AgentCheck& c : observe(trepo, fixed_now, wmem).checks) {
+            if (c.name == "memory_health" && !c.ok) {
+                neg_failed = true;
+                neg_detail = c.detail;
+            }
+        }
+        check(neg_failed && neg_detail.find("negative streak") != std::string::npos,
+              "memory_health catches a negative win streak");
+        const auto wdc = decide(observe(trepo, fixed_now, wmem), AgentMemory{});
+        const AgentCandidate* wrc = nullptr;
+        for (const AgentCandidate& c : wdc) {
+            if (c.kind == "repair_memory") wrc = &c;
+        }
+        AgentOptions wopt;
+        wopt.root = trepo;
+        wopt.memory_path = wmem;
+        const AgentActionResult wfix = wrc ? act(*wrc, wopt) : AgentActionResult{};
+        AgentMemory wrepaired;
+        bool w_hist_ok = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now, wmem).checks) {
+            if (c.name == "memory_history_match" && c.ok) w_hist_ok = true;
+        }
+        check(wfix.ok && wfix.changed && w_hist_ok &&
+                  load_agent_memory(wmem, wrepaired, werr) &&
+                  wrepaired.stats["sync_readme_config"].win_streak == 3 &&
+                  wrepaired.contexts["sync_readme_config|README.md"].win_streak == 3,
+              "repair_memory rebuilds win streaks from the history");
+
+        AgentMemory hot;
+        AgentCandidate hc;
+        hc.id = "refresh_offsets:offsets.json";
+        hc.kind = "refresh_offsets";
+        hc.context = "offsets.json";
+        for (int i = 0; i < 4; ++i) {
+            apply_learning(hot, hc, {false, false, "loss"},
+                           "2026-12-29T20:0" + std::to_string(i) + ":00Z");
+        }
+        for (int i = 0; i < 2; ++i) {
+            apply_learning(hot, hc, {true, true, "win"},
+                           "2026-12-29T20:1" + std::to_string(i) + ":00Z");
+        }
+        check(hot.contexts["refresh_offsets|offsets.json"].win_streak == 2 &&
+                  agent_initial_cooldown(hot, hc.kind, hc.context) == kAgentFastCooldownMinutes,
+              "a hot target streak overrides the weak target cooldown");
+        AgentMemory hot_kind;
+        AgentCandidate hk = hc;
+        hk.id = "sync_readme_selftest:README.md";
+        hk.kind = "sync_readme_selftest";
+        hk.context = "README.md";
+        for (int i = 0; i < 5; ++i) {
+            apply_learning(hot_kind, hk, {false, false, "loss"},
+                           "2026-12-29T20:0" + std::to_string(i) + ":00Z");
+        }
+        for (int i = 0; i < 3; ++i) {
+            apply_learning(hot_kind, hk, {true, true, "win"},
+                           "2026-12-29T20:1" + std::to_string(i) + ":00Z");
+        }
+        check(hot_kind.stats["sync_readme_selftest"].win_streak == 3 &&
+                  agent_initial_cooldown(hot_kind, hk.kind, "other.md") ==
+                      kAgentFastCooldownMinutes,
+              "a hot kind streak gives the fast cooldown to untried targets");
+
+        AgentMemory longm;
+        for (int i = 0; i < 25; ++i) {
+            AgentHistoryEntry e;
+            e.ts = "2026-12-29T20:00:00Z";
+            e.kind = "sync_readme_config";
+            e.context = "README.md";
+            e.ok = i >= 5;
+            longm.history.push_back(e);
+        }
+        longm.stats["sync_readme_config"] = AgentStats{20, 5, 25, "2026-12-29T20:00:00Z", 0, 20};
+        longm.contexts["sync_readme_config|README.md"] =
+            AgentStats{20, 5, 25, "2026-12-29T20:00:00Z", 0, 20};
+        const fs::path lmem = tmp / "recent-status-memory.json";
+        std::string lmem_err;
+        save_agent_memory(lmem, longm, lmem_err);
+        const AgentStatus lst = wraith::status(lmem);
+        check(lst.recent_rows == 20 && std::fabs(lst.recent_hit_rate - 1.0) < 1e-9 &&
+                  lst.win_streak == 20,
+              "status recent hit rate covers the last 20 rows and the win streak");
+        fs::remove(wmem, ec);
+        fs::remove(lmem, ec);
+    }
+
     // ---- dry-run cycle ----
     restore_repo();
     {
@@ -7559,8 +7938,8 @@ __declspec(noinline) void test_agent_round() {
                   cm.history.back().ok && cm.history.back().kind == "sync_readme_version",
               "real cycle saves the decision and outcome");
         check(cm.cycles == 1 && cm.idle_cycles == 0 &&
-                  cm.last_observe.checks_total == 19 &&
-                  cm.last_observe.checks_ok == 18 && cm.last_observe.observe_ms >= 0.0,
+                  cm.last_observe.checks_total == 23 &&
+                  cm.last_observe.checks_ok == 22 && cm.last_observe.observe_ms >= 0.0,
               "real cycle counts cycles and saves the observe time");
         check(agent_panel_line(cm) ==
                   "agent: sync_readme_version \u00B7 hit rate 100% (1/1) \u00B7 0 blocked",
@@ -7637,7 +8016,7 @@ __declspec(noinline) void test_agent_round() {
                   em2.history.back().kind == "sync_readme_version" && em2.blocked.size() == 1 &&
                   em2.stats["sync_readme_version"].wins == 1 &&
                   em2.last_observe.ts == "2026-12-29T20:10:00Z" &&
-                  em2.last_observe.checks_total == 19 && em2.last_observe.checks_ok == 17 &&
+                  em2.last_observe.checks_total == 23 && em2.last_observe.checks_ok == 20 &&
                   em2.cycles == 1 && em2.idle_cycles == 0,
               "the cycle records exploration and the observation in memory");
         write_file(trepo / "offsets.json", "{\"client\":{}}");
@@ -7755,7 +8134,8 @@ __declspec(noinline) void test_agent_round() {
         const AgentStatus st = wraith::status(smem);
         check(std::fabs(st.hit_rate - 4.0 / 6.0) < 1e-9 && st.wins == 4 && st.tries == 6 &&
                   st.blocked_count == 1 && st.has_last && st.last.kind == "sync_readme_config" &&
-                  st.per_kind.count("sync_readme_config") == 1,
+                  st.per_kind.count("sync_readme_config") == 1 && st.recent_rows == 1 &&
+                  std::fabs(st.recent_hit_rate - 1.0) < 1e-9 && st.win_streak == 1,
               "status reads the memory summary");
         const std::string st_text = agent_status_text(st);
         check(st_text.find("hit rate: 67% (4/6)") != std::string::npos &&
@@ -7767,7 +8147,10 @@ __declspec(noinline) void test_agent_round() {
                   st_text.find("sync_readme_config|README.md") != std::string::npos &&
                   st_text.find("last observe: " + fixed_now + " 13/14 checks ok (12 ms)") !=
                       std::string::npos &&
-                  st_text.find("cycles: 5 (2 idle)") != std::string::npos,
+                  st_text.find("cycles: 5 (2 idle)") != std::string::npos &&
+                  st_text.find("recent hit rate: 100% over last 1 actions, win streak 1") !=
+                      std::string::npos &&
+                  st_text.find("win streak 0") != std::string::npos,
               "status text shows confidence, contexts, cycles and the last observation");
         const std::string st_json = agent_status_json(st);
         const auto sj = nlohmann::json::parse(st_json, nullptr, false);
@@ -7777,7 +8160,11 @@ __declspec(noinline) void test_agent_round() {
         check(!sj.is_discarded() && sj.contains("contexts") &&
                   sj["per_kind"]["sync_readme_config"]["confidence"] == 0.75 &&
                   sj["per_kind"]["sync_readme_config"].contains("streak") &&
+                  sj["per_kind"]["sync_readme_config"].contains("win_streak") &&
                   sj["contexts"].contains("sync_readme_config|README.md") &&
+                  sj["contexts"]["sync_readme_config|README.md"].contains("win_streak") &&
+                  sj["recent_hit_rate"] == 1.0 && sj["recent_rows"] == 1 &&
+                  sj["win_streak"] == 1 &&
                   sj["last_observe"]["checks_ok"] == 13 &&
                   sj["last_observe"]["observe_ms"] == 12.4 &&
                   sj["cycles"] == 5 && sj["idle_cycles"] == 2,
