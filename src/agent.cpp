@@ -319,6 +319,119 @@ std::vector<std::string> missing_gitignore_rules(const std::string& text) {
     return missing;
 }
 
+const std::vector<std::string>& required_gitattributes_rules() {
+    static const std::vector<std::string> rules = {
+        "* text=auto eol=lf", "*.bat text eol=crlf", "*.sln text eol=crlf",
+        "*.vcxproj text eol=crlf"};
+    return rules;
+}
+
+std::vector<std::string> missing_gitattributes_rules(const std::string& text) {
+    std::set<std::string> lines;
+    std::istringstream ss(text);
+    std::string line;
+    while (std::getline(ss, line)) {
+        const std::string t = trim(line);
+        if (!t.empty()) lines.insert(t);
+    }
+    std::vector<std::string> missing;
+    for (const std::string& rule : required_gitattributes_rules()) {
+        if (!lines.count(rule)) missing.push_back(rule);
+    }
+    return missing;
+}
+
+bool parse_agent_memory_json(const json& j, AgentMemory& out, std::string& err) {
+    out = AgentMemory{};
+    err.clear();
+    try {
+        if (!j.is_object()) {
+            err = "memory root must be an object";
+            return false;
+        }
+        AgentMemory m;
+        m.version = j.value("version", 1);
+        if (j.contains("stats") && j["stats"].is_object()) {
+            for (auto it = j["stats"].begin(); it != j["stats"].end(); ++it) {
+                if (!it.value().is_object()) continue;
+                AgentStats s;
+                s.wins = it.value().value("wins", 0);
+                s.losses = it.value().value("losses", 0);
+                s.tries = it.value().value("tries", s.wins + s.losses);
+                s.streak = it.value().value("streak", 0);
+                s.win_streak = it.value().value("win_streak", 0);
+                if (it.value().contains("last") && it.value()["last"].is_string()) {
+                    s.last = it.value()["last"].get<std::string>();
+                }
+                m.stats[it.key()] = s;
+            }
+        }
+        if (j.contains("contexts") && j["contexts"].is_object()) {
+            for (auto it = j["contexts"].begin(); it != j["contexts"].end(); ++it) {
+                if (!it.value().is_object()) continue;
+                AgentStats s;
+                s.wins = it.value().value("wins", 0);
+                s.losses = it.value().value("losses", 0);
+                s.tries = it.value().value("tries", s.wins + s.losses);
+                s.streak = it.value().value("streak", 0);
+                s.win_streak = it.value().value("win_streak", 0);
+                if (it.value().contains("last") && it.value()["last"].is_string()) {
+                    s.last = it.value()["last"].get<std::string>();
+                }
+                m.contexts[it.key()] = s;
+            }
+        }
+        if (j.contains("blocked") && j["blocked"].is_array()) {
+            for (const auto& b : j["blocked"]) {
+                if (!b.is_object()) continue;
+                AgentBlocked e;
+                e.kind = b.value("kind", "");
+                e.context = b.value("context", "");
+                e.failures = b.value("failures", 0);
+                e.since = b.value("since", "");
+                e.cooldown_min = b.value("cooldown_min", 0);
+                if (b.contains("cooldown_until") && b["cooldown_until"].is_string()) {
+                    e.cooldown_until = b["cooldown_until"].get<std::string>();
+                }
+                if (!e.kind.empty()) m.blocked.push_back(e);
+            }
+        }
+        if (j.contains("history") && j["history"].is_array()) {
+            for (const auto& h : j["history"]) {
+                if (!h.is_object()) continue;
+                AgentHistoryEntry e;
+                e.ts = h.value("ts", "");
+                e.kind = h.value("kind", "");
+                e.context = h.value("context", "");
+                e.score = h.value("score", 0.0);
+                e.ok = h.value("ok", false);
+                e.detail = h.value("detail", "");
+                e.explored = h.value("explored", false);
+                e.probe = h.value("probe", false);
+                m.history.push_back(e);
+            }
+            if (m.history.size() > static_cast<std::size_t>(kMaxHistory)) {
+                m.history.erase(m.history.begin(),
+                                m.history.end() - static_cast<std::ptrdiff_t>(kMaxHistory));
+            }
+        }
+        if (j.contains("last_observe") && j["last_observe"].is_object()) {
+            const auto& lo = j["last_observe"];
+            m.last_observe.ts = lo.value("ts", "");
+            m.last_observe.checks_ok = lo.value("checks_ok", 0);
+            m.last_observe.checks_total = lo.value("checks_total", 0);
+            m.last_observe.observe_ms = lo.value("observe_ms", 0.0);
+        }
+        m.cycles = j.value("cycles", 0);
+        m.idle_cycles = j.value("idle_cycles", 0);
+        out = std::move(m);
+        return true;
+    } catch (const std::exception& e) {
+        err = std::string("parse error: ") + e.what();
+        return false;
+    }
+}
+
 bool same_stats(const AgentStats& a, const AgentStats& b) {
     return a.wins == b.wins && a.losses == b.losses && a.tries == b.tries &&
            a.streak == b.streak && a.win_streak == b.win_streak && a.last == b.last;
@@ -779,7 +892,9 @@ double effective_rate_impl(const AgentMemory& memory, const std::string& kind,
         kAgentKindFailureStreakPenalty * std::min(kind_streak, kAgentKindFailurePenaltyMax);
     const auto it = memory.contexts.find(agent_context_key(kind, context));
     if (it == memory.contexts.end() || it->second.tries <= 0) {
-        return std::max(0.0, 0.6 * kind_rate + 0.4 * recent - kind_penalty);
+        double base = 0.6 * kind_rate + 0.4 * recent - kind_penalty;
+        if (kit != memory.stats.end() && kit->second.tries > 0) base += kAgentExploreBonus;
+        return std::min(1.0, std::max(0.0, base));
     }
     const double ctx_rate = agent_context_rate(memory, kind, context);
     const double ctx_weight = 0.5 * agent_confidence(it->second);
@@ -833,10 +948,10 @@ std::vector<std::string> agent_known_kinds() {
     return {"sync_version_header",          "sync_readme_version",
             "sync_readme_selftest",         "sync_readme_config",
             "refresh_offsets",              "sync_gitignore",
-            "sync_readme_agent_flags",      "sync_readme_agent_checks",
-            "sync_readme_agent_kinds",      "sync_readme_agent_check_names",
-            "sync_readme_agent_learning",   "sync_readme_agent_example",
-            "repair_memory"};
+            "sync_gitattributes",           "sync_readme_agent_flags",
+            "sync_readme_agent_checks",     "sync_readme_agent_kinds",
+            "sync_readme_agent_check_names", "sync_readme_agent_learning",
+            "sync_readme_agent_example",    "repair_memory"};
 }
 
 bool agent_is_known_kind(const std::string& kind) {
@@ -852,10 +967,11 @@ std::vector<std::string> agent_check_names() {
             "config_defaults",           "readme_preview_flags",
             "layout_files",              "readme_links",
             "license_match",             "security_doc",
-            "gitignore_rules",           "offsets_valid",
-            "offsets_fresh",             "english_docs",
-            "release_workflow",          "workflow_pins",
-            "research_docs",             "changelog_order",
+            "gitignore_rules",           "gitattributes_rules",
+            "offsets_valid",             "offsets_fresh",
+            "english_docs",              "release_workflow",
+            "workflow_pins",             "research_docs",
+            "research_coverage",         "changelog_order",
             "readme_agent_flags",        "readme_agent_example",
             "memory_health",             "memory_history_match",
             "readme_agent_kinds",        "readme_agent_check_names",
@@ -868,9 +984,9 @@ std::string agent_learning_line() {
        << kAgentRecencyWindow << " rows, " << static_cast<int>(kAgentRecencyHalfLifeHours)
        << " h half-life, " << kAgentFailureStreakPenalty << " target / "
        << kAgentKindFailureStreakPenalty << " kind failure streak penalty, "
-       << kAgentFastCooldownMinutes << "/" << kAgentBlockCooldownMinutes << "/"
-       << kAgentSlowCooldownMinutes << " min cooldown up to " << kAgentMaxCooldownMinutes
-       << " min, 2 failures block.";
+       << kAgentExploreBonus << " new-target explore bonus, " << kAgentFastCooldownMinutes
+       << "/" << kAgentBlockCooldownMinutes << "/" << kAgentSlowCooldownMinutes
+       << " min cooldown up to " << kAgentMaxCooldownMinutes << " min, 2 failures block.";
     return os.str();
 }
 
@@ -1442,6 +1558,31 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
         obs.checks.push_back(c);
     }
 
+    // ---- gitattributes_rules (line-ending rules keep text files stable on Windows) ----
+    {
+        AgentCheck c;
+        c.name = "gitattributes_rules";
+        std::string attr_text;
+        const bool have_attr = read_text(root / ".gitattributes", attr_text);
+        if (!have_attr) {
+            c.detail = ".gitattributes missing";
+        } else {
+            const std::vector<std::string> missing = missing_gitattributes_rules(attr_text);
+            c.ok = missing.empty();
+            if (c.ok) {
+                c.detail = std::to_string(required_gitattributes_rules().size()) +
+                           " line-ending rules present";
+            } else {
+                c.detail = ".gitattributes misses: ";
+                for (std::size_t i = 0; i < missing.size(); ++i) {
+                    if (i) c.detail += ", ";
+                    c.detail += missing[i];
+                }
+            }
+        }
+        obs.checks.push_back(c);
+    }
+
     // ---- offsets_valid + deps ----
     {
         AgentCheck c;
@@ -1737,6 +1878,46 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
         obs.checks.push_back(c);
     }
 
+    // ---- research_coverage (every changelog version has a research doc) ----
+    {
+        AgentCheck c;
+        c.name = "research_coverage";
+        std::vector<std::string> versions;
+        if (have_changelog) {
+            std::istringstream ss(changelog_text);
+            std::string line;
+            static const std::regex hrx(R"(^##\s+([0-9]+\.[0-9]+\.[0-9]+)\s*$)");
+            while (std::getline(ss, line)) {
+                std::smatch m;
+                if (std::regex_match(line, m, hrx)) versions.push_back(m[1].str());
+            }
+        }
+        std::set<std::string> docs;
+        for (const auto& entry : research_texts) docs.insert(entry.first);
+        std::vector<std::string> missing;
+        for (const std::string& v : versions) {
+            if (!docs.count(v + ".md")) missing.push_back(v);
+        }
+        if (!have_changelog) {
+            c.detail = "CHANGELOG.md missing";
+        } else if (versions.empty()) {
+            c.detail = "CHANGELOG.md has no version headings";
+        } else {
+            c.ok = missing.empty();
+            if (c.ok) {
+                c.detail = std::to_string(versions.size()) +
+                           " changelog versions have research docs";
+            } else {
+                c.detail = "missing research docs: ";
+                for (std::size_t i = 0; i < missing.size(); ++i) {
+                    if (i) c.detail += ", ";
+                    c.detail += "docs/research/" + missing[i] + ".md";
+                }
+            }
+        }
+        obs.checks.push_back(c);
+    }
+
     // ---- changelog_order (versions go down and every section has a clean selftest line) ----
     {
         AgentCheck c;
@@ -1891,8 +2072,9 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
                 problems.push_back("cannot read file");
             } else {
                 bool parsed = false;
+                json raw;
                 try {
-                    const json raw = json::parse(mtext);
+                    raw = json::parse(mtext);
                     parsed = true;
                     if (!raw.is_object()) {
                         problems.push_back("root is not an object");
@@ -1907,7 +2089,7 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
                 if (parsed && problems.empty()) {
                     AgentMemory m;
                     std::string lerr;
-                    if (!load_agent_memory(mp, m, lerr)) {
+                    if (!parse_agent_memory_json(raw, m, lerr)) {
                         problems.push_back(lerr.empty() ? "cannot load memory" : lerr);
                     } else {
                         mem_view = m;
@@ -2005,12 +2187,9 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
             }
             c.ok = problems.empty();
             if (c.ok) {
-                AgentMemory m;
-                std::string lerr;
-                load_agent_memory(mp, m, lerr);
-                c.detail = "memory ok: " + std::to_string(m.stats.size()) + " actions, " +
-                           std::to_string(m.history.size()) + " history rows, " +
-                           std::to_string(m.blocked.size()) + " blocked";
+                c.detail = "memory ok: " + std::to_string(mem_view.stats.size()) + " actions, " +
+                           std::to_string(mem_view.history.size()) + " history rows, " +
+                           std::to_string(mem_view.blocked.size()) + " blocked";
             } else {
                 c.detail = "memory issues: ";
                 for (std::size_t i = 0; i < problems.size() && i < 4; ++i) {
@@ -2316,6 +2495,13 @@ std::vector<AgentCandidate> decide(const AgentObservation& obs, const AgentMemor
             c ? c->detail : ".gitignore misses build rules", 0.72,
             ".gitignore ignores build output and local config");
     }
+    if (check_failed(obs, "gitattributes_rules")) {
+        const AgentCheck* c = find_check(obs, "gitattributes_rules");
+        add("sync_gitattributes", ".gitattributes",
+            "Add missing line-ending rules to .gitattributes",
+            c ? c->detail : ".gitattributes misses line-ending rules", 0.71,
+            ".gitattributes keeps LF text and CRLF project files");
+    }
     if (check_failed(obs, "readme_agent_flags")) {
         const AgentCheck* c = find_check(obs, "readme_agent_flags");
         add("sync_readme_agent_flags", "README.md", "Document the agent CLI flags in README",
@@ -2546,6 +2732,30 @@ AgentActionResult act(const AgentCandidate& candidate, const AgentOptions& optio
         std::string err;
         if (!write_text_atomic(path, updated, err)) return fail(err);
         return done(true, "added .gitignore rules: " + names);
+    }
+
+    if (candidate.kind == "sync_gitattributes") {
+        const std::filesystem::path path = root / ".gitattributes";
+        std::string text;
+        std::error_code ec;
+        if (!read_text(path, text)) {
+            if (std::filesystem::exists(path, ec)) return fail("cannot read .gitattributes");
+            text.clear();
+        }
+        const std::vector<std::string> missing = missing_gitattributes_rules(text);
+        if (missing.empty()) return done(false, ".gitattributes already has every line-ending rule");
+        std::string names;
+        for (std::size_t i = 0; i < missing.size(); ++i) {
+            if (i) names += ", ";
+            names += missing[i];
+        }
+        if (dry) return done(true, "would add .gitattributes rules: " + names);
+        std::string updated = text;
+        if (!updated.empty() && updated.back() != '\n') updated.push_back('\n');
+        for (const std::string& rule : missing) updated += rule + "\n";
+        std::string err;
+        if (!write_text_atomic(path, updated, err)) return fail(err);
+        return done(true, "added .gitattributes rules: " + names);
     }
 
     if (candidate.kind == "sync_readme_agent_flags") {
@@ -3162,87 +3372,7 @@ bool load_agent_memory(const std::filesystem::path& file, AgentMemory& out, std:
     }
     try {
         const json j = json::parse(text);
-        if (!j.is_object()) {
-            err = "memory root must be an object";
-            return false;
-        }
-        AgentMemory m;
-        m.version = j.value("version", 1);
-        if (j.contains("stats") && j["stats"].is_object()) {
-            for (auto it = j["stats"].begin(); it != j["stats"].end(); ++it) {
-                if (!it.value().is_object()) continue;
-                AgentStats s;
-                s.wins = it.value().value("wins", 0);
-                s.losses = it.value().value("losses", 0);
-                s.tries = it.value().value("tries", s.wins + s.losses);
-                s.streak = it.value().value("streak", 0);
-                s.win_streak = it.value().value("win_streak", 0);
-                if (it.value().contains("last") && it.value()["last"].is_string()) {
-                    s.last = it.value()["last"].get<std::string>();
-                }
-                m.stats[it.key()] = s;
-            }
-        }
-        if (j.contains("contexts") && j["contexts"].is_object()) {
-            for (auto it = j["contexts"].begin(); it != j["contexts"].end(); ++it) {
-                if (!it.value().is_object()) continue;
-                AgentStats s;
-                s.wins = it.value().value("wins", 0);
-                s.losses = it.value().value("losses", 0);
-                s.tries = it.value().value("tries", s.wins + s.losses);
-                s.streak = it.value().value("streak", 0);
-                s.win_streak = it.value().value("win_streak", 0);
-                if (it.value().contains("last") && it.value()["last"].is_string()) {
-                    s.last = it.value()["last"].get<std::string>();
-                }
-                m.contexts[it.key()] = s;
-            }
-        }
-        if (j.contains("blocked") && j["blocked"].is_array()) {
-            for (const auto& b : j["blocked"]) {
-                if (!b.is_object()) continue;
-                AgentBlocked e;
-                e.kind = b.value("kind", "");
-                e.context = b.value("context", "");
-                e.failures = b.value("failures", 0);
-                e.since = b.value("since", "");
-                e.cooldown_min = b.value("cooldown_min", 0);
-                if (b.contains("cooldown_until") && b["cooldown_until"].is_string()) {
-                    e.cooldown_until = b["cooldown_until"].get<std::string>();
-                }
-                if (!e.kind.empty()) m.blocked.push_back(e);
-            }
-        }
-        if (j.contains("history") && j["history"].is_array()) {
-            for (const auto& h : j["history"]) {
-                if (!h.is_object()) continue;
-                AgentHistoryEntry e;
-                e.ts = h.value("ts", "");
-                e.kind = h.value("kind", "");
-                e.context = h.value("context", "");
-                e.score = h.value("score", 0.0);
-                e.ok = h.value("ok", false);
-                e.detail = h.value("detail", "");
-                e.explored = h.value("explored", false);
-                e.probe = h.value("probe", false);
-                m.history.push_back(e);
-            }
-            if (m.history.size() > static_cast<std::size_t>(kMaxHistory)) {
-                m.history.erase(m.history.begin(),
-                                m.history.end() - static_cast<std::ptrdiff_t>(kMaxHistory));
-            }
-        }
-        if (j.contains("last_observe") && j["last_observe"].is_object()) {
-            const auto& lo = j["last_observe"];
-            m.last_observe.ts = lo.value("ts", "");
-            m.last_observe.checks_ok = lo.value("checks_ok", 0);
-            m.last_observe.checks_total = lo.value("checks_total", 0);
-            m.last_observe.observe_ms = lo.value("observe_ms", 0.0);
-        }
-        m.cycles = j.value("cycles", 0);
-        m.idle_cycles = j.value("idle_cycles", 0);
-        out = std::move(m);
-        return true;
+        return parse_agent_memory_json(j, out, err);
     } catch (const std::exception& e) {
         err = std::string("parse error: ") + e.what();
         return false;

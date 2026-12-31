@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.52.0
+
+- Repo agent round 7: two new checks, one new action, new-target exploration
+  bonus and one-pass memory observation.
+  - OBSERVE runs 28 checks now. New checks: `gitattributes_rules`
+    (`.gitattributes` keeps LF text files and CRLF Visual Studio project
+    files) and `research_coverage` (every version heading in CHANGELOG.md
+    has a matching docs/research/<version>.md file). `.gitattributes` is
+    read once, and the memory file is read and parsed once for both memory
+    checks.
+  - New action: `sync_gitattributes` appends missing line-ending rules to
+    `.gitattributes` or creates the file when it is missing. It is
+    idempotent and has a dry-run mode.
+  - Better learning: an untried target of a kind that already has tries
+    gets a 0.05 exploration bonus, so the agent keeps trying new targets of
+    a kind it knows. Untried kinds keep the 0.5 prior, and tried targets keep
+    the existing blend of context, kind and recency rates.
+  - The README learning line now names the new-target exploration bonus.
+- README: Repo agent section updated with the new checks, action, exploration
+  bonus and one-pass memory reads. `docs/research/1.52.0.md` added.
+- Selftest: 2364 checks, 0 failures.
+
 ## 1.51.0
 
 - Repo agent round 6: three new checks, one new action, kind failure-streak

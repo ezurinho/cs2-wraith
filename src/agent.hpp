@@ -20,6 +20,8 @@
 // README link checks, and README learning line sync.
 // 1.51.0: kind failure-streak penalty, recent per-kind/context rates in
 // status, license, security doc and gitignore checks, and .gitignore sync.
+// 1.52.0: gitattributes rules check and sync, research coverage check,
+// new-target exploration bonus, and one-pass memory observation.
 
 #include <filesystem>
 #include <map>
@@ -206,6 +208,9 @@ inline constexpr double kAgentFailureStreakPenalty = 0.04;
 inline constexpr int kAgentFailurePenaltyMax = 2;
 inline constexpr double kAgentKindFailureStreakPenalty = 0.02;
 inline constexpr int kAgentKindFailurePenaltyMax = 2;
+// A target with no tries gets this bonus so the agent keeps trying new
+// targets of a kind it already knows.
+inline constexpr double kAgentExploreBonus = 0.05;
 
 // Walks up from `start` to the folder with CMakeLists.txt and src/update.hpp.
 // Falls back to `start` when no repo root is found.

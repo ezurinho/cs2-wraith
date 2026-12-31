@@ -81,7 +81,7 @@ Preview rendered by `cs2-wraith-preview` from a mock scene; no game process invo
 - Scales with the game view: 1080p is 1.0, 4K is 2.0, small windowed views stop at 0.8, so the UI stays the same size on every screen
 - Live config reload: edit `config.json` while it runs; a bad file keeps the old config and shows the error in the header
 - Header bar with brand mark, ON/OFF badge, Simple/Advanced switch, key caps for the active hotkeys and live status. Short messages show there too: `offsets reloaded` or `offsets reload failed: ...` after `F9`, `config reloaded` after a live edit, and `mode: simple` / `mode: advanced` after `F7`.
-- Repo agent: a small rule-based agent runs 26 cheap repo checks (version files, README claims, config defaults, offsets and freshness, docs, workflows and pins, README links, license, security doc, gitignore rules, research docs, changelog order, layout files, README agent flags, example, check count, action kinds, check names and learning line, memory health and history match), fixes one safe item per run and learns from the result with time-decayed rates, confidence-weighted target rates, target and kind failure-streak penalties, win streaks and context-aware cooldowns. In Advanced mode a glass pill under the header shows the last action, hit rate and blocked count from `agent-memory.json` (see [Repo agent](#repo-agent))
+- Repo agent: a small rule-based agent runs 28 cheap repo checks (version files, README claims, config defaults, offsets and freshness, docs, workflows and pins, README links, license, security doc, gitignore rules, gitattributes rules, research docs, research coverage, changelog order, layout files, README agent flags, example, check count, action kinds, check names and learning line, memory health and history match), fixes one safe item per run and learns from the result with time-decayed rates, confidence-weighted target rates, target and kind failure-streak penalties, a new-target exploration bonus, win streaks and context-aware cooldowns. In Advanced mode a glass pill under the header shows the last action, hit rate and blocked count from `agent-memory.json` (see [Repo agent](#repo-agent))
 - Auto-update: checks GitHub releases, verifies SHA-256, stages the new exe and offsets, installs on the next start or with `F10` (config: `auto_update`)
 - Smooth fades, bar smoothing, chip slide and glow fade; `animations: false` jumps to the end value
 - Per-frame snapshot read by a reader thread at `reader_hz`; UI thread redraws at up to `render_fps` (frames between redraws are merged into the latest one; fonts are built once and reused)
@@ -201,18 +201,19 @@ far enemy. `--spectators` shows the camera mode next to each name.
 cs2-wraith has its own small repo agent. No LLM, not a chat bot: a loop of
 rules and a memory file that learns from results.
 
-- OBSERVE: runs 26 cheap repo checks (version files, README claims, config
+- OBSERVE: runs 28 cheap repo checks (version files, README claims, config
   defaults, offsets and offsets freshness, docs, workflows and workflow pins,
-  README links, license match, security doc, gitignore rules, English check,
-  research docs, changelog order, layout files, README agent flags, README
-  agent example, README agent check count, README action kinds, README check
-  names, README learning line, memory health and memory history match). It
-  reads README, CHANGELOG, SECURITY.md and every research doc once per cycle,
-  computes the README Repo agent section once for all agent checks, reads
-  every workflow file once for the release workflow, workflow pin and CI
-  checks, reads only the first 16 KB of the vendored JSON header for the
+  README links, license match, security doc, gitignore rules, gitattributes
+  rules, English check, research docs, research coverage, changelog order,
+  layout files, README agent flags, README agent example, README agent check
+  count, README action kinds, README check names, README learning line,
+  memory health and memory history match). It reads README, CHANGELOG,
+  SECURITY.md, .gitignore, .gitattributes and every research doc once per
+  cycle, computes the README Repo agent section once for all agent checks,
+  reads every workflow file once for the release workflow, workflow pin and
+  CI checks, reads only the first 16 KB of the vendored JSON header for the
   version, scans docs with a single byte pass for accents and a plain word
-  pass, and loads the memory file once for both memory checks, so a cycle
+  pass, and parses the memory file once for both memory checks, so a cycle
   stays fast. No game process, no build.
 - DECIDE: rules rank fix actions by priority and by the learned rate of each
   action kind and target (`base * (0.25 + 0.75 * rate)`). The rate blends the
@@ -222,14 +223,15 @@ rules and a memory file that learns from results.
   (`tries / (tries + 2)`), so one lucky result does not outweigh the kind.
   Each consecutive failure of a target lowers the rate by 0.04, up to two
   failures, each consecutive failure of a kind lowers it by 0.02 for every
-  target, up to two failures, and ties prefer the action kind with fewer
-  tries.
+  target, up to two failures, an untried target of a known kind gets a 0.05
+  exploration bonus, and ties prefer the action kind with fewer tries.
 - ACT: applies one safe, idempotent fix (version header, README version
   mentions, README selftest count, README config block, README agent flags,
   README agent check count, README action kinds, README check names, README
   agent learning line, README agent example line, memory repair, offsets
-  refresh, .gitignore rules). Memory repair also fixes negative win streaks
-  and rebuilds stats, contexts and blocks from a complete history.
+  refresh, .gitignore rules, .gitattributes rules). Memory repair also fixes
+  negative win streaks and rebuilds stats, contexts and blocks from a
+  complete history.
 - LEARN: saves every result in `agent-memory.json` (wins, losses, streaks,
   win streaks, per-target stats, blocked actions, last 200 history rows, last
   observation with its duration, total cycles and idle cycles). Two failures
@@ -258,7 +260,7 @@ Memory: `agent-memory.json` in the repo root. The report line names the chosen
 action, the hit rate and the blocked count:
 
 ```
-agent: Sync README selftest count to 2351 · hit rate 67% (4/6) · 1 blocked
+agent: Sync README selftest count to 2364 · hit rate 67% (4/6) · 1 blocked
 ```
 
 In Advanced mode the overlay shows the same line in a small glass pill under
@@ -269,11 +271,11 @@ overlay starts from a repo checkout and every 6 hours after that.
 
 Extra flags for custom paths: `--agent-memory <file>` (memory file) and `--agent-root <dir>` (repo folder).
 
-Action kinds: `sync_version_header`, `sync_readme_version`, `sync_readme_selftest`, `sync_readme_config`, `refresh_offsets`, `sync_gitignore`, `sync_readme_agent_flags`, `sync_readme_agent_checks`, `sync_readme_agent_kinds`, `sync_readme_agent_check_names`, `sync_readme_agent_example`, `repair_memory`, `sync_readme_agent_learning`.
+Action kinds: `sync_version_header`, `sync_readme_version`, `sync_readme_selftest`, `sync_readme_config`, `refresh_offsets`, `sync_gitignore`, `sync_gitattributes`, `sync_readme_agent_flags`, `sync_readme_agent_checks`, `sync_readme_agent_kinds`, `sync_readme_agent_check_names`, `sync_readme_agent_example`, `repair_memory`, `sync_readme_agent_learning`.
 
-Checks: `version_consistency`, `changelog_latest`, `readme_selftest`, `docs_research`, `config_defaults`, `readme_preview_flags`, `layout_files`, `readme_links`, `license_match`, `security_doc`, `gitignore_rules`, `offsets_valid`, `offsets_fresh`, `english_docs`, `release_workflow`, `workflow_pins`, `research_docs`, `changelog_order`, `readme_agent_flags`, `readme_agent_example`, `memory_health`, `memory_history_match`, `readme_agent_kinds`, `readme_agent_check_names`, `readme_agent_learning`, `readme_agent_checks`.
+Checks: `version_consistency`, `changelog_latest`, `readme_selftest`, `docs_research`, `config_defaults`, `readme_preview_flags`, `layout_files`, `readme_links`, `license_match`, `security_doc`, `gitignore_rules`, `gitattributes_rules`, `offsets_valid`, `offsets_fresh`, `english_docs`, `release_workflow`, `workflow_pins`, `research_docs`, `research_coverage`, `changelog_order`, `readme_agent_flags`, `readme_agent_example`, `memory_health`, `memory_history_match`, `readme_agent_kinds`, `readme_agent_check_names`, `readme_agent_learning`, `readme_agent_checks`.
 
-Learning: Laplace rate, 0.8 decay over 20 rows, 24 h half-life, 0.04 target / 0.02 kind failure streak penalty, 15/30/60 min cooldown up to 1440 min, 2 failures block.
+Learning: Laplace rate, 0.8 decay over 20 rows, 24 h half-life, 0.04 target / 0.02 kind failure streak penalty, 0.05 new-target explore bonus, 15/30/60 min cooldown up to 1440 min, 2 failures block.
 
 ## Auto-update
 
@@ -297,7 +299,7 @@ The app updates itself. No manual download.
   runs a hidden helper that waits for exit, backs up the old files to
   `update/backup/`, swaps the new files in and checks the new exe again. If
   the check fails it rolls back to the backup. One helper runs at a time.
-- When an update is ready the header shows `update 1.51.0 ready` and the
+- When an update is ready the header shows `update 1.52.0 ready` and the
   `F10 install` key cap. Press `F10` (config: `update_key`) to install and
   restart now. `update/update.log` keeps a short log.
 - An update never touches `config.json`.
@@ -923,7 +925,7 @@ agent-memory.json     repo agent memory (stats, blocked actions, history)
 
 ## Tested and not tested
 
-- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **2351 checks, 0 failures** at 1.51.0.
+- Tested headless: `cs2-wraith-tests.exe offsets.json` prints **2364 checks, 0 failures** at 1.52.0.
   It covers offsets loading (including every optional field and the fail-soft
   path), config ranges and live reload, math, window picking and viewport rules,
   the status flag paths, box/bar layout, info segments, chips (including C4,
@@ -968,14 +970,16 @@ agent-memory.json     repo agent memory (stats, blocked actions, history)
   the rescued flag rule, the new optional offset checks and strip tests,
   the repo agent checks, rate and score, context-aware and recency-weighted
   rates, time-decayed recency, confidence-weighted target rates, failure
-  streak and cooldown rules, target and kind failure-streak penalties, win
-  streaks and hot-streak cooldowns, adaptive and context-aware cooldown,
-  recent status hit rate and recent per-kind/context rates, cycle and idle
-  counters, blocked top action exploration, memory health, history match and
-  repair, README agent flags, example, check count, action kinds, check names
-  and learning line checks, layout files, offsets freshness, workflow pins,
-  README links, license match, security doc, gitignore rules and sync,
-  memory history and last observe validation, memory round-trip, dry-run,
+  streak and cooldown rules, target and kind failure-streak penalties,
+  new-target exploration bonus, win streaks and hot-streak cooldowns,
+  adaptive and context-aware cooldown, recent status hit rate and recent
+  per-kind/context rates, cycle and idle counters, blocked top action
+  exploration, memory health, history match and repair, README agent flags,
+  example, check count, action kinds, check names and learning line checks,
+  layout files, offsets freshness, workflow pins, README links, license
+  match, security doc, gitignore rules and sync, gitattributes rules and
+  sync, research coverage, memory history and last observe validation,
+  memory round-trip, dry-run,
   actions, real cycle and line formats, the simple mode rules, the predicted
   rating text and delta, the HURT and TAGGED chips and icons, the killer distance and
   health text, the FPS header text, the round number during round end, the

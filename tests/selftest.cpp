@@ -6126,7 +6126,7 @@ __declspec(noinline) void test_agent_round() {
               real.version_changelog == kWraithVersion,
           "agent parses every version source");
     check(real.tests.total > 2000 && real.tests.failed == 0, "agent reads the saved selftest result");
-    check(real.checks.size() == 26, "agent runs twenty-six repo checks");
+    check(real.checks.size() == 28, "agent runs twenty-eight repo checks");
     {
         int new_checks = 0;
         for (const AgentCheck& c : real.checks) {
@@ -6166,12 +6166,19 @@ __declspec(noinline) void test_agent_round() {
             }
         }
         check(newest_151_checks == 3, "agent runs the three new 1.51.0 checks");
+        int newest_152_checks = 0;
+        for (const AgentCheck& c : real.checks) {
+            if (c.name == "gitattributes_rules" || c.name == "research_coverage") {
+                ++newest_152_checks;
+            }
+        }
+        check(newest_152_checks == 2, "agent runs the two new 1.52.0 checks");
         const std::vector<std::string> names = agent_check_names();
         bool names_match = names.size() == real.checks.size();
         for (std::size_t i = 0; names_match && i < names.size(); ++i) {
             if (names[i] != real.checks[i].name) names_match = false;
         }
-        check(names_match && names.size() == 26, "agent_check_names matches observe order");
+        check(names_match && names.size() == 28, "agent_check_names matches observe order");
     }
     check(real.observe_ms >= 0.0 && real.observe_ms < 5000.0, "observe reports its duration");
     bool all_ok = true;
@@ -6192,7 +6199,7 @@ __declspec(noinline) void test_agent_round() {
     const fs::path trepo = tmp / "repo";
     fs::create_directories(trepo, ec);
     const char* kCopy[] = {"CMakeLists.txt", "README.md", "CHANGELOG.md", "SECURITY.md", "LICENSE",
-                           ".gitignore", "offsets.json", "agent-memory.json",
+                           ".gitignore", ".gitattributes", "offsets.json", "agent-memory.json",
                            ".github/workflows/build.yml", ".github/workflows/windows-release.yml",
                            "docs/preview.png"};
     for (const char* rel : kCopy) {
@@ -6200,15 +6207,9 @@ __declspec(noinline) void test_agent_round() {
         fs::create_directories(dst.parent_path(), ec);
         fs::copy_file(repo / rel, dst, fs::copy_options::overwrite_existing, ec);
     }
-    for (const char* dir : {"src", "tests", "tools"}) {
+    for (const char* dir : {"src", "tests", "tools", "docs/research"}) {
         fs::copy(repo / dir, trepo / dir,
                  fs::copy_options::recursive | fs::copy_options::overwrite_existing, ec);
-    }
-    {
-        const fs::path dst = trepo / "docs" / "research" / (real.version + ".md");
-        fs::create_directories(dst.parent_path(), ec);
-        fs::copy_file(repo / "docs" / "research" / (real.version + ".md"), dst,
-                      fs::copy_options::overwrite_existing, ec);
     }
     const std::string pristine_readme = read_file(trepo / "README.md");
     const std::string pristine_header = read_file(trepo / "src" / "update.hpp");
@@ -6216,6 +6217,9 @@ __declspec(noinline) void test_agent_round() {
     const std::string pristine_security = read_file(trepo / "SECURITY.md");
     const std::string pristine_license = read_file(trepo / "LICENSE");
     const std::string pristine_gitignore = read_file(trepo / ".gitignore");
+    const std::string pristine_gitattributes = read_file(trepo / ".gitattributes");
+    const std::string pristine_research =
+        read_file(trepo / "docs" / "research" / (real.version + ".md"));
     auto restore_repo = [&]() {
         write_file(trepo / "README.md", pristine_readme);
         write_file(trepo / "src" / "update.hpp", pristine_header);
@@ -6223,6 +6227,8 @@ __declspec(noinline) void test_agent_round() {
         write_file(trepo / "SECURITY.md", pristine_security);
         write_file(trepo / "LICENSE", pristine_license);
         write_file(trepo / ".gitignore", pristine_gitignore);
+        write_file(trepo / ".gitattributes", pristine_gitattributes);
+        write_file(trepo / "docs" / "research" / (real.version + ".md"), pristine_research);
     };
 
     const AgentObservation copy_obs = observe(trepo, fixed_now);
@@ -6327,8 +6333,8 @@ __declspec(noinline) void test_agent_round() {
               "a good target scores above the kind and a bad target below it");
         check(std::fabs(agent_effective_rate(cm, ac.kind, "new-file") -
                         (0.6 * kind_rate + 0.4 * agent_recent_rate(cm, ac.kind, "new-file") -
-                         2.0 * kAgentKindFailureStreakPenalty)) < 1e-9,
-              "an untried target blends the kind rate and recent history with the kind penalty");
+                         2.0 * kAgentKindFailureStreakPenalty + kAgentExploreBonus)) < 1e-9,
+              "an untried target blends the kind rate, recent history and explore bonus");
         AgentObservation o2;
         o2.version = "1.46.0";
         o2.version_cmake = "1.46.0";
@@ -6933,13 +6939,14 @@ __declspec(noinline) void test_agent_round() {
     // ---- 1.48.0: known kinds, confidence-weighted context rate, adaptive cooldown ----
     {
         const std::vector<std::string> kinds = agent_known_kinds();
-        check(kinds.size() == 13 && agent_is_known_kind("sync_readme_agent_checks") &&
+        check(kinds.size() == 14 && agent_is_known_kind("sync_readme_agent_checks") &&
                   agent_is_known_kind("sync_readme_agent_kinds") &&
                   agent_is_known_kind("sync_readme_agent_check_names") &&
                   agent_is_known_kind("sync_readme_agent_learning") &&
                   agent_is_known_kind("sync_gitignore") &&
+                  agent_is_known_kind("sync_gitattributes") &&
                   !agent_is_known_kind("ghost_kind"),
-              "agent lists thirteen known action kinds including the new one");
+              "agent lists fourteen known action kinds including the new ones");
 
         AgentMemory cm;
         AgentCandidate ac;
@@ -7022,7 +7029,7 @@ __declspec(noinline) void test_agent_round() {
     {
         std::string rd = read_file(trepo / "README.md");
         const std::string good_rd = rd;
-        const std::string good_count = "runs 26 cheap repo checks";
+        const std::string good_count = "runs 28 cheap repo checks";
         const std::size_t sec_pos = rd.find("## Repo agent");
         const std::size_t count_pos =
             sec_pos == std::string::npos ? std::string::npos : rd.find(good_count, sec_pos);
@@ -7674,8 +7681,8 @@ __declspec(noinline) void test_agent_round() {
         const std::string want = agent_learning_line();
         check(want ==
                   "Learning: Laplace rate, 0.8 decay over 20 rows, 24 h half-life, 0.04 target "
-                  "/ 0.02 kind failure streak penalty, 15/30/60 min cooldown up to 1440 min, "
-                  "2 failures block.",
+                  "/ 0.02 kind failure streak penalty, 0.05 new-target explore bonus, "
+                  "15/30/60 min cooldown up to 1440 min, 2 failures block.",
               "agent learning line matches the constants");
         std::string rd = read_file(trepo / "README.md");
         const std::string good_rd = rd;
@@ -8021,16 +8028,16 @@ __declspec(noinline) void test_agent_round() {
         apply_learning(km, kc, {false, false, "loss 2"}, "2026-12-29T20:03:00Z");
         const double kind_rate = agent_rate(km, kc.kind);
         const double untried_recent = agent_recent_rate(km, kc.kind, "new-target");
-        const double expected =
-            0.6 * kind_rate + 0.4 * untried_recent - 2.0 * kAgentKindFailureStreakPenalty;
+        const double expected = 0.6 * kind_rate + 0.4 * untried_recent -
+                                2.0 * kAgentKindFailureStreakPenalty + kAgentExploreBonus;
         check(km.stats[kc.kind].streak == 2 &&
                   std::fabs(agent_effective_rate(km, kc.kind, "new-target") - expected) < 1e-9,
               "a failing kind lowers the rate of an untried target");
         apply_learning(km, kc, {false, false, "loss 3"}, "2026-12-29T20:04:00Z");
         const double kind_rate3 = agent_rate(km, kc.kind);
         const double untried_recent3 = agent_recent_rate(km, kc.kind, "new-target");
-        const double expected3 =
-            0.6 * kind_rate3 + 0.4 * untried_recent3 - 2.0 * kAgentKindFailureStreakPenalty;
+        const double expected3 = 0.6 * kind_rate3 + 0.4 * untried_recent3 -
+                                 2.0 * kAgentKindFailureStreakPenalty + kAgentExploreBonus;
         check(km.stats[kc.kind].streak == 3 &&
                   std::fabs(agent_effective_rate(km, kc.kind, "new-target") - expected3) < 1e-9,
               "the kind failure penalty caps at two failures");
@@ -8039,7 +8046,8 @@ __declspec(noinline) void test_agent_round() {
         const double untried_recent4 = agent_recent_rate(km, kc.kind, "new-target");
         check(km.stats[kc.kind].streak == 0 &&
                   std::fabs(agent_effective_rate(km, kc.kind, "new-target") -
-                            (0.6 * kind_rate4 + 0.4 * untried_recent4)) < 1e-9,
+                            (0.6 * kind_rate4 + 0.4 * untried_recent4 + kAgentExploreBonus)) <
+                      1e-9,
               "a success resets the kind failure penalty");
 
         AgentMemory sm;
@@ -8070,6 +8078,152 @@ __declspec(noinline) void test_agent_round() {
               "status JSON shows the recent rate per kind and target");
         fs::remove(smem2, ec);
     }
+
+    // ---- 1.52.0: gitattributes rules, research coverage and explore bonus ----
+    restore_repo();
+    {
+        bool attr_ok = false, cov_ok = false;
+        std::string attr_detail, cov_detail;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "gitattributes_rules") {
+                attr_ok = c.ok;
+                attr_detail = c.detail;
+            }
+            if (c.name == "research_coverage") {
+                cov_ok = c.ok;
+                cov_detail = c.detail;
+            }
+        }
+        check(attr_ok && attr_detail.find("4 line-ending rules present") != std::string::npos &&
+                  cov_ok &&
+                  cov_detail.find("changelog versions have research docs") != std::string::npos,
+              "gitattributes and research coverage checks pass on the temp copy");
+        std::string ga = pristine_gitattributes;
+        const std::string rule = "*.vcxproj text eol=crlf\n";
+        const std::size_t rp = ga.find(rule);
+        if (rp != std::string::npos) ga.replace(rp, rule.size(), "");
+        write_file(trepo / ".gitattributes", ga);
+        bool attr_failed = false;
+        std::string attr_missing;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "gitattributes_rules" && !c.ok) {
+                attr_failed = true;
+                attr_missing = c.detail;
+            }
+        }
+        check(attr_failed && attr_missing.find("*.vcxproj text eol=crlf") != std::string::npos,
+              "gitattributes_rules catches a missing line-ending rule");
+        const auto dc = decide(observe(trepo, fixed_now), AgentMemory{});
+        const AgentCandidate* gc = nullptr;
+        for (const AgentCandidate& c : dc) {
+            if (c.kind == "sync_gitattributes") gc = &c;
+        }
+        check(gc != nullptr && std::fabs(gc->base - 0.71) < 1e-9 &&
+                  gc->context == ".gitattributes",
+              "decide emits sync_gitattributes");
+        AgentOptions aopt;
+        aopt.root = trepo;
+        aopt.dry_run = true;
+        const AgentActionResult dry = gc ? act(*gc, aopt) : AgentActionResult{};
+        check(dry.ok && dry.changed && read_file(trepo / ".gitattributes") == ga,
+              "dry-run gitattributes fix does not write");
+        aopt.dry_run = false;
+        const AgentActionResult fixed = gc ? act(*gc, aopt) : AgentActionResult{};
+        bool attr_fixed = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "gitattributes_rules" && c.ok) attr_fixed = true;
+        }
+        check(fixed.ok && fixed.changed && attr_fixed &&
+                  read_file(trepo / ".gitattributes").find(rule) != std::string::npos,
+              "sync_gitattributes adds the missing line-ending rule");
+        const AgentActionResult again = gc ? act(*gc, aopt) : AgentActionResult{};
+        check(again.ok && !again.changed, "sync_gitattributes is idempotent");
+
+        fs::remove(trepo / ".gitattributes", ec);
+        bool attr_missing_file = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "gitattributes_rules" && !c.ok &&
+                c.detail.find(".gitattributes missing") != std::string::npos) {
+                attr_missing_file = true;
+            }
+        }
+        const auto dc2 = decide(observe(trepo, fixed_now), AgentMemory{});
+        const AgentCandidate* gc2 = nullptr;
+        for (const AgentCandidate& c : dc2) {
+            if (c.kind == "sync_gitattributes") gc2 = &c;
+        }
+        const AgentActionResult created = gc2 ? act(*gc2, aopt) : AgentActionResult{};
+        bool attr_created = false;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "gitattributes_rules" && c.ok) attr_created = true;
+        }
+        check(attr_missing_file && created.ok && created.changed && attr_created &&
+                  read_file(trepo / ".gitattributes").find("* text=auto eol=lf\n") !=
+                      std::string::npos,
+              "sync_gitattributes creates a missing .gitattributes with every rule");
+        write_file(trepo / ".gitattributes", pristine_gitattributes);
+
+        fs::remove(trepo / "docs" / "research" / (real.version + ".md"), ec);
+        bool cov_failed = false;
+        std::string cov_missing;
+        for (const AgentCheck& c : observe(trepo, fixed_now).checks) {
+            if (c.name == "research_coverage" && !c.ok) {
+                cov_failed = true;
+                cov_missing = c.detail;
+            }
+        }
+        check(cov_failed &&
+                  cov_missing.find("docs/research/" + real.version + ".md") != std::string::npos,
+              "research_coverage catches a missing research doc");
+        write_file(trepo / "docs" / "research" / (real.version + ".md"), pristine_research);
+
+        AgentMemory xm;
+        AgentCandidate xc;
+        xc.id = "refresh_offsets:offsets.json";
+        xc.kind = "refresh_offsets";
+        xc.context = "offsets.json";
+        apply_learning(xm, xc, {true, true, "win 1"}, "2026-12-29T20:00:00Z");
+        apply_learning(xm, xc, {false, false, "loss 1"}, "2026-12-29T20:01:00Z");
+        const double x_kind = agent_rate(xm, xc.kind);
+        const double x_recent = agent_recent_rate(xm, xc.kind, "new.json");
+        const double x_base =
+            0.6 * x_kind + 0.4 * x_recent - kAgentKindFailureStreakPenalty;
+        const double x_expected = x_base + kAgentExploreBonus;
+        check(std::fabs(agent_effective_rate(xm, xc.kind, "new.json") - x_expected) < 1e-9 &&
+                  std::fabs(agent_effective_rate(xm, xc.kind, "new.json") - x_base -
+                            kAgentExploreBonus) < 1e-9 &&
+                  std::fabs(kAgentExploreBonus - 0.05) < 1e-9,
+              "an untried target gets the 0.05 exploration bonus");
+        check(std::fabs(agent_effective_rate(AgentMemory{}, xc.kind, "new.json") - 0.5) < 1e-9,
+              "an untried kind keeps the 0.5 prior without the exploration bonus");
+        const AgentStats xctx = xm.contexts["refresh_offsets|offsets.json"];
+        const double x_cw = 0.5 * agent_confidence(xctx);
+        const double tried_expected =
+            x_cw * agent_context_rate(xm, xc.kind, xc.context) +
+            (1.0 - x_cw - 0.2) * x_kind + 0.2 * agent_recent_rate(xm, xc.kind, xc.context) -
+            kAgentFailureStreakPenalty - kAgentKindFailureStreakPenalty;
+        check(std::fabs(agent_effective_rate(xm, xc.kind, xc.context) - tried_expected) < 1e-9,
+              "a tried target does not get the exploration bonus");
+        AgentObservation xo;
+        xo.timestamp = "2026-12-29T20:02:00Z";
+        xo.version_cmake = "1.52.0";
+        xo.version_header = "1.52.0";
+        AgentCheck xoff;
+        xoff.name = "offsets_valid";
+        xoff.ok = false;
+        xo.checks.push_back(xoff);
+        const auto xd = decide(xo, xm);
+        const AgentCandidate* xoff_cand = nullptr;
+        for (const AgentCandidate& c : xd) {
+            if (c.kind == "refresh_offsets") xoff_cand = &c;
+        }
+        check(xoff_cand != nullptr &&
+                  std::fabs(xoff_cand->score -
+                            0.90 * (0.25 + 0.75 * agent_effective_rate(
+                                                     xm, xc.kind, xc.context, xo.timestamp))) < 1e-9,
+              "decide scores tried targets with the effective rate");
+    }
+    restore_repo();
 
     // ---- dry-run cycle ----
     restore_repo();
@@ -8130,8 +8284,8 @@ __declspec(noinline) void test_agent_round() {
                   cm.history.back().ok && cm.history.back().kind == "sync_readme_version",
               "real cycle saves the decision and outcome");
         check(cm.cycles == 1 && cm.idle_cycles == 0 &&
-                  cm.last_observe.checks_total == 26 &&
-                  cm.last_observe.checks_ok == 25 && cm.last_observe.observe_ms >= 0.0,
+                  cm.last_observe.checks_total == 28 &&
+                  cm.last_observe.checks_ok == 27 && cm.last_observe.observe_ms >= 0.0,
               "real cycle counts cycles and saves the observe time");
         check(agent_panel_line(cm) ==
                   "agent: sync_readme_version \u00B7 hit rate 100% (1/1) \u00B7 0 blocked",
@@ -8208,7 +8362,7 @@ __declspec(noinline) void test_agent_round() {
                   em2.history.back().kind == "sync_readme_version" && em2.blocked.size() == 1 &&
                   em2.stats["sync_readme_version"].wins == 1 &&
                   em2.last_observe.ts == "2026-12-29T20:10:00Z" &&
-                  em2.last_observe.checks_total == 26 && em2.last_observe.checks_ok == 23 &&
+                  em2.last_observe.checks_total == 28 && em2.last_observe.checks_ok == 25 &&
                   em2.cycles == 1 && em2.idle_cycles == 0,
               "the cycle records exploration and the observation in memory");
         write_file(trepo / "offsets.json", "{\"client\":{}}");
