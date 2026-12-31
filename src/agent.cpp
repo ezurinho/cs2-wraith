@@ -298,6 +298,27 @@ std::vector<std::string> readme_layout_entries(const std::string& readme) {
     return out;
 }
 
+const std::vector<std::string>& required_gitignore_rules() {
+    static const std::vector<std::string> rules = {
+        "build/", "out/", "*.exe", "*.pdb", "*.obj", "config.json", "__pycache__/", "*.pyc"};
+    return rules;
+}
+
+std::vector<std::string> missing_gitignore_rules(const std::string& text) {
+    std::set<std::string> lines;
+    std::istringstream ss(text);
+    std::string line;
+    while (std::getline(ss, line)) {
+        const std::string t = trim(line);
+        if (!t.empty()) lines.insert(t);
+    }
+    std::vector<std::string> missing;
+    for (const std::string& rule : required_gitignore_rules()) {
+        if (!lines.count(rule)) missing.push_back(rule);
+    }
+    return missing;
+}
+
 bool same_stats(const AgentStats& a, const AgentStats& b) {
     return a.wins == b.wins && a.losses == b.losses && a.tries == b.tries &&
            a.streak == b.streak && a.win_streak == b.win_streak && a.last == b.last;
@@ -752,9 +773,13 @@ double effective_rate_impl(const AgentMemory& memory, const std::string& kind,
                            const std::string& context, const std::string& now) {
     const double kind_rate = agent_rate(memory, kind);
     const double recent = recent_rate_impl(memory, kind, context, now);
+    const auto kit = memory.stats.find(kind);
+    const int kind_streak = kit == memory.stats.end() ? 0 : kit->second.streak;
+    const double kind_penalty =
+        kAgentKindFailureStreakPenalty * std::min(kind_streak, kAgentKindFailurePenaltyMax);
     const auto it = memory.contexts.find(agent_context_key(kind, context));
     if (it == memory.contexts.end() || it->second.tries <= 0) {
-        return 0.6 * kind_rate + 0.4 * recent;
+        return std::max(0.0, 0.6 * kind_rate + 0.4 * recent - kind_penalty);
     }
     const double ctx_rate = agent_context_rate(memory, kind, context);
     const double ctx_weight = 0.5 * agent_confidence(it->second);
@@ -762,7 +787,7 @@ double effective_rate_impl(const AgentMemory& memory, const std::string& kind,
     const double kind_weight = 1.0 - ctx_weight - recent_weight;
     const double blend = ctx_weight * ctx_rate + kind_weight * kind_rate + recent_weight * recent;
     const int fails = std::min(it->second.streak, kAgentFailurePenaltyMax);
-    return std::max(0.0, blend - kAgentFailureStreakPenalty * fails);
+    return std::max(0.0, blend - kAgentFailureStreakPenalty * fails - kind_penalty);
 }
 
 }  // namespace
@@ -787,7 +812,8 @@ double agent_recent_rate(const AgentMemory& memory, const std::string& kind,
 // happened lately. The target weight grows with its confidence
 // (tries / (tries + 2)), so one lucky result on a target does not outweigh
 // the whole kind. Each consecutive failure of the target lowers the result
-// by kAgentFailureStreakPenalty, up to two failures.
+// by kAgentFailureStreakPenalty, up to two failures, and a failing kind adds
+// kAgentKindFailureStreakPenalty per failure (max two) to every target.
 double agent_effective_rate(const AgentMemory& memory, const std::string& kind,
                             const std::string& context) {
     return effective_rate_impl(memory, kind, context, "");
@@ -806,10 +832,11 @@ double agent_confidence(const AgentStats& stats) {
 std::vector<std::string> agent_known_kinds() {
     return {"sync_version_header",          "sync_readme_version",
             "sync_readme_selftest",         "sync_readme_config",
-            "refresh_offsets",              "sync_readme_agent_flags",
-            "sync_readme_agent_checks",     "sync_readme_agent_kinds",
-            "sync_readme_agent_check_names", "sync_readme_agent_learning",
-            "sync_readme_agent_example",    "repair_memory"};
+            "refresh_offsets",              "sync_gitignore",
+            "sync_readme_agent_flags",      "sync_readme_agent_checks",
+            "sync_readme_agent_kinds",      "sync_readme_agent_check_names",
+            "sync_readme_agent_learning",   "sync_readme_agent_example",
+            "repair_memory"};
 }
 
 bool agent_is_known_kind(const std::string& kind) {
@@ -824,21 +851,23 @@ std::vector<std::string> agent_check_names() {
             "readme_selftest",           "docs_research",
             "config_defaults",           "readme_preview_flags",
             "layout_files",              "readme_links",
-            "offsets_valid",             "offsets_fresh",
-            "english_docs",              "release_workflow",
-            "workflow_pins",             "research_docs",
-            "changelog_order",           "readme_agent_flags",
-            "readme_agent_example",      "memory_health",
-            "memory_history_match",      "readme_agent_kinds",
-            "readme_agent_check_names",  "readme_agent_learning",
-            "readme_agent_checks"};
+            "license_match",             "security_doc",
+            "gitignore_rules",           "offsets_valid",
+            "offsets_fresh",             "english_docs",
+            "release_workflow",          "workflow_pins",
+            "research_docs",             "changelog_order",
+            "readme_agent_flags",        "readme_agent_example",
+            "memory_health",             "memory_history_match",
+            "readme_agent_kinds",        "readme_agent_check_names",
+            "readme_agent_learning",     "readme_agent_checks"};
 }
 
 std::string agent_learning_line() {
     std::ostringstream os;
     os << "Learning: Laplace rate, " << kAgentRecencyDecay << " decay over "
        << kAgentRecencyWindow << " rows, " << static_cast<int>(kAgentRecencyHalfLifeHours)
-       << " h half-life, " << kAgentFailureStreakPenalty << " failure streak penalty, "
+       << " h half-life, " << kAgentFailureStreakPenalty << " target / "
+       << kAgentKindFailureStreakPenalty << " kind failure streak penalty, "
        << kAgentFastCooldownMinutes << "/" << kAgentBlockCooldownMinutes << "/"
        << kAgentSlowCooldownMinutes << " min cooldown up to " << kAgentMaxCooldownMinutes
        << " min, 2 failures block.";
@@ -924,6 +953,10 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
     const bool have_header = read_text(root / "src" / "update.hpp", header_text);
     const bool have_changelog = read_text(root / "CHANGELOG.md", changelog_text);
     const bool have_readme = read_text(root / "README.md", readme_text);
+    std::string security_text;
+    const bool have_security = read_text(root / "SECURITY.md", security_text);
+    const std::string repo_agent_section =
+        have_readme ? level2_section(readme_text, "## Repo agent") : "";
 
     obs.version_cmake = have_cmake ? version_from_cmake(cmake_text) : "";
     obs.version_header = have_header ? version_from_header(header_text) : "";
@@ -1333,6 +1366,82 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
         obs.checks.push_back(c);
     }
 
+    // ---- license_match (LICENSE is MIT and README says MIT) ----
+    {
+        AgentCheck c;
+        c.name = "license_match";
+        std::string license_text;
+        const bool have_license = read_text(root / "LICENSE", license_text);
+        const bool license_mit = have_license && license_text.rfind("MIT License", 0) == 0;
+        const bool readme_mit = have_readme && readme_text.find("MIT") != std::string::npos &&
+                                readme_text.find("LICENSE") != std::string::npos;
+        c.ok = license_mit && readme_mit;
+        if (c.ok) {
+            c.detail = "LICENSE is MIT and README says MIT";
+        } else if (!have_license) {
+            c.detail = "LICENSE missing";
+        } else if (!license_mit) {
+            c.detail = "LICENSE is not MIT";
+        } else {
+            c.detail = "README does not mention MIT and LICENSE";
+        }
+        obs.checks.push_back(c);
+    }
+
+    // ---- security_doc (SECURITY.md has reporting, supported versions and threat model) ----
+    {
+        AgentCheck c;
+        c.name = "security_doc";
+        if (!have_security) {
+            c.detail = "SECURITY.md missing";
+        } else {
+            std::vector<std::string> missing;
+            if (security_text.find("## Reporting") == std::string::npos) missing.push_back("Reporting");
+            if (security_text.find("## Supported versions") == std::string::npos) {
+                missing.push_back("Supported versions");
+            }
+            if (security_text.find("## Threat model") == std::string::npos) {
+                missing.push_back("Threat model");
+            }
+            c.ok = missing.empty();
+            if (c.ok) {
+                c.detail = "SECURITY.md covers reporting, supported versions and threat model";
+            } else {
+                c.detail = "SECURITY.md misses: ";
+                for (std::size_t i = 0; i < missing.size(); ++i) {
+                    if (i) c.detail += ", ";
+                    c.detail += missing[i];
+                }
+            }
+        }
+        obs.checks.push_back(c);
+    }
+
+    // ---- gitignore_rules (build output and local config stay out of git) ----
+    {
+        AgentCheck c;
+        c.name = "gitignore_rules";
+        std::string ignore_text;
+        const bool have_ignore = read_text(root / ".gitignore", ignore_text);
+        if (!have_ignore) {
+            c.detail = ".gitignore missing";
+        } else {
+            const std::vector<std::string> missing = missing_gitignore_rules(ignore_text);
+            c.ok = missing.empty();
+            if (c.ok) {
+                c.detail = std::to_string(required_gitignore_rules().size()) +
+                           " ignore rules present";
+            } else {
+                c.detail = ".gitignore misses: ";
+                for (std::size_t i = 0; i < missing.size(); ++i) {
+                    if (i) c.detail += ", ";
+                    c.detail += missing[i];
+                }
+            }
+        }
+        obs.checks.push_back(c);
+    }
+
     // ---- offsets_valid + deps ----
     {
         AgentCheck c;
@@ -1413,10 +1522,7 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
         std::vector<std::pair<std::string, const std::string*>> docs;
         if (have_readme) docs.emplace_back("README.md", &readme_text);
         if (have_changelog) docs.emplace_back("CHANGELOG.md", &changelog_text);
-        std::string security_text;
-        if (read_text(root / "SECURITY.md", security_text)) {
-            docs.emplace_back("SECURITY.md", &security_text);
-        }
+        if (have_security) docs.emplace_back("SECURITY.md", &security_text);
         for (const auto& [name, text] : research_texts) docs.emplace_back(name, &text);
         static const unsigned char kAccentPairs[][2] = {
             {0xC3, 0xA1}, {0xC3, 0xA9}, {0xC3, 0xAD}, {0xC3, 0xB3}, {0xC3, 0xBA},
@@ -1692,7 +1798,7 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
         c.name = "readme_agent_flags";
         std::string main_text;
         const bool have_main = read_text(root / "src" / "main.cpp", main_text);
-        const std::string section = have_readme ? level2_section(readme_text, "## Repo agent") : "";
+        const std::string& section = repo_agent_section;
         std::set<std::string> flags;
         if (have_main) {
             static const std::regex frx(R"rx(L"(--agent-[a-z0-9-]+)")rx");
@@ -2014,7 +2120,7 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
     {
         AgentCheck c;
         c.name = "readme_agent_kinds";
-        const std::string section = have_readme ? level2_section(readme_text, "## Repo agent") : "";
+        const std::string& section = repo_agent_section;
         const std::vector<std::string> kinds = agent_known_kinds();
         std::vector<std::string> missing;
         for (const std::string& k : kinds) {
@@ -2041,7 +2147,7 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
     {
         AgentCheck c;
         c.name = "readme_agent_check_names";
-        const std::string section = have_readme ? level2_section(readme_text, "## Repo agent") : "";
+        const std::string& section = repo_agent_section;
         const std::vector<std::string> names = agent_check_names();
         std::vector<std::string> missing;
         for (const std::string& n : names) {
@@ -2068,7 +2174,7 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
     {
         AgentCheck c;
         c.name = "readme_agent_learning";
-        const std::string section = have_readme ? level2_section(readme_text, "## Repo agent") : "";
+        const std::string& section = repo_agent_section;
         if (!have_readme) {
             c.detail = "README.md missing";
         } else if (section.empty()) {
@@ -2087,7 +2193,7 @@ AgentObservation observe(const std::filesystem::path& root_in, const std::string
         AgentCheck c;
         c.name = "readme_agent_checks";
         const int expected = static_cast<int>(obs.checks.size()) + 1;  // this check is last
-        const std::string section = have_readme ? level2_section(readme_text, "## Repo agent") : "";
+        const std::string& section = repo_agent_section;
         static const std::regex crx(R"(runs\s+([0-9]+)\s+cheap\s+repo\s+checks)");
         std::smatch m;
         if (!have_readme) {
@@ -2203,6 +2309,12 @@ std::vector<AgentCandidate> decide(const AgentObservation& obs, const AgentMemor
         add("refresh_offsets", "offsets.json", "Refresh stale offsets.json",
             c ? c->detail : "offsets.json is older than 7 days", 0.60,
             "offsets.json is fresh");
+    }
+    if (check_failed(obs, "gitignore_rules")) {
+        const AgentCheck* c = find_check(obs, "gitignore_rules");
+        add("sync_gitignore", ".gitignore", "Add missing build rules to .gitignore",
+            c ? c->detail : ".gitignore misses build rules", 0.72,
+            ".gitignore ignores build output and local config");
     }
     if (check_failed(obs, "readme_agent_flags")) {
         const AgentCheck* c = find_check(obs, "readme_agent_flags");
@@ -2410,6 +2522,30 @@ AgentActionResult act(const AgentCandidate& candidate, const AgentOptions& optio
         const bool changed = before.empty() || before != after;
         return done(changed, "offsets.json refreshed" +
                                  (after.empty() ? std::string() : " (generated " + after + ")"));
+    }
+
+    if (candidate.kind == "sync_gitignore") {
+        const std::filesystem::path path = root / ".gitignore";
+        std::string text;
+        std::error_code ec;
+        if (!read_text(path, text)) {
+            if (std::filesystem::exists(path, ec)) return fail("cannot read .gitignore");
+            text.clear();
+        }
+        const std::vector<std::string> missing = missing_gitignore_rules(text);
+        if (missing.empty()) return done(false, ".gitignore already has every build rule");
+        std::string names;
+        for (std::size_t i = 0; i < missing.size(); ++i) {
+            if (i) names += ", ";
+            names += missing[i];
+        }
+        if (dry) return done(true, "would add .gitignore rules: " + names);
+        std::string updated = text;
+        if (!updated.empty() && updated.back() != '\n') updated.push_back('\n');
+        for (const std::string& rule : missing) updated += rule + "\n";
+        std::string err;
+        if (!write_text_atomic(path, updated, err)) return fail(err);
+        return done(true, "added .gitignore rules: " + names);
     }
 
     if (candidate.kind == "sync_readme_agent_flags") {
@@ -3261,6 +3397,15 @@ AgentStatus status(const std::filesystem::path& memory_path) {
     st.blocked_count = static_cast<int>(memory.blocked.size());
     st.per_kind = memory.stats;
     st.contexts = memory.contexts;
+    for (const auto& entry : memory.stats) {
+        st.per_kind_recent[entry.first] = agent_recent_rate(memory, entry.first, "");
+    }
+    for (const auto& entry : memory.contexts) {
+        const std::size_t bar = entry.first.find('|');
+        if (bar == std::string::npos) continue;
+        st.context_recent[entry.first] =
+            agent_recent_rate(memory, entry.first.substr(0, bar), entry.first.substr(bar + 1));
+    }
     st.blocked = memory.blocked;
     st.last_observe = memory.last_observe;
     st.cycles = memory.cycles;
@@ -3309,10 +3454,12 @@ std::string agent_status_text(const AgentStatus& st) {
         for (const auto& [kind, s] : st.per_kind) {
             AgentMemory tmp;
             tmp.stats[kind] = s;
+            const auto rit = st.per_kind_recent.find(kind);
+            const double recent = rit == st.per_kind_recent.end() ? 0.0 : rit->second;
             os << "  " << kind << ": " << s.wins << " wins, " << s.losses << " losses, " << s.tries
-               << " tries (rate " << percent_text(agent_rate(tmp, kind)) << "%, confidence "
-               << percent_text(agent_confidence(s)) << "%, streak " << s.streak << ", win streak "
-               << s.win_streak << ")\n";
+               << " tries (rate " << percent_text(agent_rate(tmp, kind)) << "%, recent "
+               << percent_text(recent) << "%, confidence " << percent_text(agent_confidence(s))
+               << "%, streak " << s.streak << ", win streak " << s.win_streak << ")\n";
         }
     }
     if (!st.contexts.empty()) {
@@ -3320,10 +3467,12 @@ std::string agent_status_text(const AgentStatus& st) {
         for (const auto& [key, s] : st.contexts) {
             AgentStats tmp = s;
             const double rate = static_cast<double>(tmp.wins + 1) / (tmp.wins + tmp.losses + 2);
+            const auto rit = st.context_recent.find(key);
+            const double recent = rit == st.context_recent.end() ? 0.0 : rit->second;
             os << "  " << key << ": " << s.wins << " wins, " << s.losses << " losses, " << s.tries
-               << " tries (rate " << percent_text(rate) << "%, confidence "
-               << percent_text(agent_confidence(s)) << "%, streak " << s.streak << ", win streak "
-               << s.win_streak << ")\n";
+               << " tries (rate " << percent_text(rate) << "%, recent "
+               << percent_text(recent) << "%, confidence " << percent_text(agent_confidence(s))
+               << "%, streak " << s.streak << ", win streak " << s.win_streak << ")\n";
         }
     }
     os << "blocked: " << st.blocked.size() << "\n";
@@ -3353,18 +3502,22 @@ std::string agent_status_json(const AgentStatus& st) {
     json per_kind = json::object();
     for (const auto& [kind, s] : st.per_kind) {
         const double rate = static_cast<double>(s.wins + 1) / (s.wins + s.losses + 2);
+        const auto rit = st.per_kind_recent.find(kind);
+        const double recent = rit == st.per_kind_recent.end() ? 0.0 : rit->second;
         per_kind[kind] = {{"wins", s.wins},       {"losses", s.losses},
                           {"tries", s.tries},     {"rate", rate},
-                          {"confidence", agent_confidence(s)},
+                          {"recent_rate", recent}, {"confidence", agent_confidence(s)},
                           {"streak", s.streak},   {"win_streak", s.win_streak},
                           {"last", s.last}};
     }
     json contexts = json::object();
     for (const auto& [key, s] : st.contexts) {
         const double rate = static_cast<double>(s.wins + 1) / (s.wins + s.losses + 2);
+        const auto rit = st.context_recent.find(key);
+        const double recent = rit == st.context_recent.end() ? 0.0 : rit->second;
         contexts[key] = {{"wins", s.wins},       {"losses", s.losses},
                          {"tries", s.tries},     {"rate", rate},
-                         {"confidence", agent_confidence(s)},
+                         {"recent_rate", recent}, {"confidence", agent_confidence(s)},
                          {"streak", s.streak},   {"win_streak", s.win_streak},
                          {"last", s.last}};
     }

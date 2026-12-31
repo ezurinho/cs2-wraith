@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.51.0
+
+- Repo agent round 6: three new checks, one new action, kind failure-streak
+  penalty, recent rates in status and shared observation reads.
+  - OBSERVE runs 26 checks now. New checks: `license_match` (LICENSE is MIT
+    and README says MIT), `security_doc` (SECURITY.md covers reporting,
+    supported versions and the threat model) and `gitignore_rules`
+    (`.gitignore` lists build output and local config rules). The README
+    Repo agent section is computed once for all agent checks, SECURITY.md is
+    read once for the English and security checks, and the LICENSE and
+    `.gitignore` files are read once for their checks.
+  - New action: `sync_gitignore` appends missing build rules to `.gitignore`
+    or creates the file when it is missing. It is idempotent and has a
+    dry-run mode.
+  - Better learning: each consecutive failure of an action kind lowers the
+    effective rate of all its targets by 0.02, up to two failures (0.04
+    max), on top of the 0.04 target failure-streak penalty. A success
+    resets the kind penalty.
+  - Better status: status shows the recent rate for every kind and target
+    next to its all-time rate, in text and JSON.
+- README: Repo agent section updated with the new checks, action, kind
+  penalty and status fields. `docs/research/1.51.0.md` added.
+- Selftest: 2351 checks, 0 failures.
+
 ## 1.50.0
 
 - Repo agent round 5: four new checks, one new action, failure-streak

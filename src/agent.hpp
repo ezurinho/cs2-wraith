@@ -18,6 +18,8 @@
 // 1.50.0: failure-streak penalty in scoring, win streaks with hot-streak
 // cooldowns, recent hit rate in status, offsets freshness, workflow pin and
 // README link checks, and README learning line sync.
+// 1.51.0: kind failure-streak penalty, recent per-kind/context rates in
+// status, license, security doc and gitignore checks, and .gitignore sync.
 
 #include <filesystem>
 #include <map>
@@ -170,6 +172,8 @@ struct AgentStatus {
     int blocked_count = 0;
     std::map<std::string, AgentStats> per_kind;
     std::map<std::string, AgentStats> contexts;
+    std::map<std::string, double> per_kind_recent;
+    std::map<std::string, double> context_recent;
     std::vector<AgentBlocked> blocked;
     bool has_last = false;
     AgentHistoryEntry last;
@@ -196,9 +200,12 @@ inline constexpr double kAgentRecencyHalfLifeHours = 24.0;
 inline constexpr double kAgentRecencyDecay = 0.8;
 inline constexpr int kAgentRecencyWindow = 20;
 // Each consecutive failure of a target lowers its effective rate by this
-// much, up to two failures.
+// much, up to two failures. A failing kind also lowers the rate of its
+// targets by a smaller amount.
 inline constexpr double kAgentFailureStreakPenalty = 0.04;
 inline constexpr int kAgentFailurePenaltyMax = 2;
+inline constexpr double kAgentKindFailureStreakPenalty = 0.02;
+inline constexpr int kAgentKindFailurePenaltyMax = 2;
 
 // Walks up from `start` to the folder with CMakeLists.txt and src/update.hpp.
 // Falls back to `start` when no repo root is found.
